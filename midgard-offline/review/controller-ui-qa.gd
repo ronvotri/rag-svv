@@ -73,6 +73,9 @@ func _run() -> void:
 		await _shot("toolbar-" + str(resolution.x) + "x" + str(resolution.y))
 	root_window.size = Vector2i(1280, 900)
 	await _wait(0.4)
+	# Native resize rebuilds this widget; compare modal behavior against the
+	# current instance after viewport tests, rather than the pre-resize widget.
+	chooser = world.menus._class_win
 	# Set the initial selection; activation and back go through real controller
 	# events and the publisher's mouse/key synthesis, never pressed.emit().
 	pad.call("_go_to", SVVSaveManager.open_button)
@@ -102,6 +105,12 @@ func _run() -> void:
 	await _shot("friends-controller")
 	await _press(JOY_BUTTON_B)
 	_check(not SVVAssistant.panel.visible and not get_tree().paused, "controller_B_closes_friends_and_restores_pause")
+	_check(is_instance_valid(chooser) and chooser == world.menus._class_win, "modal_buttons_do_not_rebuild_background_character_ui")
+	chooser = world.menus._class_win
+	var after_friends: int = chooser.selected
+	await _press(JOY_BUTTON_DPAD_RIGHT)
+	_check(chooser.selected == after_friends + 1, "character_navigation_resumes_after_closing_friends")
+	await _press(JOY_BUTTON_DPAD_LEFT)
 	world.menus.show_options("sound")
 	await _wait()
 	targets = pad.call("_targets")
@@ -117,7 +126,24 @@ func _run() -> void:
 	_check(not is_instance_valid(world.menus.get("_options")) or not world.menus.get("_options").is_visible_in_tree(), "controller_B_closes_native_options")
 	world.enter_town("mage")
 	await _wait(0.5)
-	world.menus.show_teleporter("mage")
+	await _press(JOY_BUTTON_LEFT_STICK)
+	_check(is_instance_valid(SVVUIAccess.controller_menu) and SVVUIAccess.controller_menu.visible and get_tree().paused, "L3_opens_safe_controller_menu_in_town")
+	targets = pad.call("_targets")
+	var quick_save: Array = targets.filter(func(c): return str(c.get_meta("svv_controller_action", "")) == "save")
+	_check(quick_save.size() == 1, "save_accessible_by_controller_from_town")
+	if quick_save.size() == 1:
+		quick_save[0].grab_focus()
+		await _press(JOY_BUTTON_A)
+		_check(SVVSaveManager.dialog.visible and not get_tree().paused, "quick_save_opens_manager_and_restores_pause")
+		await _press(JOY_BUTTON_B)
+	await _press(JOY_BUTTON_LEFT_STICK)
+	targets = pad.call("_targets")
+	var quick_events: Array = targets.filter(func(c): return str(c.get_meta("svv_controller_action", "")) == "events")
+	_check(quick_events.size() == 1 and not quick_events[0].disabled, "destinations_accessible_by_controller_from_town")
+	if quick_events.size() == 1:
+		quick_events[0].grab_focus()
+		await _press(JOY_BUTTON_A)
+	_check(world.menus.mode() == "teleporter" and not get_tree().paused, "quick_menu_opens_original_destination_hub")
 	await _wait()
 	targets = pad.call("_targets")
 	_check(targets.any(func(c): return str(c.get_meta("svv_destination", "")) == "training"), "native_training_card_reachable_by_pad")

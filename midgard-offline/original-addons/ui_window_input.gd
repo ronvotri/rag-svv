@@ -33,6 +33,10 @@ func _process(delta: float) -> void:
 
 func _input(event: InputEvent) -> void:
 	var window: Window = get_parent() as Window
+	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		# The same event may also be delivered to the embedder after this
+		# window hides. Prevent A/B from acting on the screen underneath.
+		event.set_meta("svv_ui_consumed", true)
 	if not window.visible:
 		return
 	var code := 0

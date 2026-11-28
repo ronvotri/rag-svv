@@ -18,11 +18,18 @@ def transform(source):
     if result.count(anchor) != 1:
         raise ValueError("Original popup controller contract changed")
     result = result.replace(anchor, anchor + "\tif SVVUIAccess.window_modal_open():\n\t\treturn true\n", 1)
+    header = re.search(r"(?m)^func _input\(event: InputEvent\) -> void\s*:\n", result)
+    if header is None:
+        raise ValueError("Original gamepad input header changed")
+    result = result[:header.end()] + '\tif event.has_meta("svv_ui_consumed"):\n\t\tget_viewport().set_input_as_handled()\n\t\treturn\n' + result[header.end():]
     anchor = "\tvar b: int = event.button_index\n"
     if result.count(anchor) != 1:
         raise ValueError("Original gamepad button dispatcher changed")
-    result = result.replace(anchor, anchor + '''\tif not is_instance_valid(_nav_last):
+    result = result.replace(anchor, anchor + '''\tif not is_instance_valid(_nav_last) or not _nav_last.is_visible_in_tree():
 \t\t_nav_last = null
+\tif b == JOY_BUTTON_LEFT_STICK and event.pressed and SVVUIAccess.open_controller_menu():
+\t\tget_viewport().set_input_as_handled()
+\t\treturn
 \tif b == JOY_BUTTON_B and event.pressed and SVVUIAccess.close_modal():
 \t\tget_viewport().set_input_as_handled()
 \t\treturn

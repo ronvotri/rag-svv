@@ -7,6 +7,7 @@ Tiếp tục trên `feature/wave35-native-upstream-0213`, PR #25. Nhánh gốc C
 - Bốn mũi tên chọn nhân vật dùng chung cỡ icon/viền; hai nút trong thẻ vẫn đổi thứ tự nhân vật và lưu qua callback gốc.
 - Một thanh công cụ dùng chung cho Bạn bè, Sao lưu, hoạt động offline và Discord. Loại dải nút gốc/biểu tượng tim bị chồng; chừa 64px phía phải cho fullscreen HTML. Icon fullscreen dùng SVG.
 - `original-addons/ui_accessibility.gd` quản lý bố cục và phạm vi focus của modal; `ui_window_input.gd` nhận input tay cầm trong các Window/PopupMenu. `tools/patch-original-gamepad.py` giữ hệ điều khiển gốc, bổ sung phạm vi UI riêng và hỗ trợ slider.
+- L3 (nhấn cần trái) mở menu tay cầm ngay từ Prontera hoặc màn chọn nhân vật; các mục Bạn bè, Sao lưu, Điểm đến và Tùy chọn dùng lại hành động gốc. Đóng menu khôi phục trạng thái tạm dừng.
 - D-pad trái/phải chọn nhân vật; lên/xuống vào các nút điều hướng. A chọn/mở, B quay lại. Thanh trượt nhận trái/phải khi đang chọn. Danh sách thả xuống giữ ID/callback gốc.
 - Tổ đội bot thật được giữ khi vào Festival/Training; MVP dùng chiến đấu/bot gốc. Điểm tổ đội AI tách điểm solo. Không tạo bản sao build khác nghề cho bot.
 

@@ -5,6 +5,9 @@ var toolbar_layer: CanvasLayer
 var toolbar: GridContainer
 var discord_button: Button
 var _discord_source: Button
+var controller_menu: AcceptDialog
+var _controller_menu_active := false
+var _controller_menu_was_paused := false
 var _elapsed := 0.0
 
 func _ready() -> void:
@@ -81,6 +84,7 @@ func _install_toolbar() -> void:
 		discord_button.add_theme_stylebox_override(state, discord.get_theme_stylebox(state).duplicate())
 	for button in buttons:
 		button.set_meta("svv_shared_toolbar", true)
+		button.tooltip_text += "\nTay cầm: nhấn L3 để mở menu Bạn bè / Sao lưu / Điểm đến / Tùy chọn."
 		button.reparent(toolbar)
 		button.focus_mode = Control.FOCUS_ALL
 	toolbar.add_child(discord_button)
@@ -146,6 +150,55 @@ func modal_root() -> Node:
 
 func has_modal() -> bool:
 	return modal_root() != null
+
+func open_controller_menu() -> bool:
+	var world: World = SVVAssistant._world()
+	if world == null or world.running or has_modal():
+		return false
+	if is_instance_valid(controller_menu):
+		controller_menu.queue_free()
+	controller_menu = AcceptDialog.new()
+	controller_menu.title = "Menu tay cầm · A: Chọn · B: Trở lại"
+	controller_menu.process_mode = Node.PROCESS_MODE_ALWAYS
+	controller_menu.get_ok_button().text = "Trở lại"
+	controller_menu.canceled.connect(_close_controller_menu)
+	controller_menu.confirmed.connect(_close_controller_menu)
+	var holder := VBoxContainer.new()
+	controller_menu.add_child(holder)
+	for action in ["friends", "save", "events", "options"]:
+		var button := Button.new()
+		button.text = {"friends": "Bạn bè", "save": "Sao lưu / Nạp save", "events": "Điểm đến", "options": "Tùy chọn"}[action]
+		button.set_meta("svv_controller_action", action)
+		button.custom_minimum_size = Vector2(220, 38)
+		button.disabled = action == "events" and not SVVOfflineEvents._in_town()
+		button.pressed.connect(_controller_action.bind(action))
+		holder.add_child(button)
+	get_tree().root.add_child(controller_menu)
+	_controller_menu_was_paused = get_tree().paused
+	_controller_menu_active = true
+	get_tree().paused = true
+	var size: Vector2 = get_viewport().get_visible_rect().size
+	controller_menu.popup_centered(Vector2i(mini(340, int(size.x - 20)), mini(250, int(size.y - 48))))
+	return true
+
+func _close_controller_menu() -> void:
+	if not _controller_menu_active:
+		return
+	_controller_menu_active = false
+	if is_instance_valid(controller_menu):
+		controller_menu.hide()
+	get_tree().paused = _controller_menu_was_paused
+
+func _controller_action(action: String) -> void:
+	_close_controller_menu()
+	match action:
+		"friends": SVVAssistant.open_button.pressed.emit()
+		"save": SVVSaveManager.open_button.pressed.emit()
+		"events": SVVOfflineEvents.open_button.pressed.emit()
+		"options":
+			var world: World = SVVAssistant._world()
+			if world != null:
+				world.menus.show_options()
 
 func close_modal() -> bool:
 	# Cancel through the actual modal owner. An Escape sent to the main viewport
