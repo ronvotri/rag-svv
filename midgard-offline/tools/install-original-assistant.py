@@ -13,6 +13,13 @@ def install(project):
     destination = project / "addons/svv_offline/offline_assistant.gd"
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, destination)
+    shutil.copyfile(source.parent / "ui_accessibility.gd", destination.parent / "ui_accessibility.gd")
+    shutil.copyfile(source.parent / "ui_window_input.gd", destination.parent / "ui_window_input.gd")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("svv_pad_patch", Path(__file__).with_name("patch-original-gamepad.py"))
+    pad_patch = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pad_patch)
+    pad_patch.apply(project)
     # Authored, style-consistent 4x3 headshot atlas (11 party members + crest).
     # Verify source asset bytes before including them in Windows/Web exports.
     portraits = source.parent / "friend_portraits.jpg"
@@ -132,6 +139,7 @@ def install(project):
         'SVVSocialCleanup="*res://addons/svv_offline/social_buttons_cleanup.gd"',
         'SVVSaveManager="*res://addons/svv_offline/web_save_manager.gd"',
         'SVVFullscreenOptions="*res://addons/svv_offline/web_fullscreen_options.gd"',
+        'SVVUIAccess="*res://addons/svv_offline/ui_accessibility.gd"',
     ):
         if registration not in block:
             block = block.rstrip() + "\n" + registration + "\n"

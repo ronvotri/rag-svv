@@ -42,6 +42,16 @@ func untouched() -> void:
 
 
 class NativeActivities(unittest.TestCase):
+    def test_training_observer_preserves_native_hp_reset_and_damage(self):
+        source = 'func hurt(amount: float, push: Vector3):\n\thp -= amount\n\tshove(push)\n'
+        observed = activities.instrument_training_damage_review(source)
+        self.assertEqual(observed.count('hp -= amount'), 1)
+        self.assertNotIn('hp = ', observed)
+        self.assertIn('set_meta("svv_activity_hit_hp", hp)', observed)
+        self.assertIn('shove(push)', observed)
+        with self.assertRaises(ValueError):
+            activities.instrument_training_damage_review(observed)
+
     def test_keeps_native_training_build_picker_and_card_builder(self):
         changed = activities.transform(FIXTURE)
         for name in ("show_teleporter", "show_festival", "untouched"):
@@ -56,7 +66,7 @@ class NativeActivities(unittest.TestCase):
         self.assertNotIn('Save.add_tower_build', changed)
         self.assertNotIn('Save.add_zeny', changed)
         self.assertNotIn('Save.take_festival_daily', changed)
-        self.assertIn('_svv_start_festival_solo(i)', activities.method_body(changed, 'show_festival_result'))
+        self.assertIn('_svv_start_festival_offline(i)', activities.method_body(changed, 'show_festival_result'))
 
     def test_changed_contract_and_double_patch_fail_closed(self):
         for source in (FIXTURE.replace('_festival_go(i: int)', '_festival_go(i: String)'),
@@ -95,7 +105,8 @@ func setting(key, fallback): return settings.get(key, fallback)
 func set_setting(key, value): settings[key] = value
 func flush(): pass
 ''')
-            write('player.gd', 'extends Node\nclass_name Player\nvar class_id := "mage"\n')
+            write('player.gd', 'extends Node\nclass_name Player\nvar class_id := "mage"\nvar input: RefCounted\n')
+            write('hero_input.gd', 'extends RefCounted\nclass_name HeroInput\nclass BotHero extends RefCounted:\n\tpass\n')
             write('game_data.gd', 'extends RefCounted\nclass_name GameData\nconst CLASSES = {"mage":{}}\nconst FESTIVAL_STAGE = {"map":"fixture-native-map"}\n')
             write('run_save.gd', 'extends RefCounted\nclass_name RunSave\nstatic var suspended := false\nstatic func exists(): return suspended\n')
             write('native.gd', '''extends Node
@@ -115,9 +126,12 @@ var heroes: Array = []
 var coop_classes: Array[String] = ["acolyte", "archer"]
 var started := 0
 var roster_at_start: Array[String] = []
+var applied_builds: Array = []
 func start_festival(_index):
 	started += 1
 	roster_at_start.assign(coop_classes)
+func _festival_hero(ally, build):
+	applied_builds.append({"class": ally.class_id, "build": build})
 ''')
             write('offline.gd', '''extends Node
 var mode := ""
@@ -132,7 +146,7 @@ var notices := 0
 func show_loading(callback, _maps): callback.call()
 func show_npc_line(_name, _sprite, _message): notices += 1
 ''' + method('_festival_go', 'i: int', activities.GO)
-                  + method('_svv_start_festival_solo', 'i: int', activities.START_SOLO)
+                  + method('_svv_start_festival_offline', 'i: int', activities.START_OFFLINE)
                   + method('_festival_submit', 'res: Dictionary, place: Label', activities.SUBMIT))
             write('qa.gd', '''extends SceneTree
 func _initialize(): call_deferred("run_checks")
@@ -156,8 +170,8 @@ func run_checks():
 	assert(world.started == 0 and adapter.notices == 1, "Suspended adventure is protected")
 	RunSave.suspended = false
 	adapter._festival_go(0)
-	assert(world.started == 1 and world.roster_at_start.is_empty(), "Solo uses native Festival with no pretend opponents")
-	assert(world.coop_classes == ["acolyte", "archer"], "Adventure roster restored")
+	assert(world.started == 1 and world.roster_at_start == ["acolyte", "archer"], "Native Festival receives selected AI roster")
+	assert(world.coop_classes == ["acolyte", "archer"], "Adventure roster preserved")
 	assert(JSON.stringify(save.builds) == builds_before, "Saved build remains byte equivalent")
 	var label = Label.new()
 	adapter._festival_submit({"dmg":999999999,"checks":999}, label)
@@ -175,6 +189,21 @@ func run_checks():
 	world.net.mode = "host"
 	adapter._festival_go(0)
 	assert(world.started == 1, "Network session cannot enter offline adapter")
+	world.net.mode = ""
+	var bot = Player.new()
+	bot.class_id = "archer"
+	bot.input = HeroInput.BotHero.new()
+	world.heroes.append(bot)
+	adapter._festival_go(0)
+	assert(world.applied_builds.is_empty(), "Never copy mage build into archer companion")
+	save.builds.append({"class":"archer", "level":35})
+	adapter._festival_go(0)
+	assert(world.applied_builds.size() == 1 and world.applied_builds[0].build.class == "archer", "Bot uses only its own saved class build")
+	world.festival.remove_meta("svv_local_record_saved")
+	world.festival.state = "done"
+	adapter._festival_submit({}, label)
+	assert(save.settings.svv_native_festival_records.has("mage+ai:archer"), "AI party records are separate from solo")
+	assert(save.settings.svv_native_festival_records.mage.damage == 170.0, "Party result preserves solo record")
 	print("NATIVE_ACTIVITY_ADAPTER_QA_OK")
 	quit(0)
 ''')

@@ -5,23 +5,148 @@
 'use strict';
 
 // Cache Storage is distinct from Godot save data (IndexedDB/localStorage).
-// Cache only immutable, content-addressed asset chunks. Do not cache HTML,
-// the runtime profile or any API response.
+// Cache immutable chunks plus the checksum-verified static shell of one build.
+// Never cache a runtime profile or API response, or delete save databases.
 const PARTS_CACHE = 'svv-game-chunks-v1';
+const META_CACHE = 'svv-game-offline-metadata-v2';
+const SHELL_PREFIX = 'svv-game-shell-v2-';
+const MAX_SHELL_BYTES = 25 * 1024 * 1024;
+const REQUIRED_SHELL = ['index.html', 'game.html', 'index.js', 'game-entry-guard.js', 'fullscreen-toggle.js'];
 const MIN_FREE_AFTER_CHUNK = 64 * 1024 * 1024;
 let cachePromise = null;
 let cacheWritesDisabled = false;
 
 const assetsURL = new URL('asset-map.json', self.registration.scope);
-const manifestPromise = fetch(assetsURL.href, { cache: 'no-store' }).then(async response => {
-  if (!response.ok) throw new Error('Missing game asset map: ' + response.status);
-  const manifest = await response.json();
-  if (manifest.schema !== 1 || !manifest.large_assets || !manifest.version) {
-    throw new Error('Invalid game asset map');
+const readyURL = new URL('__svv_offline_ready__', self.registration.scope);
+
+function safeShellName(name) {
+  return typeof name === 'string' && (/^(?:index|game)\.html$/.test(name) ||
+    /^(?:game-entry-guard|fullscreen-toggle)\.js$/.test(name) || name === 'ragnarok-loading.jpg' ||
+    /^index(?:\.[A-Za-z0-9_-]+)*\.(?:js|png|ico|svg|webmanifest)$/.test(name));
+}
+
+function validateManifest(manifest) {
+  if (!manifest || manifest.schema !== 1 || !/^[A-Za-z0-9_.-]{1,80}$/.test(manifest.version) ||
+      !manifest.large_assets || typeof manifest.large_assets !== 'object' || Array.isArray(manifest.large_assets) ||
+      !Object.keys(manifest.large_assets).length) throw new Error('Invalid game asset map');
+  for (const [name, asset] of Object.entries(manifest.large_assets)) {
+    if (!/^[A-Za-z0-9_.-]+$/.test(name) || name.includes('..') || !asset ||
+        !Number.isSafeInteger(asset.size) || asset.size <= 0 || !Array.isArray(asset.parts) ||
+        !asset.parts.length || asset.parts.length > 4096 || asset.parts.some(part =>
+          !part || !Number.isSafeInteger(part.size) || part.size <= 0 || part.size > MAX_SHELL_BYTES ||
+          typeof part.path !== 'string' ||
+          !/^parts\/[a-f0-9]{7,64}\/[A-Za-z0-9_.-]+\/\d{4,}\.bin$/.test(part.path) ||
+          part.path.split('/')[2] !== name) ||
+        asset.parts.reduce((sum, part) => sum + part.size, 0) !== asset.size) {
+      throw new Error('Invalid split game asset');
+    }
+  }
+  // Legacy maps remain usable online, but cannot claim a coherent offline shell.
+  if (manifest.static_assets !== undefined) {
+    if (!Array.isArray(manifest.static_assets) || manifest.static_assets.length > 512) throw new Error('Invalid static asset map');
+    const names = new Set();
+    for (const entry of manifest.static_assets) {
+      if (!entry || typeof entry.name !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(entry.name) ||
+          names.has(entry.name) || !Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > MAX_SHELL_BYTES ||
+          !/^[a-f0-9]{64}$/.test(entry.sha256)) throw new Error('Invalid static game asset');
+      names.add(entry.name);
+    }
   }
   return manifest;
-});
-const assetsPromise = manifestPromise.then(manifest => manifest.large_assets);
+}
+
+async function openCache(name) {
+  try { return self.caches ? await self.caches.open(name) : null; }
+  catch (_) { return null; }
+}
+
+async function readManifest(cache, key) {
+  if (!cache) return null;
+  try {
+    const response = await cache.match(key);
+    return response && response.ok ? validateManifest(await response.json()) : null;
+  } catch (_) { return null; }
+}
+
+const manifestPromise = (async () => {
+  try {
+    const response = await fetch(assetsURL.href, { cache: 'no-store' });
+    if (!response.ok) throw new Error('Missing game asset map');
+    return validateManifest(await response.json());
+  } catch (error) {
+    const cache = await openCache(META_CACHE);
+    // Prefer the most recent build whose shell AND every binary chunk finished.
+    // A partial online update must not evict a fully downloaded offline build.
+    const saved = await readManifest(cache, readyURL.href) || await readManifest(cache, assetsURL.href);
+    if (saved) return saved;
+    throw error;
+  }
+})();
+manifestPromise.catch(() => {}); // An unavailable first install is handled by install/fetch.
+
+function shellEntries(manifest) {
+  const entries = (manifest.static_assets || []).filter(entry => safeShellName(entry.name));
+  return REQUIRED_SHELL.every(name => entries.some(entry => entry.name === name)) ? entries : [];
+}
+
+async function putManifest(key, manifest) {
+  const cache = await openCache(META_CACHE);
+  if (!cache) return false;
+  try { await cache.put(key, Response.json(manifest)); return true; }
+  catch (_) { return false; } // Quota/privacy failure never blocks online play.
+}
+
+async function shellResponse(request, entry, manifest, allowFallback = true) {
+  const url = new URL(entry.name, self.registration.scope).href;
+  const cache = await openCache(SHELL_PREFIX + manifest.version);
+  try {
+    const response = await fetch(request, { cache: 'no-store' });
+    if (!response.ok || response.status !== 200) throw new Error('Missing game shell');
+    const bytes = await response.clone().arrayBuffer();
+    if (bytes.byteLength !== entry.size) throw new Error('Game shell version mismatch');
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const signature = Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
+    if (signature !== entry.sha256) throw new Error('Game shell checksum mismatch');
+    if (cache) {
+      try { await cache.put(url, response.clone()); }
+      catch (_) { /* Online response is still valid when local storage is full. */ }
+    }
+    return response;
+  } catch (error) {
+    if (allowFallback && cache) {
+      try { const saved = await cache.match(url); if (saved && saved.ok) return saved; }
+      catch (_) { /* Report unavailable shell below. */ }
+    }
+    throw error;
+  }
+}
+
+async function primeShell(manifest) {
+  const entries = shellEntries(manifest);
+  if (!entries.length) return false;
+  try {
+    for (const entry of entries) await shellResponse(new URL(entry.name, self.registration.scope).href, entry, manifest);
+    const cache = await openCache(SHELL_PREFIX + manifest.version);
+    if (!cache) return false;
+    for (const entry of entries) if (!await cache.match(new URL(entry.name, self.registration.scope).href)) return false;
+    return await putManifest(assetsURL.href, manifest);
+  } catch (_) { return false; }
+}
+
+async function markOfflineReady() {
+  try {
+    const manifest = await manifestPromise;
+    const entries = shellEntries(manifest);
+    const shell = entries.length && await openCache(SHELL_PREFIX + manifest.version);
+    const parts = await openPartsCache();
+    if (!shell || !parts) return;
+    for (const entry of entries) if (!await shell.match(new URL(entry.name, self.registration.scope).href)) return;
+    for (const asset of Object.values(manifest.large_assets)) {
+      for (const part of asset.parts) if (!await parts.match(new URL(part.path, self.registration.scope).href)) return;
+    }
+    await putManifest(readyURL.href, manifest);
+  } catch (_) { /* Offline readiness is best effort, never a startup blocker. */ }
+}
 
 function openPartsCache() {
   if (!self.caches) return Promise.resolve(null); // WebView/test fallback.
@@ -77,29 +202,18 @@ async function getPartResponse(url, part, signal, writeCache) {
 }
 
 self.addEventListener('install', event => {
-  event.waitUntil(assetsPromise.then(() => self.skipWaiting()));
+  event.waitUntil((async () => {
+    const manifest = await manifestPromise;
+    await primeShell(manifest);
+    await markOfflineReady();
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     await self.clients.claim();
-    const cache = await openPartsCache();
-    if (!cache) return;
-    try {
-      const manifest = await manifestPromise;
-      const current = new Set();
-      for (const asset of Object.values(manifest.large_assets)) {
-        for (const part of asset.parts || []) {
-          current.add(new URL(part.path, self.registration.scope).href);
-        }
-      }
-      // Delete only our obsolete binary parts. Never touch save data, other
-      // caches or unchanged parts reused by the next published build.
-      for (const request of await cache.keys()) {
-        if (!current.has(request.url)) await cache.delete(request);
-      }
-    } catch (_) {
-      // Cache maintenance is best effort; startup must never fail because of it.
-    }
+    // Keep previous complete shells/chunks while a new download is partial.
+    // Cache Storage may be evicted by the browser; never purge player saves.
   })());
 });
 
@@ -189,6 +303,7 @@ function createPartStream(asset, start, end, writeCache = true) {
           if (partReader) partReader.cancel().catch(() => {});
           if (abortController) abortController.abort();
           partReader = null;
+          if (writeCache) await markOfflineReady();
           controller.close();
         }
       } catch (error) {
@@ -211,13 +326,19 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   const base = new URL(self.registration.scope);
   if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
-  const filename = url.pathname.slice(base.pathname.length);
+  const filename = url.pathname.slice(base.pathname.length) || 'index.html';
   if (!/^[A-Za-z0-9_.-]+$/.test(filename)) return;
 
   event.respondWith((async () => {
-    const assets = await assetsPromise;
+    const manifest = await manifestPromise;
+    if (filename === 'asset-map.json') return Response.json(manifest);
+    const assets = manifest.large_assets;
     const asset = assets[filename];
-    if (!asset) return fetch(event.request);
+    if (!asset) {
+      const entry = shellEntries(manifest).find(item => item.name === filename);
+      if (entry) return shellResponse(event.request, entry, manifest);
+      return fetch(event.request);
+    }
     const size = Number(asset.size);
     if (!Number.isSafeInteger(size) || size <= 0 || !Array.isArray(asset.parts)
         || asset.parts.some(p => !Number.isSafeInteger(p.size) || p.size <= 0)
@@ -245,5 +366,7 @@ self.addEventListener('fetch', event => {
     return new Response(createPartStream(asset, range.start, range.end, fullAsset), {
       status: range.status, headers
     });
-  })());
+  })().catch(() => new Response('Game is not available offline yet. Complete one online download, then retry.', {
+    status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }
+  })));
 });

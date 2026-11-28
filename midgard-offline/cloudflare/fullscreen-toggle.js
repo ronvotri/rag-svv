@@ -10,7 +10,7 @@
     const button = document.createElement('button');
     button.id = 'svv-fullscreen';
     button.type = 'button';
-    button.textContent = '⛶';
+    button.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
     Object.assign(button.style, {
       position: 'fixed', top: '12px', right: '12px', zIndex: '2147483647',
       width: '46px', height: '46px', padding: '0',
@@ -38,7 +38,7 @@
     // so the control does not obstruct the movement/attack joysticks below.
     const positionButton = () => {
       const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-      button.style.right = touch ? 'max(168px, 19vw)' : '12px';
+      button.style.right = '12px';
       button.style.top = touch ? 'max(6px, env(safe-area-inset-top, 0px))' : '12px';
       button.style.width = touch ? '44px' : '46px';
       button.style.height = touch ? '44px' : '46px';
@@ -54,7 +54,7 @@
       // floating button over the minimap while the game is fullscreen.
       button.hidden = enabled;
       button.style.display = enabled ? 'none' : 'block';
-      button.textContent = '⛶';
+      button.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
       button.title = 'Toàn màn hình và xoay ngang';
       button.setAttribute('aria-label', button.title);
       hint.style.display = attemptedLandscape && mobile() && portrait() ? 'block' : 'none';

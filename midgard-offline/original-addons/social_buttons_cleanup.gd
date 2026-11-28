@@ -1,6 +1,6 @@
 extends Node
 ## Keep the original game menu's Discord entry; turn the adjacent publisher
-## donation button into an actual local-save export reminder. Web only.
+## donation button into an actual local-save export reminder on every platform.
 ## This is event-driven (not per frame) and does not touch game/saved state.
 const DISCORD_INVITE_URL := "" # Configure only with owner's verified invite.
 const SAVE_BUTTON_NAME := "SVVSaveBackupButton"
@@ -8,8 +8,6 @@ var _pending: bool = false
 
 
 func _ready() -> void:
-	if not OS.has_feature("web"):
-		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().node_added.connect(_on_node_added)
 	_schedule_cleanup()

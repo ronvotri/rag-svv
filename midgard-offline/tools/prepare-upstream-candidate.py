@@ -108,6 +108,39 @@ def enforce_web_fallback(project):
             "web_runtime_verified": False}
 
 
+def disable_optional_online(project):
+    """Block optional publisher chat/share transports without changing preferences.
+
+    These 0.2.11+ paths bypass EOS and Leaderboard: entering Prontera otherwise
+    opens world chat even when all multiplayer sessions are disabled. Retain
+    their object interfaces and signal/callback lifecycle for the native UI.
+    """
+    spec = importlib.util.spec_from_file_location("candidate_offline_preparer", ROOT / "tools/prepare-original-offline.py")
+    preparer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(preparer)
+    contracts = (
+        ("scripts/net/world_chat.gd", "_wanted", r"func _wanted\(\)\s*->\s*bool", "return false"),
+        ("scripts/net/world_chat.gd", "_open", r"func _open\(\)\s*->\s*void", "pass"),
+        ("scripts/core/build_card.gd", "upload", r"static func upload\(host: Node, packed: String, done: Callable\)\s*->\s*void", 'done.call("")'),
+    )
+    edits = {}
+    for relative, method, signature, body in contracts:
+        path = Path(project) / relative
+        if not path.is_file():
+            continue
+        source = edits.get(path, path.read_text(encoding="utf-8"))
+        if len(re.findall(r"(?m)^" + signature + r"[ \t]*:[ \t]*$", source)) != 1:
+            raise ValueError("Optional online transport signature changed: " + relative + "::" + method)
+        edits[path] = preparer.replace_function(source, method, body)
+    # Validate every API first, then write, so an unknown new publisher
+    # interface cannot leave only half the transports patched.
+    for path, source in edits.items():
+        path.write_text(source, encoding="utf-8", newline="\n")
+    return {"world_chat_transport_disabled": (Path(project) / "scripts/net/world_chat.gd") in edits,
+            "build_share_upload_disabled": (Path(project) / "scripts/core/build_card.gd") in edits,
+            "player_preferences_changed": False}
+
+
 def prepare_candidate(godot, base, base_recovered, work, update_pin=None, encrypted_patch=None):
     """Return (updated_path, metadata) without editing the base or recovered source.
 

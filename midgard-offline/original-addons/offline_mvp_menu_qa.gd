@@ -92,10 +92,22 @@ func _repeat_hunt(world: World, previous_token: String) -> void:
 		return
 	_check(Save.setting("svv_offline_mvp_victories", {}) == prior, "repeat_first_victory_unchanged")
 	SVVOfflineEvents.open_button.pressed.emit()
-	_check(SVVOfflineEvents.panel.visible, "repeat_menu_reopens")
-	SVVOfflineEvents.mode_buttons["world_boss"].pressed.emit()
-	SVVOfflineEvents.mvp_picker.select(1)
-	SVVOfflineEvents.start_button.pressed.emit()
+	if SVVOfflineEvents.native_destination_review:
+		for frame in range(5):
+			await get_tree().process_frame
+		_check(SVVOfflineEvents.native_destination_opened and not SVVOfflineEvents.panel.visible, "repeat_menu_reopens")
+		var repeat_card: Button = SVVOfflineEvents.shared_mvp_button
+		if not is_instance_valid(repeat_card):
+			_check(false, "repeat_native_mvp_card")
+			return
+		repeat_card.pressed.emit()
+		SVVOfflineEvents.shared_mvp_picker.select(1)
+		SVVOfflineEvents.shared_mvp_dialog.get_ok_button().pressed.emit()
+	else:
+		_check(SVVOfflineEvents.panel.visible, "repeat_menu_reopens")
+		SVVOfflineEvents.mode_buttons["world_boss"].pressed.emit()
+		SVVOfflineEvents.mvp_picker.select(1)
+		SVVOfflineEvents.start_button.pressed.emit()
 	deadline = Time.get_ticks_msec() + 30000
 	var next_choice: int = 0
 	while SVVOfflineEvents.mvp_launching and Time.get_ticks_msec() < deadline:
@@ -230,6 +242,17 @@ func _run() -> void:
 		await get_tree().process_frame
 		if is_instance_valid(boss):
 			_check(absf(SVVOfflineEvents.mvp_hud_hp.value - maxf(0.0, boss.hp)) < 0.1, "hud_reads_native_boss_hp")
+	if not extended and errors.is_empty() and "--offline-mvp-abandon-preview" in OS.get_cmdline_user_args():
+		var old_ledger: Dictionary = Save.setting("svv_offline_mvp_victories", {}).duplicate(true)
+		_check(SVVOfflineEvents.mvp_return_button.visible, "active_hunt_can_request_return")
+		SVVOfflineEvents.mvp_return_button.pressed.emit()
+		_check(is_instance_valid(SVVOfflineEvents.mvp_leave_confirmation) and SVVOfflineEvents.mvp_leave_confirmation.visible, "abandon_requires_confirmation")
+		SVVOfflineEvents.mvp_leave_confirmation.confirmed.emit()
+		var return_deadline: int = Time.get_ticks_msec() + 15000
+		while SVVOfflineEvents.mvp_returning and Time.get_ticks_msec() < return_deadline:
+			await get_tree().process_frame
+		_check(not world.running and SVVCompanionTown._town() != null, "abandoned_hunt_returns_to_prontera")
+		_check(Save.setting("svv_offline_mvp_victories", {}) == old_ledger and not SVVOfflineEvents.mvp_reward_credited, "abandoned_hunt_grants_no_mvp_rewards")
 	if extended and errors.is_empty():
 		var terminal_deadline: int = Time.get_ticks_msec() + 240000
 		var start_world: float = world.time

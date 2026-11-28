@@ -78,6 +78,46 @@ class UpstreamCandidate(unittest.TestCase):
             with self.assertRaises(ValueError):
                 candidate.web_fallback_source(broken)
 
+    def test_optional_transports_do_not_connect_or_mutate_preferences(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            chat = root / "scripts/net/world_chat.gd"
+            card = root / "scripts/core/build_card.gd"
+            chat.parent.mkdir(parents=True)
+            card.parent.mkdir(parents=True)
+            chat.write_text('extends Node\nfunc _wanted() -> bool:\n\treturn in_town()\n'
+                            'func _open() -> void:\n\tconnect_socket()\n'
+                            'func _close() -> void:\n\tkeep_interface()\n', encoding='utf-8')
+            card.write_text('extends RefCounted\nstatic func upload(host: Node, packed: String, done: Callable) -> void:\n'
+                            '\tpost_payload(host, packed, done)\n'
+                            'static func pack(value):\n\treturn encode_local(value)\n', encoding='utf-8')
+            result = candidate.disable_optional_online(root)
+            self.assertTrue(result['world_chat_transport_disabled'])
+            self.assertTrue(result['build_share_upload_disabled'])
+            self.assertFalse(result['player_preferences_changed'])
+            self.assertNotIn('connect_socket', chat.read_text())
+            self.assertIn('keep_interface()', chat.read_text())
+            self.assertIn('done.call("")', card.read_text())
+            self.assertNotIn('post_payload', card.read_text())
+            self.assertIn('encode_local(value)', card.read_text())
+            first = (chat.read_bytes(), card.read_bytes())
+            candidate.disable_optional_online(root)
+            self.assertEqual(first, (chat.read_bytes(), card.read_bytes()))
+
+    def test_unknown_transport_api_rejects_before_any_file_is_changed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            chat = root / 'scripts/net/world_chat.gd'
+            card = root / 'scripts/core/build_card.gd'
+            chat.parent.mkdir(parents=True)
+            card.parent.mkdir(parents=True)
+            chat.write_text('func _wanted() -> bool:\n\treturn true\nfunc _open() -> void:\n\tpass\n')
+            card.write_text('static func upload(host: Node, secret: String):\n\tpass\n')
+            original = chat.read_bytes()
+            with self.assertRaises(ValueError):
+                candidate.disable_optional_online(root)
+            self.assertEqual(chat.read_bytes(), original)
+
 
 if __name__ == "__main__":
     unittest.main()

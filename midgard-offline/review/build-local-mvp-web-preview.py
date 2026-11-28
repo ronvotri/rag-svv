@@ -39,7 +39,7 @@ def patch_file(path, transform):
     path.write_text(transform(old), encoding="utf-8", newline="\n")
 
 
-def configure_preview(project):
+def configure_preview(project, native_destinations=False):
     # Only the disposable project is changed. The normal branch and build
     # configuration retain their existing CLI/environment guards.
     preparer = load("prepare-original-offline")
@@ -62,8 +62,12 @@ def configure_preview(project):
         s = replace_exact(s, cli, '((' + cli + ') or ' + PREVIEW + ')')
         s = replace_exact(s, 'OS.get_environment("SVV_WORLD_BOSS_QA_SANDBOX") != "1"',
                           '(OS.get_environment("SVV_WORLD_BOSS_QA_SANDBOX") != "1" and not ' + PREVIEW + ')', 2)
-        return replace_exact(s, 'OS.get_cmdline_user_args().has("--offline-mvp-wallet-preview")',
-                             '(OS.get_cmdline_user_args().has("--offline-mvp-wallet-preview") or ' + PREVIEW + ')')
+        s = replace_exact(s, 'OS.get_cmdline_user_args().has("--offline-mvp-wallet-preview")',
+                          '(OS.get_cmdline_user_args().has("--offline-mvp-wallet-preview") or ' + PREVIEW + ')')
+        if native_destinations:
+            original = 'Save._name == "profile_offline_test" and "--offline-test" in OS.get_cmdline_user_args() and "--offline-native-destinations" in OS.get_cmdline_user_args()'
+            s = replace_exact(s, original, '((' + original + ') or ' + PREVIEW + ')')
+        return s
     patch_file(addon / "offline_events.gd", event_gate)
 
     def credit_gate(s):
@@ -86,9 +90,13 @@ def run(args, timeout=900):
 def build(args):
     cloud = load("cloud-build-original")
     pin = json.loads((ROOT / "review/upstream-0.2.11-pin.json").read_text(encoding="utf-8"))
+    candidate = bool(getattr(args, "upstream_candidate", False))
+    if candidate:
+        update = json.loads((ROOT / "review/upstream-0.2.13-update.json").read_text(encoding="utf-8"))
+        pin = {"pck_size": update["observed_merged_pck"]["size"], "pck_sha256": update["observed_merged_pck"]["sha256"]}
     config = json.loads((ROOT / "config/cloud-tools.json").read_text(encoding="utf-8"))
     if args.pck.stat().st_size != pin["pck_size"] or cloud.digest(args.pck) != pin["pck_sha256"]:
-        raise ValueError("Local PCK differs from reviewed 0.2.11 bytes")
+        raise ValueError("Local PCK differs from the explicitly selected reviewed bytes")
     for name, spec in config["fonts"].items():
         if cloud.digest(args.fonts / name) != spec["sha256"]:
             raise ValueError("Font checksum mismatch: " + name)
@@ -109,13 +117,40 @@ def build(args):
         print("LOCAL_MVP_WEB_STAGE prepare", flush=True)
         load("prepare-original-offline").prepare(recovered, project)
         load("install-original-assistant").install(project)
+        if candidate:
+            load("prepare-upstream-candidate").enforce_web_fallback(project)
+            load("prepare-upstream-candidate").disable_optional_online(project)
+            load("patch-offline-native-activities").apply(project)
+            patcher = load("patch-native-destination-review")
+            patch_file(project / "scripts/ui/menus.gd", patcher.inject)
+            patch_file(project / "scripts/core/main.gd", patcher.inject_town_class)
+            contract = load("audit-native-destinations").inspect(recovered)["selected_native_menu"]
+            if contract is None:
+                raise ValueError("Candidate destination contract changed")
+            (project / "addons/svv_offline/native_destination_review.json").write_text(json.dumps(contract), encoding="utf-8")
+            config_path = project / "project.godot"
+            config_path.write_text(load("prepare-original-offline").set_setting(
+                config_path.read_text(encoding="utf-8"), "application", "config/version",
+                '"0.2.13-offline-beta"'), encoding="utf-8")
         load("install-start-background").install(project)
         cloud.configure_android_texture_import(project)
         cloud.seed_cache(recovered, project)
         load("localize_original").localize(project, ROOT / "patches/vi-ui.json",
                                            args.fonts / "NotoSans-Regular.ttf", args.fonts / "NotoSans-Bold.ttf")
         shutil.copyfile(args.fonts / "OFL.txt", project / "assets/ro/fonts/NotoSans-OFL.txt")
-        configure_preview(project)
+        configure_preview(project, native_destinations=candidate)
+        if candidate:
+            qa_folder = project / "addons/svv_offline/qa"
+            enemy_script = project / "scripts/core/enemy.gd"
+            enemy_script.write_text(load("patch-offline-native-activities").instrument_training_damage_review(
+                enemy_script.read_text(encoding="utf-8")), encoding="utf-8")
+            for name in ("native-destinations-qa", "native-activity-gameplay-qa", "class-navigation-qa", "controller-ui-qa"):
+                scene_name = name.replace("-", "_")
+                shutil.copyfile(ROOT / "review" / (name + ".gd"), qa_folder / (scene_name + ".gd"))
+                (qa_folder / (scene_name + ".tscn")).write_text(
+                    '[gd_scene load_steps=2 format=3]\n'
+                    '[ext_resource type="Script" path="res://addons/svv_offline/qa/' + scene_name + '.gd" id="1"]\n'
+                    '[node name="NativeQA" type="Node"]\nscript = ExtResource("1")\n', encoding="utf-8")
         # Use a portable copy so the user's normal Godot editor is untouched.
         godot = work / args.godot.name
         shutil.copy2(args.godot, godot)
@@ -143,6 +178,53 @@ def build(args):
                 encoding="utf-8")
         print("LOCAL_MVP_WEB_STAGE import", flush=True)
         run([godot, "--headless", "--editor", "--path", project, "--import", "--quit"])
+        if candidate:
+            profile = work / "acceptance-profile"
+            env = dict(os.environ, SVV_WORLD_BOSS_QA_SANDBOX="1")
+            for variable in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+                directory = profile / variable.lower()
+                directory.mkdir(parents=True, exist_ok=True)
+                env[variable] = str(directory)
+            result = subprocess.run([str(godot), "--headless", "--path", str(project),
+                "res://addons/svv_offline/qa/native_activity_gameplay_qa.tscn", "--", "--offline-test",
+                "--offline-native-destinations", "--native-activity-gameplay-qa", "--no-native"],
+                env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
+            for line in result.stdout.splitlines():
+                if line.startswith("NATIVE_ACTIVITY_GAMEPLAY_QA "):
+                    print(line, flush=True)
+            if result.returncode or "SCRIPT ERROR:" in result.stdout + result.stderr or "NATIVE_ACTIVITY_GAMEPLAY_QA COMPLETE errors=0" not in result.stdout:
+                raise ValueError("Candidate native gameplay/save acceptance failed; refusing export")
+        if candidate:
+            result = subprocess.run([str(godot), "--headless", "--path", str(project),
+                "res://addons/svv_offline/qa/class_navigation_qa.tscn", "--", "--offline-test",
+                "--class-navigation-qa", "--offline-web-ui-review", "--no-native"], env=env, capture_output=True,
+                text=True, encoding="utf-8", errors="replace", timeout=90)
+            for line in result.stdout.splitlines():
+                if line.startswith("CLASS_NAV_QA "):
+                    print(line, flush=True)
+            if result.returncode or "SCRIPT ERROR:" in result.stdout + result.stderr or "CLASS_NAV_QA COMPLETE errors=0" not in result.stdout:
+                raise ValueError("Candidate character navigation acceptance failed; refusing export")
+        if candidate:
+            xvfb = shutil.which("xvfb-run")
+            if not xvfb:
+                raise ValueError("Xvfb is required for controller/viewport acceptance")
+            env = dict(os.environ, SVV_WORLD_BOSS_QA_SANDBOX="1")
+            for variable in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+                directory = work / "controller-profile" / variable.lower()
+                directory.mkdir(parents=True, exist_ok=True)
+                env[variable] = str(directory)
+            result = subprocess.run([xvfb, "--auto-servernum", "--server-args=-screen 0 1600x1000x24",
+                str(godot), "--path", str(project), "--resolution", "1280x900",
+                "res://addons/svv_offline/qa/controller_ui_qa.tscn", "--", "--offline-test",
+                "--controller-ui-qa", "--offline-native-destinations", "--offline-mvp-menu-preview", "--no-native"],
+                env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+            markers = [line for line in result.stdout.splitlines() if line.startswith("CONTROLLER_UI_QA ")]
+            for line in markers:
+                print(line, flush=True)
+            passed = result.returncode == 0 and "SCRIPT ERROR:" not in result.stdout + result.stderr and "CONTROLLER_UI_QA COMPLETE errors=0" in markers
+            (ROOT / "work/controller-ui-report.json").write_text(json.dumps({"passed": passed, "returncode": result.returncode, "markers": markers}, indent=2), encoding="utf-8")
+            if not passed:
+                raise ValueError("Candidate controller/modal/toolbar acceptance failed; refusing export")
         if visual_output is not None:
             try:
                 xvfb = shutil.which("xvfb-run")
@@ -212,6 +294,7 @@ def main():
         parser.add_argument("--" + name, type=lambda p: Path(p).expanduser().resolve())
     parser.add_argument("--town-visual-output", type=lambda p: Path(p).expanduser().resolve(), help="Optional isolated renderer screenshot review (Linux/Xvfb)")
     parser.add_argument("--auto-tools", action="store_true", help="Download verified build tools/fonts only on Linux/WSL")
+    parser.add_argument("--upstream-candidate", action="store_true", help="Use the independently verified merged 0.2.13 PCK and native destinations; never apply a second patch")
     parser.add_argument("--authorized-local-client", action="store_true",
                         help="Confirm permission to prepare and run the supplied client locally")
     args = parser.parse_args()
@@ -223,6 +306,9 @@ def main():
         if any(getattr(args, name) is not None for name in ("gdre", "godot", "templates", "fonts")):
             parser.error("Use --auto-tools or explicit local tool paths, not both")
         pin = json.loads((ROOT / "review/upstream-0.2.11-pin.json").read_text(encoding="utf-8"))
+        if args.upstream_candidate:
+            update = json.loads((ROOT / "review/upstream-0.2.13-update.json").read_text(encoding="utf-8"))
+            pin = {"pck_size": update["observed_merged_pck"]["size"], "pck_sha256": update["observed_merged_pck"]["sha256"]}
         if args.pck.stat().st_size != pin["pck_size"] or load("cloud-build-original").digest(args.pck) != pin["pck_sha256"]:
             parser.error("Local PCK differs from reviewed 0.2.11 bytes")
         provision_linux_tools(args)

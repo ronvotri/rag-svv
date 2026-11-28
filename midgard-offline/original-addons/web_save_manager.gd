@@ -125,7 +125,7 @@ func _style_toolbar_button(button: Button) -> void:
 
 
 func _fit_button() -> void:
-	if not is_instance_valid(open_button):
+	if not is_instance_valid(open_button) or open_button.has_meta("svv_shared_toolbar"):
 		return
 	var size := get_viewport().get_visible_rect().size
 	# Identical breakpoints and geometry to SVVAssistant._fit().

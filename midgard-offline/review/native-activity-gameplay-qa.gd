@@ -1,0 +1,304 @@
+extends Node
+## Disposable real-engine acceptance probe. Requires a fresh isolated QA profile.
+## A Festival fixture is generated from an actual training hero through the
+## publisher's training controls and RunSave.hero_snapshot; no player profile,
+## enemy HP, damage result or Festival timer is fabricated.
+var errors: Array[String] = []
+var output_dir := ""
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func _check(ok: bool, label: String) -> void:
+	print("NATIVE_ACTIVITY_GAMEPLAY_QA ", "PASS " if ok else "FAIL ", label)
+	if not ok:
+		errors.append(label)
+
+
+func _wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds, true, false, true).timeout
+
+
+func _capture(name: String) -> void:
+	if output_dir.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	var picture: Image = get_viewport().get_texture().get_image()
+	_check(picture != null and not picture.is_empty() and picture.save_png(output_dir.path_join(name + ".png")) == OK, "capture_" + name)
+
+
+func _card(node: Node, activity: String) -> Button:
+	if node is Button and node.is_visible_in_tree() and str(node.get_meta("svv_destination", "")) == activity:
+		return node as Button
+	for child in node.get_children():
+		var found: Button = _card(child, activity)
+		if is_instance_valid(found):
+			return found
+	return null
+
+
+func _button(node: Node, captions: Array[String]) -> Button:
+	if node is Button and node.is_visible_in_tree() and not node.disabled:
+		if str(node.text).strip_edges().to_lower() in captions or tr(str(node.text)).strip_edges().to_lower() in captions:
+			return node as Button
+	for child in node.get_children():
+		var found: Button = _button(child, captions)
+		if is_instance_valid(found):
+			return found
+	return null
+
+
+func _texts(node: Node) -> String:
+	var result := ""
+	if (node is Label or node is Button or node is RichTextLabel) and node.is_visible_in_tree():
+		result = str(node.text) + " " + tr(str(node.text))
+	for child in node.get_children():
+		result += " " + _texts(child)
+	return result.to_lower()
+
+
+func _stable_progress() -> Dictionary:
+	var result: Dictionary = {}
+	# Excludes settings: native menus remember graphics/last-choice preferences,
+	# and the addon stores independent local records under settings.
+	for key in ["zeny", "coins", "classes", "upgrades", "cards", "card_slots", "pets", "pet", "storage", "materials", "stats"]:
+		var value: Variant = Save.data.get(key)
+		result[key] = value.duplicate(true) if value is Dictionary or value is Array else value
+	return JSON.parse_string(JSON.stringify(result)) as Dictionary
+
+
+func _open_card(world: World, activity: String, cid: String) -> bool:
+	world.menus.show_teleporter(cid)
+	await _wait(0.2)
+	var button: Button = _card(world.menus, activity)
+	_check(is_instance_valid(button) and not button.disabled, activity + "_real_card_enabled")
+	if not is_instance_valid(button) or button.disabled:
+		return false
+	button.pressed.emit()
+	return true
+
+
+func _await_training(world: World, class_id: String) -> bool:
+	var deadline: int = Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < deadline:
+		if world.running and world.training and not world.festival_mode and is_instance_valid(world.player) and world.map != null and world.menus._mode in ["", "closed"] and not get_tree().paused:
+			break
+		await get_tree().process_frame
+	var entered: bool = world.running and world.training and not world.festival_mode and is_instance_valid(world.player) and world.map != null
+	_check(entered, "training_native_map_hero")
+	if entered:
+		_check(world.player.class_id == class_id and world.map.map_name == str(GameData.STAGES[GameData.TRAINING_STAGE].map), "training_current_class_and_original_map")
+	return entered
+
+
+func _training(world: World, cid: String) -> Dictionary:
+	if not await _open_card(world, "training", cid) or not await _await_training(world, cid):
+		return {}
+	_check(world.heroes.size() == 3 and world.heroes[1].input is HeroInput.BotHero and world.heroes[2].input is HeroInput.BotHero, "training_native_ai_companions_join")
+	world.autopilot = false
+	var position_before: Vector3 = world.player.position
+	Input.action_press("move_right")
+	await _wait(0.5)
+	Input.action_release("move_right")
+	_check(world.player.position.distance_to(position_before) > 0.05, "training_native_movement")
+	# These are the same controls exposed by the native training panel.
+	world.training_dummies(1)
+	await _wait(0.2)
+	var dummy: Enemy
+	for enemy in world.enemies:
+		if is_instance_valid(enemy) and not enemy.dead and enemy.max_hp > 0.0 and bool(enemy.def.get("dummy", false)):
+			dummy = enemy
+			break
+	_check(is_instance_valid(dummy) and dummy.max_hp > 0.0, "training_real_dummy_spawned")
+	if not is_instance_valid(dummy):
+		return {}
+	var dummy_hp: float = dummy.hp
+	dummy.set_meta("svv_activity_target", true)
+	world.player.add_skill("fire_bolt")
+	world.player.recompute()
+	world.reset_meter()
+	world.autopilot = false
+	var deadline: int = Time.get_ticks_msec() + 15000
+	while Time.get_ticks_msec() < deadline and (not dummy.has_meta("svv_activity_hit_hp") or float(world.meter_stats.get("total", 0.0)) <= 0.0):
+		await get_tree().process_frame
+	# Immortal native dummies reset their HP after every hit. The review-only
+	# observer records the real post-hurt HP before that reset, without changing
+	# damage or HP. The actual native meter must independently count the hit.
+	_check(dummy.has_meta("svv_activity_hit_hp") and float(dummy.get_meta("svv_activity_hit_hp", dummy_hp)) < dummy_hp and float(dummy.get_meta("svv_activity_received_damage", 0.0)) > 0.0 and float(world.meter_stats.get("total", 0.0)) > 0.0, "training_real_combat_and_damage_meter")
+	print("NATIVE_ACTIVITY_GAMEPLAY_QA DAMAGE_OBSERVED ", JSON.stringify({"dummy_hp_before": dummy_hp, "real_hurt_hp": dummy.get_meta("svv_activity_hit_hp", dummy_hp), "native_meter": world.meter_stats.get("total", 0.0)}))
+	if str(world.menus._mode) == "armory":
+		world.menus.close()
+	await _capture("training-real-map")
+	# Isolated QA fixture, analogous to the publisher's own _festival_test.
+	# The hero/build is produced by the native engine, not a handwritten save.
+	world.training_levels(maxi(0, int(GameData.TOWER_BUILD_MIN_LEVEL) + 1 - world.player.level), true)
+	for repeat in range(19):
+		world.player.add_skill("fire_bolt")
+	world.player.pending_levels = 0
+	world.player.recompute()
+	var fixture: Dictionary = RunSave.hero_snapshot(world)
+	_check(str(fixture.get("class", "")) == cid and int(fixture.get("level", 0)) >= GameData.TOWER_BUILD_MIN_LEVEL, "festival_fixture_from_native_training_hero")
+	world.leave_training()
+	await _wait(0.5)
+	_check(not world.running and is_instance_valid(world.town) and str(world.get_meta("svv_offline_town_class", "")) == cid, "training_returns_to_same_class_town")
+	# Re-enter through the card, not a hand-created map or player instance.
+	if await _open_card(world, "training", cid) and await _await_training(world, cid):
+		world.leave_training()
+		await _wait(0.5)
+		_check(not world.running and is_instance_valid(world.town), "training_can_repeat_and_return")
+	return fixture
+
+
+func _festival(world: World, cid: String, fixture: Dictionary) -> void:
+	# The native no-build screen must guide the player and never launch a fake.
+	_check(Save.tower_builds().is_empty(), "fresh_qa_has_no_fabricated_builds")
+	if await _open_card(world, "festival", cid):
+		await _wait(0.3)
+		var text: String = _texts(world.menus)
+		_check(not world.running and world.menus._mode == "festival" and (text.contains("build") or text.contains("bộ kỹ năng")), "festival_native_no_build_guidance")
+	world.menus.close()
+	if fixture.is_empty():
+		_check(false, "festival_fixture_available")
+		return
+	Save.add_tower_build(fixture)
+	var builds_before: Array = JSON.parse_string(JSON.stringify(Save.tower_builds())) as Array
+	if not await _open_card(world, "festival", cid):
+		return
+	await _wait(0.2)
+	# Press the original native saved-build selector. Only one QA build exists.
+	var select: Button = _button(world.menus, ["choose", "chọn", "elegir"])
+	_check(is_instance_valid(select), "festival_native_saved_build_button")
+	if not is_instance_valid(select):
+		return
+	select.pressed.emit()
+	var deadline: int = Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < deadline and (not world.running or not is_instance_valid(world.festival)):
+		await get_tree().process_frame
+	_check(world.running and world.festival_mode and is_instance_valid(world.festival) and world.map != null, "festival_native_arena_entered")
+	if not world.running or not is_instance_valid(world.festival):
+		return
+	_check(world.heroes.size() == 3 and str(world.player.class_id) == cid, "festival_party_uses_saved_build_class")
+	var party: Array[String] = []
+	for ally in world.heroes:
+		if ally != world.player:
+			_check(ally.input is HeroInput.BotHero, "festival_companion_has_native_ai")
+			party.append(str(ally.class_id))
+	party.sort()
+	_check(party == ["acolyte", "archer"], "festival_selected_companion_classes_preserved")
+	var record_key: String = cid + "+ai:" + ",".join(party)
+	_check(world.map.map_name == str(GameData.FESTIVAL_STAGE.map), "festival_original_comodo_map")
+	var encounter: Node = world.festival
+	# begin() is the native nearQ ready-button callback; the native countdown,
+	# full fight duration and damage/Emperium rebirth logic run unmodified.
+	world.menus.close()
+	encounter.call("begin")
+	deadline = Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < deadline and (str(encounter.get("state")) != "fight" or not is_instance_valid(encounter.get("emperium"))):
+		await get_tree().process_frame
+	var emperium: Enemy = encounter.get("emperium")
+	_check(is_instance_valid(emperium) and emperium.max_hp > 0.0, "festival_real_emperium_spawned")
+	if not is_instance_valid(emperium):
+		return
+	var initial_hp: float = emperium.hp
+	var initial_left: float = float(encounter.get("left"))
+	world.autopilot = true
+	deadline = Time.get_ticks_msec() + 45000
+	while Time.get_ticks_msec() < deadline and is_instance_valid(encounter) and str(encounter.get("state")) != "done":
+		if str(encounter.get("state")) == "fight" and float(encounter.call("score")) > 0.0 and not encounter.has_meta("svv_qa_combat_shot"):
+			encounter.set_meta("svv_qa_combat_shot", true)
+			await _capture("festival-real-combat")
+		await get_tree().process_frame
+	_check(is_instance_valid(encounter) and str(encounter.get("state")) == "done", "festival_full_native_timer_finished")
+	if not is_instance_valid(encounter):
+		return
+	var damage: float = float(encounter.call("score"))
+	var checks: int = int(encounter.get("checks"))
+	var bot_damage := 0.0
+	for slot in range(1, world.meter_hero.size()):
+		for row in world.meter_hero[slot].values():
+			if row is Dictionary:
+				bot_damage += float(row.get("dmg", 0.0))
+	print("NATIVE_ACTIVITY_GAMEPLAY_QA BOT_METERS ", JSON.stringify(world.meter_hero))
+	_check(bot_damage > 0.0, "festival_ai_deals_real_combat_damage")
+	_check(damage > 0.0 and (checks > 0 or (is_instance_valid(emperium) and emperium.hp < initial_hp)), "festival_real_combat_score")
+	_check(initial_left > GameData.FESTIVAL_TIME - 1.0 and float(encounter.get("left")) == 0.0, "festival_sixty_second_timer_not_shortened")
+	await _wait(1.0)
+	deadline = Time.get_ticks_msec() + 12000
+	while Time.get_ticks_msec() < deadline and str(world.menus._mode) != "festival_result":
+		await get_tree().process_frame
+	_check(world.menus._mode == "festival_result", "festival_native_result_screen")
+	await _capture("festival-native-result")
+	var records: Dictionary = Save.setting("svv_native_festival_records", {})
+	_check(records.has(record_key) and is_equal_approx(float(records.get(record_key, {}).get("damage", 0.0)), damage) and not records.has(cid), "festival_local_record_matches_native_score")
+	var stored_before: Dictionary = records.duplicate(true)
+	var result_label: Label = Label.new()
+	world.menus._festival_submit({"dmg": damage, "checks": checks}, result_label)
+	result_label.queue_free()
+	_check(Save.setting("svv_native_festival_records", {}) == stored_before, "festival_result_cannot_settle_twice")
+	_check(JSON.parse_string(JSON.stringify(Save.tower_builds())) == builds_before, "festival_saved_build_not_consumed_or_changed")
+	var home: Button = _button(world.menus, ["back to prontera", "return to prontera", "quay về prontera", "volver a prontera"])
+	_check(is_instance_valid(home), "festival_native_home_button")
+	if is_instance_valid(home):
+		home.pressed.emit()
+		await _wait(0.5)
+	_check(not world.running and is_instance_valid(world.town), "festival_returns_to_prontera")
+	Save.flush()
+	Save.load_profile()
+	var stored_after: Dictionary = JSON.parse_string(JSON.stringify(Save.setting("svv_native_festival_records", {}))) as Dictionary
+	var expected: Dictionary = JSON.parse_string(JSON.stringify(stored_before)) as Dictionary
+	_check(stored_after == expected and JSON.parse_string(JSON.stringify(Save.tower_builds())) == builds_before, "festival_record_and_build_survive_profile_reload")
+	if stored_after != expected:
+		print("NATIVE_ACTIVITY_GAMEPLAY_QA RECORD_DIFF ", JSON.stringify({"before": expected, "after": stored_after}))
+
+
+func _run() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	if Save._name != "profile_offline_test" or not args.has("--offline-test") or not args.has("--offline-native-destinations") or not args.has("--native-activity-gameplay-qa"):
+		print("NATIVE_ACTIVITY_GAMEPLAY_QA BLOCKED explicit_isolated_flags_required")
+		get_tree().quit(2)
+		return
+	for arg in args:
+		if arg.begins_with("--activity-output="):
+			output_dir = arg.substr(18)
+	if not output_dir.is_empty():
+		DirAccess.make_dir_recursive_absolute(output_dir)
+	_check(not RunSave.exists() and Save.tower_builds().is_empty(), "fresh_isolated_profile")
+	if not errors.is_empty():
+		get_tree().quit(1)
+		return
+	Save.set_setting("privacy_seen", true)
+	Save.set_setting("onboarded", true)
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	var world: World = packed.instantiate() as World
+	get_tree().root.add_child(world)
+	await _wait(1.0)
+	_check(not world._core_on, "web_equivalent_gdscript_combat_fallback")
+	if world._core_on:
+		get_tree().quit(1)
+		return
+	world.menus.auto_pick = true
+	world.enter_town("mage")
+	await _wait(0.5)
+	# Recruited companions exist only in this isolated acceptance profile.
+	Save.set_setting("svv_offline_friends", ["archer", "acolyte"])
+	Save.set_setting("svv_offline_party", ["archer", "acolyte"])
+	world.coop_classes.assign(["archer", "acolyte"])
+	# This native accessor lazily materializes an empty material bag. Initialize
+	# it before the baseline so creating that empty container on the first visit
+	# is not confused with adding/removing inventory; quantities still compare.
+	Save.materials()
+	var before: Dictionary = _stable_progress()
+	Engine.time_scale = 3.0
+	var fixture: Dictionary = await _training(world, "mage")
+	await _festival(world, "mage", fixture)
+	Engine.time_scale = 1.0
+	_check(_stable_progress() == before, "activities_preserve_wallet_inventory_cards_and_class_progress")
+	var after: Dictionary = _stable_progress()
+	for key in before:
+		if before[key] != after[key]:
+			print("NATIVE_ACTIVITY_GAMEPLAY_QA PROGRESS_DIFF ", JSON.stringify({"field": key, "before": before[key], "after": after[key]}))
+	_check(world.net.mode == "" and world.net.eos() == null and not world.cloud._enabled() and not Leaderboard.enabled(), "all_activities_remain_offline")
+	print("NATIVE_ACTIVITY_GAMEPLAY_QA COMPLETE errors=", errors.size())
+	get_tree().quit(0 if errors.is_empty() else 1)

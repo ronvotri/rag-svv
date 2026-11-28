@@ -34,19 +34,23 @@ if i < 0 or i >= builds.size() or not builds[i] is Dictionary:
 	return
 if not GameData.CLASSES.has(str(builds[i].get("class", ""))):
 	return
-show_loading(func(): _svv_start_festival_solo(i), [str(GameData.FESTIVAL_STAGE.map)])'''
+show_loading(func(): _svv_start_festival_offline(i), [str(GameData.FESTIVAL_STAGE.map)])'''
 
-START_SOLO = '''if world == null or world.net.mode != "" or world.net.eos() != null or world.cloud._enabled() or RunSave.exists():
+START_OFFLINE = '''if world == null or world.net.mode != "" or world.net.eos() != null or world.cloud._enabled() or RunSave.exists():
 	return
 var builds: Array = Save.tower_builds()
 if i < 0 or i >= builds.size() or not builds[i] is Dictionary or not GameData.CLASSES.has(str(builds[i].get("class", ""))):
 	return
-# Initial selection and the original result screen's Again use this same
-# adapter. The player's selected adventure roster survives the solo run.
-var selected_roster: Array[String] = world.coop_classes.duplicate()
-world.coop_classes.clear()
+# Preserve the selected roster: start_run creates native BotHero allies.
+# Apply only a saved build of the ally's own class; never clone another class.
 world.start_festival(i)
-world.coop_classes.assign(selected_roster)'''
+for ally in world.heroes:
+	if not is_instance_valid(ally) or ally == world.player or not ally.input is HeroInput.BotHero:
+		continue
+	for saved in builds:
+		if saved is Dictionary and str(saved.get("class", "")) == str(ally.class_id):
+			world._festival_hero(ally, saved.duplicate(true))
+			break'''
 
 RECORDS = '''var body: VBoxContainer = fr.body
 for child in body.get_children():
@@ -54,7 +58,7 @@ for child in body.get_children():
 if fr.get("sub") is Label:
 	(fr.sub as Label).text = "Kỷ lục trên thiết bị"
 if fr.get("note") is Label:
-	(fr.note as Label).text = "Solo offline"
+	(fr.note as Label).text = "Solo / tổ đội AI offline"
 body.add_child(_fest_note("★", "Điểm từ trận Festival thật trên thiết bị này; không gửi lên bảng hạng online."))
 var stored: Variant = Save.setting("svv_native_festival_records", {})
 var records: Dictionary = stored if stored is Dictionary else {}
@@ -63,13 +67,17 @@ keys.sort()
 if keys.is_empty():
 	body.add_child(_fest_note("•", "Chưa có kỷ lục. Chọn build đã lưu để vào đấu trường."))
 for key in keys:
-	if not GameData.CLASSES.has(str(key)) or not records[key] is Dictionary:
+	if not records[key] is Dictionary:
 		continue
 	var row: Dictionary = records[key]
+	var cid: String = str(row.get("class", key))
+	if not GameData.CLASSES.has(cid):
+		continue
 	var damage: float = float(row.get("damage", 0.0))
 	if not is_finite(damage) or damage < 0.0:
 		continue
-	var name: String = tr(str(GameData.CLASSES[str(key)].get("name", key)))
+	var name: String = tr(str(GameData.CLASSES[cid].get("name", cid)))
+	name += " · Tổ đội AI" if row.get("party", []) is Array and not row.get("party", []).is_empty() else " · Solo"
 	body.add_child(_fest_note("•", "%s · %d Emperium · %s sát thương" % [name, int(row.get("checks", 0)), Leaderboard.big_text(damage)]))'''
 
 SUBMIT = '''if world == null or world.net.mode != "" or world.net.eos() != null or world.cloud._enabled() or not world.festival_mode:
@@ -78,8 +86,16 @@ var native: Node = world.get("festival")
 if not is_instance_valid(native) or str(native.get("state")) != "done" or not native.has_method("score"):
 	return
 var hero: Player = world.player
-if not is_instance_valid(hero) or world.heroes.size() != 1:
+if not is_instance_valid(hero) or world.heroes.is_empty() or world.heroes.size() > 4:
 	return
+var party: Array[String] = []
+for ally in world.heroes:
+	if ally == hero:
+		continue
+	if not is_instance_valid(ally) or not ally.input is HeroInput.BotHero:
+		return
+	party.append(str(ally.class_id))
+party.sort()
 var damage: float = float(native.call("score"))
 var checks: int = int(native.get("checks"))
 if not is_finite(damage) or damage < 0.0 or checks < 0:
@@ -88,10 +104,11 @@ if not native.has_meta("svv_local_record_saved"):
 	var stored: Variant = Save.setting("svv_native_festival_records", {})
 	var records: Dictionary = stored.duplicate(true) if stored is Dictionary else {}
 	var cid: String = str(hero.class_id)
-	var previous: Variant = records.get(cid, {})
+	var key: String = cid if party.is_empty() else cid + "+ai:" + ",".join(party)
+	var previous: Variant = records.get(key, {})
 	var previous_damage: float = float(previous.get("damage", 0.0)) if previous is Dictionary else 0.0
-	if not is_finite(previous_damage) or damage > previous_damage or not records.has(cid):
-		records[cid] = {"damage": damage, "checks": checks, "class": cid}
+	if not is_finite(previous_damage) or damage > previous_damage or not records.has(key):
+		records[key] = {"damage": damage, "checks": checks, "class": cid, "party": party}
 		Save.set_setting("svv_native_festival_records", records)
 		Save.flush()
 	native.set_meta("svv_local_record_saved", true)
@@ -100,7 +117,7 @@ if is_instance_valid(place):
 
 DAILY = '''# Official daily rewards require a service; never grant them offline.
 if checks > 0:
-	col.add_child(_fest_note("•", "Luyện solo offline: không nhận thưởng ngày hoặc thứ hạng online."))'''
+	col.add_child(_fest_note("•", "Festival offline: không nhận thưởng ngày hoặc thứ hạng online."))'''
 
 TRAINING_GUARD = '''if world == null or world.net.mode != "" or world.net.eos() != null or world.cloud._enabled():
 	return
@@ -143,8 +160,8 @@ def transform(source: str) -> str:
                        ("_festival_submit", SUBMIT), ("_festival_daily_row", DAILY)):
         result = prepare.replace_function(result, name, body)
     # Preserve the actual result UI and its home/retry callbacks, routing only
-    # the native retry through the same local solo adapter as first entry.
-    result = result.replace(outcome, outcome.replace("world.start_festival(i)", "_svv_start_festival_solo(i)"), 1)
+    # the native retry through the same local party adapter as first entry.
+    result = result.replace(outcome, outcome.replace("world.start_festival(i)", "_svv_start_festival_offline(i)"), 1)
     # The native start_run clears RunSave, even for a training session. Keep
     # its actual movement/dummies/build loading code, but never silently erase
     # a suspended adventure to enter an optional activity.
@@ -152,7 +169,7 @@ def transform(source: str) -> str:
     if header is None:
         raise ValueError("Native training entry signature changed")
     result = result[:header.end()] + ''.join('\t' + line + '\n' for line in TRAINING_GUARD.splitlines()) + result[header.end():]
-    result += '\n\nfunc _svv_start_festival_solo(i: int) -> void:\n' + ''.join('\t' + line + '\n' for line in START_SOLO.splitlines())
+    result += '\n\nfunc _svv_start_festival_offline(i: int) -> void:\n' + ''.join('\t' + line + '\n' for line in START_OFFLINE.splitlines())
     return result
 
 
@@ -162,8 +179,24 @@ def apply(project: Path) -> dict:
     changed = transform(original)
     path.write_text(changed, encoding="utf-8", newline="\n")
     return {"native_training_preserved": True, "native_festival_build_picker_preserved": True,
-            "festival_solo_offline": True, "official_festival_submission": False,
+            "festival_native_ai_party": True, "official_festival_submission": False,
             "runtime_verified": False}
+
+
+def instrument_training_damage_review(source: str) -> str:
+    """Observe a real hurt before native immortal dummies reset their HP.
+
+    QA-only metadata, installed only in a disposable acceptance project.
+    The native damage, HP assignment and reset behavior stay untouched.
+    """
+    anchor = '\thp -= amount\n'
+    marker = 'svv_activity_hit_hp'
+    if source.count(anchor) != 1 or marker in source:
+        raise ValueError('Native hurt observer anchor changed or already instrumented')
+    observation = ('\tif bool(get_meta("svv_activity_target", false)):\n'
+                   '\t\tset_meta("svv_activity_hit_hp", hp)\n'
+                   '\t\tset_meta("svv_activity_received_damage", float(get_meta("svv_activity_received_damage", 0.0)) + amount)\n')
+    return source.replace(anchor, anchor + observation, 1)
 
 
 if __name__ == "__main__":

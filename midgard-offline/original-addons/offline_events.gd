@@ -73,6 +73,7 @@ var mvp_hud_name: Label
 var mvp_hud_hp: ProgressBar
 var mvp_hud_detail: Label
 var mvp_return_button: Button
+var mvp_leave_confirmation: ConfirmationDialog
 var mvp_returning := false
 var mvp_hud_world: World
 var mvp_hud_player: Player
@@ -339,11 +340,12 @@ func _fit() -> void:
 	var bar_y: float = 56.0 if narrow else 10.0
 	var offline_width: float = 164.0
 	var offline_x: float = friends_x - offline_width - 8.0
-	if offline_x >= 8.0:
-		open_button.position = Vector2(offline_x, bar_y)
-	else:
-		open_button.position = Vector2(8.0, bar_y + 44.0)
-	open_button.custom_minimum_size = Vector2(minf(offline_width, screen.x - 16.0), 38.0)
+	if not open_button.has_meta("svv_shared_toolbar"):
+		if offline_x >= 8.0:
+			open_button.position = Vector2(offline_x, bar_y)
+		else:
+			open_button.position = Vector2(8.0, bar_y + 44.0)
+		open_button.custom_minimum_size = Vector2(minf(offline_width, screen.x - 16.0), 38.0)
 	var width := minf(560.0, screen.x - 20.0)
 	var height := minf(730.0, screen.y - 20.0)
 	panel.offset_left = -width * 0.5
@@ -390,7 +392,7 @@ func _create_mvp_hud() -> void:
 	mvp_return_button.text = "Về Prontera"
 	mvp_return_button.custom_minimum_size.y = 36
 	mvp_return_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	mvp_return_button.pressed.connect(_return_from_mvp)
+	mvp_return_button.pressed.connect(_request_mvp_return)
 	content.add_child(mvp_return_button)
 	mvp_return_button.hide()
 	add_child(mvp_hud)
@@ -460,8 +462,27 @@ func _settle_mvp_victory(outcome: String) -> bool:
 
 # Use native abandonment to bank/clear the run, then the original town
 # entry only after the engine confirms the run is stopped. No forced state.
-func _return_from_mvp() -> void:
-	if not mvp_preview or Save._name != "profile_offline_test" or mvp_returning or mvp_hud_outcome != "victory" or not mvp_victory_saved:
+func _request_mvp_return() -> void:
+	if mvp_hud_outcome != "active":
+		_return_from_mvp()
+		return
+	if not is_instance_valid(mvp_leave_confirmation):
+		mvp_leave_confirmation = ConfirmationDialog.new()
+		mvp_leave_confirmation.title = "Rời trận săn MVP?"
+		mvp_leave_confirmation.dialog_text = "Về Prontera và kết thúc trận này. Không nhận thưởng hoặc thành tích hạ MVP."
+		mvp_leave_confirmation.ok_button_text = "Về Prontera"
+		mvp_leave_confirmation.cancel_button_text = "Đánh tiếp"
+		mvp_leave_confirmation.process_mode = Node.PROCESS_MODE_ALWAYS
+		mvp_leave_confirmation.confirmed.connect(func(): _return_from_mvp(true))
+		add_child(mvp_leave_confirmation)
+	mvp_leave_confirmation.popup_centered(Vector2i(380, 180))
+
+
+func _return_from_mvp(abandon_active: bool = false) -> void:
+	if not mvp_preview or Save._name != "profile_offline_test" or mvp_returning:
+		return
+	var leaving_active: bool = abandon_active and mvp_hud_outcome == "active"
+	if not leaving_active and (mvp_hud_outcome != "victory" or not mvp_victory_saved):
 		return
 	var world: World = mvp_hud_world
 	if not is_instance_valid(world) or not is_instance_valid(world.menus) or world.net.mode != "" or world.net.eos() != null or world.cloud._enabled():
@@ -469,6 +490,8 @@ func _return_from_mvp() -> void:
 	if world.menus._mode not in ["", "closed"] or get_tree().paused:
 		return
 	mvp_returning = true
+	if leaving_active:
+		mvp_hud_outcome = "abandoned"
 	mvp_return_button.disabled = true
 	Save.flush()
 	if not Save._dirty:
@@ -511,9 +534,13 @@ func _update_mvp_hud() -> void:
 		return
 	# Never obscure the original level-up, pause or other modal controls.
 	var clear_ui: bool = world.menus._mode in ["", "closed"] and not get_tree().paused
+	if mvp_hud_outcome == "active":
+		mvp_return_button.visible = clear_ui and not mvp_returning
+		mvp_return_button.text = "Rời trận · Về Prontera"
 	if mvp_hud_outcome != "active":
 		var return_ready: bool = mvp_hud_outcome == "victory" and mvp_victory_saved and SVVCompanionTown._town() == null
 		mvp_return_button.visible = return_ready and not mvp_returning
+		mvp_return_button.text = "Về Prontera"
 		mvp_hud.visible = clear_ui and (return_ready or Time.get_ticks_msec() < mvp_hud_expires)
 		return
 	var boss_hp: Variant = mvp_death_hp if mvp_death_seen else (mvp_last_spawn.hp if is_instance_valid(mvp_last_spawn) else null)
@@ -759,6 +786,9 @@ func _open_shared_mvp_picker(owner: Node) -> void:
 func _confirm_shared_mvp() -> void:
 	var world: World = SVVAssistant._world()
 	if not is_instance_valid(world) or not _shared_mvp_context(world.menus) or str(world.menus._mode) != shared_mvp_hub_mode:
+		return
+	if RunSave.exists():
+		world.menus.show_npc_line("nearQ", "npc_teleporter", "Bạn còn một lượt đang lưu. Hãy tiếp tục hoặc kết thúc lượt đó trước khi săn MVP để giữ tiến trình.")
 		return
 	var index: int = shared_mvp_picker.selected
 	if index < 0 or index >= MVPEncounter.ROSTER.size():

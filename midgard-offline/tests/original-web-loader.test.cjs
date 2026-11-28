@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 
 const worker = fs.readFileSync(
   path.resolve(__dirname, '../cloudflare/godot-split-sw.js'), 'utf8'
@@ -13,47 +14,64 @@ async function simulate(assetBytes, assetParts, extra = {}) {
   const base = 'https://ragnarok.example/';
   const files = {};
   const cacheMemory = extra.cacheMemory || new Map();
+  const cacheStores = extra.cacheStores || new Map([['svv-game-chunks-v1', cacheMemory]]);
+  if (!cacheStores.has('svv-game-chunks-v1')) cacheStores.set('svv-game-chunks-v1', cacheMemory);
+  const chunkTag = extra.chunkTag || 'abcdef0';
+  const network = extra.network || { offline: false };
   assetParts.forEach((bytes, i) => {
-    files[`parts/abcdef0/index.wasm/${String(i).padStart(4,'0')}.bin`] = bytes;
+    files[`parts/${chunkTag}/index.wasm/${String(i).padStart(4,'0')}.bin`] = bytes;
   });
   const manifest = {
-    schema: 1, version: 'abcdef0',
+    schema: 1, version: extra.version || 'abcdef0',
     large_assets: {
       'index.wasm': {
         name: 'index.wasm',
         size: assetBytes.length,
         type: 'application/wasm',
         parts: assetParts.map((part, i) => ({
-          path: `parts/abcdef0/index.wasm/${String(i).padStart(4,'0')}.bin`,
+          path: `parts/${chunkTag}/index.wasm/${String(i).padStart(4,'0')}.bin`,
           size: part.length
         }))
       }
     }
   };
+  if (extra.staticFiles) {
+    manifest.static_assets = Object.entries(extra.staticFiles).map(([name, value]) => {
+      const bytes = Buffer.from(value);
+      files[name] = bytes;
+      return { name, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+    });
+  }
+  if (extra.mutateManifest) extra.mutateManifest(manifest);
   const fetches = [];
   const networkFetch = async req => {
     const url = new URL(typeof req === 'string' ? req : req.href ?? req.url);
     fetches.push(url.pathname);
-    const relative = url.pathname.slice(1);
+    if (network.offline) throw new TypeError('Network offline');
+    const relative = url.pathname.slice(1) || 'index.html';
     if (relative === 'asset-map.json') return Response.json(manifest);
     if (Object.hasOwn(files, relative)) return new Response(files[relative]);
     return new Response('Not found', { status: 404 });
   };
   const self = {
     caches: extra.enableCache ? {
-      async open() {
+      async open(name) {
+        if (!cacheStores.has(name)) cacheStores.set(name, new Map());
+        const memory = cacheStores.get(name);
         return {
           async match(uri) {
-            const value = cacheMemory.get(uri);
-            return value ? new Response(value) : undefined;
+            const value = memory.get(typeof uri === 'string' ? uri : uri.url);
+            return value ? new Response(value.bytes || value, value.options) : undefined;
           },
           async put(uri, response) {
             if (extra.failCachePut) throw new Error('Simulated cache quota exhaustion');
             const bytes = await response.arrayBuffer();
-            cacheMemory.set(uri, new Uint8Array(bytes));
+            memory.set(typeof uri === 'string' ? uri : uri.url, {
+              bytes: new Uint8Array(bytes), options: { status: response.status, headers: [...response.headers] }
+            });
           },
-          async delete(uri) { return cacheMemory.delete(typeof uri === 'string' ? uri : uri.url); },
-          async keys() { return [...cacheMemory.keys()].map(x => new Request(x)); }
+          async delete(uri) { return memory.delete(typeof uri === 'string' ? uri : uri.url); },
+          async keys() { return [...memory.keys()].map(x => new Request(x)); }
         };
       }
     } : undefined,
@@ -75,7 +93,12 @@ async function simulate(assetBytes, assetParts, extra = {}) {
     const value = await Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('Service Worker request promise never settled')), 2500))]);
     return value;
   }
-  return { manifest, files, request, fetches, cacheMemory, ...extra };
+  async function lifecycle(type) {
+    let completion;
+    handlers[type]({ waitUntil(value) { completion = value; } });
+    await completion;
+  }
+  return { manifest, files, request, lifecycle, fetches, cacheMemory, cacheStores, network, ...extra };
 }
 
 test('original wasm bytes are streamed in the exact order from Pages parts', async () => {
@@ -233,4 +256,97 @@ test('cache write errors do not stop gameplay or corrupt normal network download
   const response = await app.request('index.wasm');
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.from(expected));
   assert.equal(app.cacheMemory.size, 0);
+});
+
+const completeShell = version => ({
+  'index.html': `<html>bootstrap ${version}</html>`,
+  'game.html': `<html>Godot ${version}</html>`,
+  'index.js': `/* genuine Godot runtime ${version} */`,
+  'game-entry-guard.js': `/* entry guard ${version} */`,
+  'fullscreen-toggle.js': `/* fullscreen ${version} */`,
+  'ragnarok-loading.jpg': `loading picture ${version}`,
+});
+
+test('a restarted worker loads verified manifest, HTML, JS and all binary parts with network offline', async () => {
+  const expected = Uint8Array.from({ length: 47 }, (_, i) => i);
+  const chunks = [expected.slice(0, 18), expected.slice(18)];
+  const stores = new Map();
+  const shell = completeShell('first');
+  const cold = await simulate(expected, chunks, { enableCache: true, cacheStores: stores, staticFiles: shell });
+  await cold.lifecycle('install');
+  await cold.lifecycle('activate');
+  assert.deepEqual(Buffer.from(await (await cold.request('index.wasm')).arrayBuffer()), Buffer.from(expected));
+
+  const restarted = await simulate(expected, chunks, {
+    enableCache: true, cacheStores: stores, staticFiles: shell, network: { offline: true }
+  });
+  // No surviving global Promise from the first worker: it must load its saved manifest.
+  await restarted.lifecycle('install');
+  await restarted.lifecycle('activate');
+  assert.equal((await (await restarted.request('asset-map.json')).json()).version, 'abcdef0');
+  assert.equal(await (await restarted.request('')).text(), shell['index.html']);
+  assert.equal(await (await restarted.request('game.html?from=refresh')).text(), shell['game.html']);
+  assert.equal(await (await restarted.request('index.js')).text(), shell['index.js']);
+  assert.deepEqual(Buffer.from(await (await restarted.request('index.wasm')).arrayBuffer()), Buffer.from(expected));
+  assert.equal(restarted.fetches.filter(x => x.startsWith('/parts/')).length, 0);
+});
+
+test('a partial update keeps the last complete offline build coherent and leaves saves and other caches untouched', async () => {
+  const oldBytes = new Uint8Array([1, 2, 3, 4]);
+  const stores = new Map([['unrelated-cache', new Map([['https://ragnarok.example/keep', new Uint8Array([9])]])]]);
+  const save = { indexedDB: 'player-save-untouched', localStorage: 'export-profile-untouched' };
+  const before = structuredClone(save);
+  const first = await simulate(oldBytes, [oldBytes], {
+    enableCache: true, cacheStores: stores, staticFiles: completeShell('old')
+  });
+  await first.lifecycle('install');
+  await (await first.request('index.wasm')).arrayBuffer();
+  const updated = await simulate(new Uint8Array([8, 8, 8]), [new Uint8Array([8, 8, 8])], {
+    enableCache: true, cacheStores: stores, staticFiles: completeShell('new'), version: 'abcdef1', chunkTag: 'abcdef1'
+  });
+  await updated.lifecycle('install');
+  await updated.lifecycle('activate'); // Deliberately never download its new binary.
+
+  const offline = await simulate(oldBytes, [oldBytes], {
+    enableCache: true, cacheStores: stores, network: { offline: true }
+  });
+  assert.equal((await (await offline.request('asset-map.json')).json()).version, 'abcdef0');
+  assert.equal(await (await offline.request('game.html')).text(), completeShell('old')['game.html']);
+  assert.equal(await (await offline.request('index.js')).text(), completeShell('old')['index.js']);
+  assert.deepEqual(Buffer.from(await (await offline.request('index.wasm')).arrayBuffer()), Buffer.from(oldBytes));
+  assert.ok(stores.get('unrelated-cache').has('https://ragnarok.example/keep'));
+  assert.deepEqual(save, before);
+  assert.doesNotMatch(worker, /\b(?:indexedDB|localStorage)\s*[.\[]|deleteDatabase\s*\(|caches\.delete\(/);
+});
+
+test('static checksum mismatch falls back only to the same build and API responses are never cached', async () => {
+  const bytes = new Uint8Array([5]);
+  const shell = completeShell('verified');
+  const app = await simulate(bytes, [bytes], { enableCache: true, staticFiles: shell });
+  await app.lifecycle('install');
+  app.files['index.js'] = Buffer.from('unrelated runtime from a newer or corrupt deployment');
+  assert.equal(await (await app.request('index.js')).text(), shell['index.js']);
+  await app.request('profile.json');
+  await app.request('api/status');
+  assert.equal([...app.cacheStores.values()].some(cache => [...cache.keys()].some(key => /profile\.json|api\/status/.test(key))), false);
+});
+
+test('manifest paths cannot fetch an external origin and an unavailable first offline install is explicit', async () => {
+  const bytes = new Uint8Array([1]);
+  const poisoned = await simulate(bytes, [bytes], {
+    mutateManifest: manifest => { manifest.large_assets['index.wasm'].parts[0].path = 'https://other.example/part.bin'; }
+  });
+  assert.equal((await poisoned.request('index.wasm')).status, 503);
+  assert.equal(poisoned.fetches.some(url => url.includes('other.example')), false);
+  const firstOffline = await simulate(bytes, [bytes], { enableCache: true, network: { offline: true } });
+  assert.equal((await firstOffline.request('game.html')).status, 503);
+});
+
+test('shell cache quota failure never blocks a verified online runtime or streaming gameplay', async () => {
+  const bytes = new Uint8Array([3, 6, 9]);
+  const shell = completeShell('online');
+  const app = await simulate(bytes, [bytes], { enableCache: true, staticFiles: shell, failCachePut: true });
+  await app.lifecycle('install');
+  assert.equal(await (await app.request('index.js')).text(), shell['index.js']);
+  assert.deepEqual(Buffer.from(await (await app.request('index.wasm')).arrayBuffer()), Buffer.from(bytes));
 });
