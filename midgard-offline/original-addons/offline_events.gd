@@ -666,7 +666,19 @@ func _native_hub_category(value: String) -> String:
 
 
 func _native_hub_go_buttons(node: Node, owner: Node, cards: Dictionary) -> void:
+	if node.is_queued_for_deletion():
+		return
+	# Identity comes from the verified native builder's returned controls,
+	# not from translated text or assumptions about the current language.
+	if node is Button and node.is_visible_in_tree() and node.has_meta("svv_destination"):
+		var identity: String = str(node.get_meta("svv_destination"))
+		var tagged: Array = cards.get(identity, [])
+		tagged.append(node)
+		cards[identity] = tagged
+		return
 	if node is Button and node.is_visible_in_tree():
+		if native_destination_review:
+			return
 		var caption: String = tr(str(node.text)).strip_edges().to_lower()
 		if caption in ["go", "go!", "let's go", "let’s go", "đi thôi", "đi thôi!", "đi"]:
 			var parent: Node = node.get_parent()
@@ -692,6 +704,9 @@ func _shared_mvp_context(owner: Node) -> bool:
 
 
 func _bind_native_mvp_card(owner: Node, class_id: String) -> void:
+	# The native close/reopen path frees the old screen at frame end. Wait so
+	# its still-visible controls cannot be mistaken for a second native card.
+	await get_tree().process_frame
 	if not is_instance_valid(owner) or not _shared_mvp_context(owner):
 		return
 	var world: World = SVVAssistant._world()

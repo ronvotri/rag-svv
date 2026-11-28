@@ -28,7 +28,7 @@ def candidate_config(legacy, pin, engine):
     return {**legacy, **{k: pin[k] for k in ("archive_size", "pck_size", "pck_crc32", "pck_sha256")},
             "project_base_version": pin["version"]}
 
-def preflight(work, report, runtime=False, destinations_only=False):
+def preflight(work, report, runtime=False, destinations_only=False, upstream_candidate=False):
     cloud = load("cloud-build-original")
     pin = json.loads((ROOT / "review/upstream-0.2.11-pin.json").read_text(encoding="utf-8"))
     legacy = json.loads((ROOT / "config/official-client.json").read_text(encoding="utf-8"))
@@ -55,6 +55,19 @@ def preflight(work, report, runtime=False, destinations_only=False):
     if not (recovered / "project.godot").is_file():
         raise ValueError("Recovered project missing")
     report["direct_recovery_passed"] = True
+    if upstream_candidate:
+        report["stage"] = "prepare_pinned_0_2_13_candidate"
+        godot_zip = cloud.download(config["godot_linux"], work / "godot.zip")
+        cloud.extract_safe(godot_zip, work / "godot")
+        godot = cloud.executable(work / "godot", "godot")
+        candidate, metadata = load("prepare-upstream-candidate").prepare_candidate(
+            godot, client, recovered, work / "publisher-candidate")
+        report["upstream_candidate"] = metadata
+        report["version"] = metadata["version"]
+        recovered = work / "recovered-candidate"
+        subprocess.run([str(gdre), "--headless", "--recover=" + str(candidate),
+                        "--output=" + str(recovered), "--exclude=res://eos/credentials.cfg"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=600)
     report["stage"] = "native_api_audit"
     audit = load("audit-world-boss-maps").inventory(recovered)
     report["native_world_boss_contract"] = audit["native_world_boss_contract"]
@@ -83,6 +96,8 @@ def preflight(work, report, runtime=False, destinations_only=False):
     report["stage"] = "offline_patch_preflight"
     prepared = work / "prepared"
     patches = load("prepare-original-offline").prepare(recovered, prepared)
+    if upstream_candidate:
+        report["web_fallback"] = load("prepare-upstream-candidate").enforce_web_fallback(prepared)
     report["offline_patch_preflight_passed"] = True
     report["patched_module_count"] = len(patches["changes"])
     report["stage"] = "addon_install_preflight"
@@ -119,6 +134,7 @@ def preflight(work, report, runtime=False, destinations_only=False):
         main = prepared / "scripts/core/main.gd"
         menus.write_text(patcher.inject(menus.read_text(encoding="utf-8")), encoding="utf-8")
         main.write_text(patcher.inject_town_class(main.read_text(encoding="utf-8")), encoding="utf-8")
+        report["native_activity_patch"] = load("patch-offline-native-activities").apply(prepared)
         report["native_mvp_card_hook_installed"] = True
         report["native_town_class_hook_installed"] = True
         (addon / "native_destination_review.json").write_text(json.dumps(contract), encoding="utf-8")
@@ -415,6 +431,7 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "work/upstream-direct-preflight.json")
     parser.add_argument("--runtime", action="store_true", help="Run isolated Godot QA after source preflight")
     parser.add_argument("--destinations-only", action="store_true", help="Isolated native nearQ menu discovery and toolbar probe")
+    parser.add_argument("--upstream-candidate", action="store_true", help="Apply the independently pinned 0.2.13 patch to direct 0.2.11 base only")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -428,7 +445,8 @@ def main():
     root.mkdir(exist_ok=True)
     try:
         with tempfile.TemporaryDirectory(prefix="upstream-direct-", dir=root) as folder:
-            preflight(Path(folder), report, runtime=args.runtime, destinations_only=args.destinations_only)
+            preflight(Path(folder), report, runtime=args.runtime, destinations_only=args.destinations_only,
+                      upstream_candidate=args.upstream_candidate)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         report["error_type"] = type(error).__name__
         # Fixed stages and types only; no recovered code/credentials or signed URLs.

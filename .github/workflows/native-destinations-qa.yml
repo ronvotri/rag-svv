@@ -1,7 +1,7 @@
 name: Wave 35 - native destinations QA
 on:
   push:
-    branches: [feature/unified-destinations-wave35]
+    branches: [feature/unified-destinations-wave35, feature/wave35-native-upstream-0213]
     paths:
       - 'midgard-offline/tools/**'
       - 'midgard-offline/original-addons/**'
@@ -17,6 +17,10 @@ jobs:
   native-menu:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        upstream: ['0.2.11', '0.2.13']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,13 +31,21 @@ jobs:
           python -m py_compile midgard-offline/tools/audit-native-destinations.py midgard-offline/tools/preflight-upstream-direct.py
           python midgard-offline/tools/audit-native-destinations.py
           python midgard-offline/tools/patch-native-destination-review.py
+          python -m unittest discover -s midgard-offline/tests -p 'test_*.py'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify JavaScript save and chunk loading
+        run: node --test midgard-offline/tests/*.test.cjs
       - name: Recover pinned client and exercise actual native destination menu
-        run: python midgard-offline/tools/preflight-upstream-direct.py --destinations-only --output midgard-offline/work/native-destinations-qa.json
+        env:
+          CANDIDATE: ${{ matrix.upstream == '0.2.13' && '--upstream-candidate' || '' }}
+        run: python midgard-offline/tools/preflight-upstream-direct.py --destinations-only $CANDIDATE --output midgard-offline/work/native-destinations-qa.json
       - name: Upload metadata only
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: native-destinations-qa
+          name: native-destinations-qa-${{ matrix.upstream }}
           path: midgard-offline/work/native-destinations-qa.json
           if-no-files-found: ignore
           retention-days: 7

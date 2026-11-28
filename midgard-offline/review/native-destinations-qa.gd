@@ -2,6 +2,19 @@ extends Node
 ## Isolated native destination and card-navigation probe. No fake build or direct damage.
 var errors: Array[String] = []
 
+func _capture(name: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--destinations-output="):
+			var folder: String = argument.trim_prefix("--destinations-output=")
+			if folder.is_empty():
+				return
+			DirAccess.make_dir_recursive_absolute(folder)
+			await RenderingServer.frame_post_draw
+			var image: Image = get_viewport().get_texture().get_image()
+			_check(not image.is_empty() and image.save_png(folder.path_join(name + ".png")) == OK, "runtime_image_" + name)
+
 func _ready() -> void:
 	_run.call_deferred()
 
@@ -45,6 +58,10 @@ func _card_button(world: World, activity: String) -> Button:
 	_visible_buttons(world.menus, buttons, true)
 	var candidates: Array[Button] = []
 	for button in buttons:
+		if button.has_meta("svv_destination"):
+			if str(button.get_meta("svv_destination")) == activity:
+				candidates.append(button)
+			continue
 		var caption: String = tr(button.text).strip_edges().to_lower()
 		if caption not in ["go", "go!", "let's go", "let’s go", "đi thôi", "đi thôi!", "đi"]:
 			continue
@@ -133,6 +150,7 @@ func _probe_card(world: World, activity: String, class_id: String) -> void:
 		for frame in range(60):
 			await get_tree().process_frame
 		print("NATIVE_DESTINATION_QA TRAINING_SETTLED ", JSON.stringify(_native_training_observation(world)))
+		await _capture("training-gameplay")
 
 
 func _run() -> void:
@@ -164,7 +182,26 @@ func _run() -> void:
 	var all_text: String = "\n".join(texts)
 	_check(all_text.contains("world boss") or all_text.contains("boss thế giới"), "native_boss_card_visible")
 	_check(all_text.contains("emperium"), "native_festival_card_visible")
-	_check(all_text.contains("training") or all_text.contains("practice") or all_text.contains("bài tập") or all_text.contains("luyện tập"), "native_training_card_visible")
+	var training_card: Button = _card_button(world, "training")
+	_check(is_instance_valid(training_card) and training_card.is_visible_in_tree(), "native_training_card_visible")
+	await _capture("toolbar-destinations")
+	# Exercise the actual NPC dispatcher, then compare the same tagged native
+	# controls. Calling show_teleporter twice alone would not prove both paths.
+	world.menus.close()
+	var town: Node = SVVCompanionTown._town()
+	var spoke := false
+	if is_instance_valid(town):
+		for npc in town.get("_npcs"):
+			if npc is Dictionary and str(npc.get("def", {}).get("id", "")) == "teleport":
+				town.call("_talk", npc)
+				spoke = true
+				break
+	for frame in range(5):
+		await get_tree().process_frame
+	_check(spoke and str(world.menus._mode) == "teleporter", "nearq_npc_opens_native_dialog")
+	for activity in ["training", "festival", "world_boss"]:
+		_check(is_instance_valid(_card_button(world, activity)), "nearq_same_native_card_" + activity)
+	await _capture("nearq-destinations")
 	_check(not world.running and world.net.mode == "" and world.net.eos() == null and not world.cloud._enabled(), "no_run_or_online_session_started")
 	if errors.is_empty():
 		for arg in OS.get_cmdline_user_args():
