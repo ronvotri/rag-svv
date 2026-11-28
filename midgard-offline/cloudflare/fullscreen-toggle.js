@@ -33,9 +33,8 @@
       color: '#fff', font: '500 15px/1.5 system-ui,sans-serif',
       textAlign: 'center', pointerEvents: 'none', display: 'none'
     });
-    // Keep the top-right minimap completely visible in landscape mobile.
-    // Use responsive horizontal clearance rather than screen-height offsets,
-    // so the control does not obstruct the movement/attack joysticks below.
+    // Share the Godot toolbar's reserved 64px right lane. The game bridge
+    // hides this control when the native town/combat HUD or a modal is open.
     const positionButton = () => {
       const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
       button.style.right = '12px';
@@ -45,6 +44,7 @@
     };
 
     let attemptedLandscape = false;
+    let menuAllowsFullscreen = true;
     const mobile = () => window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     const portrait = () => window.innerHeight > window.innerWidth;
     const sync = () => {
@@ -52,12 +52,18 @@
       const enabled = !!document.fullscreenElement;
       // The exit control belongs to Options (or browser Esc), not a
       // floating button over the minimap while the game is fullscreen.
-      button.hidden = enabled;
-      button.style.display = enabled ? 'none' : 'block';
+      button.hidden = enabled || !menuAllowsFullscreen;
+      button.style.display = button.hidden ? 'none' : 'block';
       button.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
       button.title = 'Toàn màn hình và xoay ngang';
       button.setAttribute('aria-label', button.title);
-      hint.style.display = attemptedLandscape && mobile() && portrait() ? 'block' : 'none';
+      hint.style.display = attemptedLandscape && menuAllowsFullscreen && mobile() && portrait() ? 'block' : 'none';
+    };
+    // Godot exposes the floating action only on character selection; keep
+    // combat/town minimaps and modal controls free of HTML overlays.
+    window._svvSetFullscreenMenu = allowed => {
+      menuAllowsFullscreen = allowed === true;
+      sync();
     };
 
     // Called by the native Godot Options overlay (and browser Esc remains

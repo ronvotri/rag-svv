@@ -206,6 +206,12 @@ test('mobile fullscreen requests landscape and supports manual rotation fallback
   const button = created.find(x => x.id === 'svv-fullscreen');
   const hint = created.find(x => x.id === 'svv-landscape-hint');
   assert.ok(button && hint);
+  assert.match(button.innerHTML, /<svg/);
+  assert.equal(button.style.right, '12px');
+  win._svvSetFullscreenMenu(false);
+  assert.equal(button.style.display, 'none', 'native HUD and modals have no floating fullscreen overlay');
+  win._svvSetFullscreenMenu(true);
+  assert.equal(button.style.display, 'block', 'character selection can enter fullscreen');
   const event = { preventDefault() {}, stopPropagation() {} };
   await button.handlers.click(event);
   assert.deepEqual(calls, ['landscape']);

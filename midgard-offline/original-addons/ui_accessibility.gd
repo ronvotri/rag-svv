@@ -8,6 +8,7 @@ var _discord_source: Button
 var controller_menu: AcceptDialog
 var _controller_menu_active := false
 var _controller_menu_was_paused := false
+var _fullscreen_menu_allowed: Variant = null
 var _elapsed := 0.0
 
 func _ready() -> void:
@@ -33,13 +34,14 @@ func _process(delta: float) -> void:
 	if _elapsed < 0.1:
 		return
 	_elapsed = 0.0
+	var world: World = SVVAssistant._world()
+	_sync_fullscreen_control(world)
 	if not is_instance_valid(toolbar):
 		_install_toolbar()
 	if not is_instance_valid(toolbar):
 		return
 	if not is_instance_valid(_discord_source):
 		_rebind_publisher()
-	var world: World = SVVAssistant._world()
 	toolbar.visible = world != null and not world.running and not has_modal() and not get_tree().paused
 	if toolbar.visible and world.menus != null and not str(world.menus.mode()) in ["closed", "town", "class_select"]:
 		toolbar.hide()
@@ -49,6 +51,18 @@ func _process(delta: float) -> void:
 	if toolbar.visible and world.menus != null and is_instance_valid(world.menus._class_win) and world.menus._class_win.is_visible_in_tree():
 		if toolbar.get_global_rect().intersects(world.menus._class_win.get_global_rect()):
 			toolbar.hide()
+
+func _sync_fullscreen_control(world: World) -> void:
+	if not OS.has_feature("web"):
+		return
+	# The floating HTML control belongs to character selection. During combat,
+	# town or a modal it would cover the native minimap or other HUD controls.
+	var allowed: bool = world != null and world.menus != null and str(world.menus.mode()) == "class_select" and not world.running and not has_modal()
+	if _fullscreen_menu_allowed == allowed:
+		return
+	var applied: Variant = JavaScriptBridge.eval("(function(){if(typeof window._svvSetFullscreenMenu !== 'function') return false;window._svvSetFullscreenMenu(%s);return true;})()" % ("true" if allowed else "false"))
+	if applied == true:
+		_fullscreen_menu_allowed = allowed
 
 func _install_toolbar() -> void:
 	var backup: BaseButton = SVVSocialCleanup._find_donation_button(get_tree().root)
