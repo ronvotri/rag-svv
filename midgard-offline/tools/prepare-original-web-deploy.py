@@ -200,9 +200,6 @@ def stage(source: Path, output: Path, version: str,
         "schema": 1, "version": version,
         "large_assets": manifest["large_assets"],
     }
-    (public / "asset-map.json").write_text(
-        json.dumps(asset_map, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
     worker = (ROOT / "cloudflare/godot-split-sw.js").read_text(encoding="utf-8")
     # Changing the SW bytes on every deployment forces browsers to activate
     # the manifest matching the current versioned chunk paths.
@@ -215,6 +212,13 @@ def stage(source: Path, output: Path, version: str,
     if bootstrap.count("./ragnarok-loading.jpg") != 2:
         raise ValueError("Unexpected bootstrap cover markup")
     (public / "index.html").write_text(bootstrap.replace("./ragnarok-loading.jpg", cover_url), encoding="utf-8")
+    for name in ("index.html", "game-entry-guard.js", "fullscreen-toggle.js"):
+        path = public / name
+        manifest["static_assets"].append({"name": name, "size": path.stat().st_size, "sha256": sha256(path)})
+    asset_map["static_assets"] = manifest["static_assets"]
+    (public / "asset-map.json").write_text(
+        json.dumps(asset_map, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     (public / "_headers").write_text(
         "/index.html\n  Cache-Control: no-cache\n"
         "/ragnarok-loading.jpg\n  Cache-Control: no-cache\n"

@@ -284,8 +284,9 @@ func _fit() -> void:
 	var save_width: float = 114.0 if size.x < 680.0 else (154.0 if narrow else 188.0)
 	var start_x: float = maxf(8.0, size.x - 12.0 - friend_width - 8.0 - save_width)
 	var toolbar_y: float = 56.0 if narrow else 10.0
-	open_button.custom_minimum_size = Vector2(friend_width, 38.0)
-	open_button.position = Vector2(start_x, toolbar_y)
+	if not open_button.has_meta("svv_shared_toolbar"):
+		open_button.custom_minimum_size = Vector2(friend_width, 38.0)
+		open_button.position = Vector2(start_x, toolbar_y)
 	support_hint.position = Vector2(start_x, toolbar_y + 43.0)
 	var width := minf(710, size.x - 24)
 	var height := minf(700, size.y - 24)

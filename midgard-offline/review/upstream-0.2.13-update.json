@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "base_version": "0.2.11",
+  "version": "0.2.13",
+  "godot_version": "4.7.2",
+  "url": "https://updates.midgardsurvivors.com/patches/patch_0.2.13.bin",
+  "size": 18564236,
+  "sha256": "a0cdd1e2fb80b9ad49cbf12ca7e157907ee55beb914607c486cff24ffbdc8a97",
+  "manifest": "https://raw.githubusercontent.com/Gon-Analista/midgard-survivors-updates/main/manifest.json",
+  "verified_date": "2026-11-29",
+  "scope": "isolated preflight only",
+  "approved_for_build": false,
+  "observed_merged_pck": {
+    "size": 767210854,
+    "crc32": "bc63b0cb",
+    "sha256": "b41d2d294f4b203fbc5fe4d7dfd36547a1aa80440b3eba043747d7346fc26f19",
+    "source": "Reproducible sorted PCK v2 merge of verified full base 0.2.11 plus verified official cumulative patch 0.2.13; not a publisher-signed full download."
+  },
+  "notice": "Cumulative publisher update for the independently pinned full 0.2.11 client. Apply once before offline patches. Do not chain this over the legacy 0.2.0/0.2.5 pipeline or silently change production."
+}

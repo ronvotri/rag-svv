@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Use the outer class-page arrows and remove the redundant broken in-card previous glyph.
+"""Render both native class-navigation pairs without missing-font glyphs.
 
 The new Ragnarok picture belongs to the Web startup loading splash only.
 """
@@ -45,52 +45,47 @@ func _svv_fix_class_select_navigation() -> void:
 			tree_entered.connect(_svv_fix_class_select_navigation, CONNECT_ONE_SHOT)
 		return
 	var viewport: Viewport = get_viewport()
-	if viewport == null:
+	if viewport == null or _mode != "class_select" or not is_instance_valid(_class_win):
 		return
-	if _mode != "class_select":
+	var page_buttons: Variant = _class_win.get("_page_buttons")
+	if not page_buttons is Array or page_buttons.size() != 2 or not is_instance_valid(page_buttons[0]):
 		return
-	var viewport_size: Vector2 = viewport.get_visible_rect().size
-	var outer_left: Button = null
-	var outer_right: Button = null
-	var inner_previous: Array[Button] = []
-	# Only classify page arrows; never touch the in-card PLAY / confirmation
-	# button. In particular, its existing pressed signal is preserved.
-	var left_glyphs := ["◀", "◁", "❮", "‹", "〈", "<", "◄", "⬅", "«"]
-	var right_glyphs := ["▶", "►", "❯", "›", "〉", ">", "►", "➡", "»"]
-	for node in find_children("*", "Button", true, false):
-		var button: Button = node as Button
-		if button == null or not button.is_visible_in_tree():
+	# All four arrows share the original outer navigation button appearance.
+	var template: Button = page_buttons[0] as Button
+	var shared_styles: Dictionary = {}
+	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+		shared_styles[state] = template.get_theme_stylebox(state).duplicate()
+	# Interior arrows reorder a character; they are not duplicate page arrows.
+	# Use the native owner and preserve its visibility, enabled state and signals.
+	for field in ["_page_buttons", "_move_buttons"]:
+		var buttons: Variant = _class_win.get(field)
+		if not buttons is Array or buttons.size() != 2:
+			push_warning("SVV: native class navigation contract changed: " + field)
 			continue
-		var rect: Rect2 = button.get_global_rect()
-		if rect.size.x > 100.0 or rect.size.y > 88.0:
-			continue
-		var center: Vector2 = rect.get_center()
-		var label: String = button.text.strip_edges()
-		if center.y < viewport_size.y * 0.20 or center.y > viewport_size.y * 0.85:
-			continue
-		if center.x <= viewport_size.x * 0.15 and (label in left_glyphs or button.icon != null):
-			outer_left = button
-		elif center.x >= viewport_size.x * 0.85 and (label in right_glyphs or button.icon != null):
-			outer_right = button
-		elif center.x > viewport_size.x * 0.24 and center.x < viewport_size.x * 0.54 and center.y > viewport_size.y * 0.60 and label in left_glyphs:
-			inner_previous.append(button)
-	# Do not hide any in-card control unless BOTH native outer arrows exist.
-	# Otherwise the screen still has its original functional navigation.
-	if outer_left == null or outer_right == null:
-		push_warning("SVV: could not verify both outer class page arrows; preserve original controls")
-		return
-	var pair: Array[Button] = [outer_left, outer_right]
-	for arrow in pair:
-		arrow.text = ""
-		arrow.icon = _svv_class_arrow_texture(arrow == outer_left)
-		arrow.expand_icon = true
-		arrow.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		if not arrow.pressed.is_connected(_svv_reapply_class_navigation):
-			arrow.pressed.connect(_svv_reapply_class_navigation)
-	# Hide only redundant interior PREVIOUS glyphs (the broken tofu on Web).
-	# The outside arrows keep their upstream page/selection handlers.
-	for duplicate in inner_previous:
-		duplicate.hide()
+		for index in range(2):
+			var arrow: Button = buttons[index] as Button
+			if not is_instance_valid(arrow):
+				continue
+			arrow.text = ""
+			arrow.icon = _svv_class_arrow_texture(index == 0)
+			# Disabled native buttons use wider padding than enabled buttons.
+			# A non-expanding, capped icon keeps both directions the same size.
+			arrow.expand_icon = false
+			arrow.add_theme_constant_override("icon_max_width", 16 if touch_ui() else 12)
+			arrow.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+				var style: StyleBox = shared_styles[state].duplicate()
+				style.content_margin_left = 4
+				style.content_margin_right = 4
+				style.content_margin_top = 2
+				style.content_margin_bottom = 2
+				arrow.add_theme_stylebox_override(state, style)
+			arrow.custom_minimum_size = Vector2(38, 30) if touch_ui() else Vector2(30, 20)
+			arrow.size = arrow.get_combined_minimum_size()
+			arrow.set_meta("svv_class_arrow", field + ("_left" if index == 0 else "_right"))
+			if not arrow.pressed.is_connected(_svv_reapply_class_navigation):
+				arrow.pressed.connect(_svv_reapply_class_navigation)
+	_class_win._place_move_buttons()
 
 
 

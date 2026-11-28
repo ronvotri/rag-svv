@@ -28,7 +28,7 @@ def candidate_config(legacy, pin, engine):
     return {**legacy, **{k: pin[k] for k in ("archive_size", "pck_size", "pck_crc32", "pck_sha256")},
             "project_base_version": pin["version"]}
 
-def preflight(work, report, runtime=False, destinations_only=False):
+def preflight(work, report, runtime=False, destinations_only=False, upstream_candidate=False):
     cloud = load("cloud-build-original")
     pin = json.loads((ROOT / "review/upstream-0.2.11-pin.json").read_text(encoding="utf-8"))
     legacy = json.loads((ROOT / "config/official-client.json").read_text(encoding="utf-8"))
@@ -55,6 +55,19 @@ def preflight(work, report, runtime=False, destinations_only=False):
     if not (recovered / "project.godot").is_file():
         raise ValueError("Recovered project missing")
     report["direct_recovery_passed"] = True
+    if upstream_candidate:
+        report["stage"] = "prepare_pinned_0_2_13_candidate"
+        godot_zip = cloud.download(config["godot_linux"], work / "godot.zip")
+        cloud.extract_safe(godot_zip, work / "godot")
+        godot = cloud.executable(work / "godot", "godot")
+        candidate, metadata = load("prepare-upstream-candidate").prepare_candidate(
+            godot, client, recovered, work / "publisher-candidate")
+        report["upstream_candidate"] = metadata
+        report["version"] = metadata["version"]
+        recovered = work / "recovered-candidate"
+        subprocess.run([str(gdre), "--headless", "--recover=" + str(candidate),
+                        "--output=" + str(recovered), "--exclude=res://eos/credentials.cfg"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=600)
     report["stage"] = "native_api_audit"
     audit = load("audit-world-boss-maps").inventory(recovered)
     report["native_world_boss_contract"] = audit["native_world_boss_contract"]
@@ -83,6 +96,9 @@ def preflight(work, report, runtime=False, destinations_only=False):
     report["stage"] = "offline_patch_preflight"
     prepared = work / "prepared"
     patches = load("prepare-original-offline").prepare(recovered, prepared)
+    report["optional_online_blockers"] = load("prepare-upstream-candidate").disable_optional_online(prepared)
+    if upstream_candidate:
+        report["web_fallback"] = load("prepare-upstream-candidate").enforce_web_fallback(prepared)
     report["offline_patch_preflight_passed"] = True
     report["patched_module_count"] = len(patches["changes"])
     report["stage"] = "addon_install_preflight"
@@ -119,16 +135,34 @@ def preflight(work, report, runtime=False, destinations_only=False):
         main = prepared / "scripts/core/main.gd"
         menus.write_text(patcher.inject(menus.read_text(encoding="utf-8")), encoding="utf-8")
         main.write_text(patcher.inject_town_class(main.read_text(encoding="utf-8")), encoding="utf-8")
+        report["native_activity_patch"] = load("patch-offline-native-activities").apply(prepared)
+        enemy_script = prepared / "scripts/core/enemy.gd"
+        enemy_script.write_text(load("patch-offline-native-activities").instrument_training_damage_review(
+            enemy_script.read_text(encoding="utf-8")), encoding="utf-8")
+        observed_death = load("run-world-boss-map-qa").instrument_native_death(enemy_script.read_text(encoding="utf-8"))
+        if observed_death is None:
+            raise ValueError("Native MVP death observation contract changed")
+        enemy_script.write_text(observed_death, encoding="utf-8")
         report["native_mvp_card_hook_installed"] = True
         report["native_town_class_hook_installed"] = True
         (addon / "native_destination_review.json").write_text(json.dumps(contract), encoding="utf-8")
         qa = addon / "qa"
         import shutil
         shutil.copyfile(ROOT / "review/native-destinations-qa.gd", qa / "native_destinations_qa.gd")
+        shutil.copyfile(ROOT / "review/native-activity-gameplay-qa.gd", qa / "native_activity_gameplay_qa.gd")
+        (qa / "native_activity_gameplay_qa.tscn").write_text(
+            '[gd_scene load_steps=2 format=3]\n'
+            '[ext_resource type="Script" path="res://addons/svv_offline/qa/native_activity_gameplay_qa.gd" id="1"]\n'
+            '[node name="NativeActivityGameplayQA" type="Node"]\nscript = ExtResource("1")\n', encoding="utf-8")
         (qa / "native_destinations_qa.tscn").write_text(
             '[gd_scene load_steps=2 format=3]\n\n'
             '[ext_resource type="Script" path="res://addons/svv_offline/qa/native_destinations_qa.gd" id="1"]\n\n'
             '[node name="NativeDestinationQA" type="Node"]\nscript = ExtResource("1")\n', encoding="utf-8")
+        shutil.copyfile(ROOT / "review/class-navigation-qa.gd", qa / "class_navigation_qa.gd")
+        (qa / "class_navigation_qa.tscn").write_text(
+            '[gd_scene load_steps=2 format=3]\n'
+            '[ext_resource type="Script" path="res://addons/svv_offline/qa/class_navigation_qa.gd" id="1"]\n'
+            '[node name="ClassNavigationQA" type="Node"]\nscript = ExtResource("1")\n', encoding="utf-8")
         runtime_preflight(work, report, cloud, config, recovered, prepared, destinations_only=True)
     elif runtime:
         runtime_preflight(work, report, cloud, config, recovered, prepared)
@@ -203,15 +237,23 @@ def runtime_preflight(work, report, cloud, config, recovered, prepared, destinat
     shutil.copyfile(fonts / "OFL.txt", prepared / "assets/ro/fonts/NotoSans-OFL.txt")
     profile = work / "runtime-test-profile"
     env = dict(os.environ)
+    env["SVV_WORLD_BOSS_QA_SANDBOX"] = "1"
     for variable, suffix in (("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"),
                              ("XDG_CACHE_HOME", "cache")):
         directory = profile / suffix
         directory.mkdir(parents=True, exist_ok=True)
         env[variable] = str(directory)
     def run_private(args, timeout):
-        return subprocess.run([str(a) for a in args], env=env, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                              errors="replace", timeout=timeout)
+        command = [str(a) for a in args]
+        try:
+            return subprocess.run(command, env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                  errors="replace", timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            output = error.stdout or ""
+            if isinstance(output, bytes):
+                output = output.decode("utf-8", errors="replace")
+            return subprocess.CompletedProcess(command, 124, output + "\nSVV_QA_TIMEOUT\n")
     report["stage"] = "godot_import"
     imported = run_private([godot, "--headless", "--editor", "--path", prepared,
                             "--import", "--quit"], 600)
@@ -251,14 +293,45 @@ def runtime_preflight(work, report, cloud, config, recovered, prepared, destinat
                 "diagnostics": diagnostic_locations(card.stdout),
                 "markers": [line for line in card.stdout.splitlines() if line.startswith("NATIVE_DESTINATION_QA ")][:50],
             }
+            if card.returncode or "SCRIPT ERROR:" in card.stdout or "NATIVE_DESTINATION_QA COMPLETE errors=0" not in card.stdout:
+                raise ValueError("Native destination card failed: " + activity)
+        for variable, suffix in (("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache")):
+            directory = work / "activity-gameplay" / suffix
+            directory.mkdir(parents=True, exist_ok=True)
+            env[variable] = str(directory)
+        report["stage"] = "native_activity_gameplay"
+        gameplay = run_private([godot, "--headless", "--path", prepared,
+            "res://addons/svv_offline/qa/native_activity_gameplay_qa.tscn", "--",
+            "--offline-test", "--offline-native-destinations", "--native-activity-gameplay-qa", "--no-native"], 240)
+        report["native_activity_gameplay"] = {
+            "returncode": gameplay.returncode, "script_errors": gameplay.stdout.count("SCRIPT ERROR:"),
+            "diagnostics": diagnostic_locations(gameplay.stdout),
+            "markers": [line for line in gameplay.stdout.splitlines() if line.startswith("NATIVE_ACTIVITY_GAMEPLAY_QA ")][-100:],
+            "passed": gameplay.returncode == 0 and "SCRIPT ERROR:" not in gameplay.stdout and "NATIVE_ACTIVITY_GAMEPLAY_QA COMPLETE errors=0" in gameplay.stdout,
+        }
+        if not report["native_activity_gameplay"]["passed"]:
+            raise ValueError("Native activity combat/return/build acceptance failed")
+        report["stage"] = "native_character_navigation"
+        navigation = run_private([godot, "--headless", "--path", prepared,
+            "res://addons/svv_offline/qa/class_navigation_qa.tscn", "--", "--offline-test",
+            "--class-navigation-qa", "--offline-web-ui-review", "--no-native"], 90)
+        report["native_character_navigation"] = {
+            "returncode": navigation.returncode,
+            "markers": [line for line in navigation.stdout.splitlines() if line.startswith("CLASS_NAV_QA ")],
+            "passed": navigation.returncode == 0 and "SCRIPT ERROR:" not in navigation.stdout and "CLASS_NAV_QA COMPLETE errors=0" in navigation.stdout,
+        }
+        if not report["native_character_navigation"]["passed"]:
+            raise ValueError("Native character navigation failed")
         if report.get("native_mvp_card_hook_installed"):
+            report["stage"] = "native_mvp_shared_entry"
             for variable, suffix in (("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache")):
                 directory = work / "destination-mvp" / suffix
                 directory.mkdir(parents=True, exist_ok=True)
                 env[variable] = str(directory)
             boss = run_private([godot, "--headless", "--path", prepared,
                 "res://addons/svv_offline/qa/offline_mvp_menu_qa.tscn", "--",
-                "--offline-test", "--offline-native-destinations", "--offline-mvp-menu-preview"], 180)
+                "--offline-test", "--offline-native-destinations", "--offline-mvp-menu-preview",
+                "--offline-mvp-abandon-preview", "--no-native"], 180)
             markers = [line for line in boss.stdout.splitlines()
                        if line.startswith(("NATIVE_DESTINATION_QA ", "MVP_MENU_TEST ", "OFFLINE_MVP_MENU_QA SPAWN"))][-70:]
             report["native_mvp_card_probe"] = {
@@ -268,9 +341,12 @@ def runtime_preflight(work, report, cloud, config, recovered, prepared, destinat
                     all("MVP_MENU_TEST PASS " + marker in markers for marker in (
                         "original_hub_not_simulator", "native_world_boss_card_bound",
                         "native_card_opens_local_mvp_picker", "native_boss_spawned",
-                        "human_plus_three_party", "native_combat_damage")) and
+                        "human_plus_three_party", "native_combat_damage", "abandoned_hunt_returns_to_prontera",
+                        "abandoned_hunt_grants_no_mvp_rewards")) and
                     "MVP_MENU_TEST COMPLETE errors=0" in markers,
             }
+            if not report["native_mvp_card_probe"]["passed"]:
+                raise ValueError("Native MVP shared-entry acceptance failed")
         return
     report["stage"] = "isolated_smoke"
     smoke = run_private([godot, "--headless", "--path", prepared, "--",
@@ -415,6 +491,7 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "work/upstream-direct-preflight.json")
     parser.add_argument("--runtime", action="store_true", help="Run isolated Godot QA after source preflight")
     parser.add_argument("--destinations-only", action="store_true", help="Isolated native nearQ menu discovery and toolbar probe")
+    parser.add_argument("--upstream-candidate", action="store_true", help="Apply the independently pinned 0.2.13 patch to direct 0.2.11 base only")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -428,7 +505,8 @@ def main():
     root.mkdir(exist_ok=True)
     try:
         with tempfile.TemporaryDirectory(prefix="upstream-direct-", dir=root) as folder:
-            preflight(Path(folder), report, runtime=args.runtime, destinations_only=args.destinations_only)
+            preflight(Path(folder), report, runtime=args.runtime, destinations_only=args.destinations_only,
+                      upstream_candidate=args.upstream_candidate)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         report["error_type"] = type(error).__name__
         # Fixed stages and types only; no recovered code/credentials or signed URLs.

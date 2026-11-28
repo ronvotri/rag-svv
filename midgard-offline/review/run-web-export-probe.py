@@ -20,6 +20,7 @@ def load(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--retain-pages", type=Path, help="Retain locally staged Pages files for explicitly authorized manual release; never uploads")
+    parser.add_argument("--upstream-candidate", action="store_true", help="Build isolated 0.2.13 candidate from direct 0.2.11 plus one verified patch")
     args_cli = parser.parse_args()
     destination = args_cli.retain_pages.resolve() if args_cli.retain_pages is not None else None
     if destination is not None and (destination.exists() or ROOT / "work" not in destination.parents):
@@ -55,6 +56,16 @@ def main():
             args = Namespace(pck=client, output=private / "web", gdre=None, godot=None,
                              templates=None, fonts=None)
             exporter.provision_linux_tools(args)
+            if args_cli.upstream_candidate:
+                base_recovered = private / "base-updater"
+                subprocess.run([str(args.gdre), "--headless", "--recover=" + str(client),
+                                "--output=" + str(base_recovered), "--include=res://scripts/autoload/updater.gdc"],
+                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
+                client, metadata = load(ROOT / "tools/prepare-upstream-candidate.py").prepare_candidate(
+                    args.godot, client, base_recovered, private / "publisher-candidate")
+                report["upstream_candidate"] = metadata
+                report["version"] = metadata["version"]
+                args.pck = client
             report["stage"] = "build"
             # Keep recovered client and detailed logs inside the runner only.
             log_path = private / "build.log"
@@ -63,6 +74,8 @@ def main():
                        "--godot", str(args.godot), "--templates", str(args.templates),
                        "--fonts", str(args.fonts), "--output", str(args.output),
                        "--authorized-local-client", "--town-visual-output", str(work / "friend-visual-review")]
+            if args_cli.upstream_candidate:
+                command.append("--upstream-candidate")
             with log_path.open("w", encoding="utf-8") as log:
                 result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=2400)
             stages = []

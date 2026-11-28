@@ -1,5 +1,6 @@
 """Protect offline simulation from pretending to be live multiplayer."""
 from pathlib import Path
+import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,7 +42,9 @@ class OfflineEventTests(unittest.TestCase):
         for mode in ("training", "festival", "world_boss"):
             with self.subTest(mode=mode):
                 self.assertIn('"' + mode + '"', self.code)
-        for blocked in ("Leaderboard.", "EosNet.", "RelayNet.",
+        # Reading the disabled-service state is a safety gate, not an upload.
+        self.assertEqual(set(re.findall(r'\bLeaderboard\.([A-Za-z_]\w*)\s*\(', self.code)), {'enabled'})
+        for blocked in ("EosNet.", "RelayNet.",
                         "WebSocketPeer", "HTTPClient", "HTTPRequest"):
             self.assertNotIn(blocked, self.code)
         self.assertIn("SVVAssistant._party_members()", self.code)

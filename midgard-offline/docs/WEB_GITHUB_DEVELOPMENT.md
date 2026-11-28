@@ -1,5 +1,8 @@
 # Tiếp tục bằng ChatGPT web và GitHub
 
+> **Tiếp tục Cloud — 2026-11-29:** nhánh đang nâng nền là `feature/wave35-native-upstream-0213`, draft PR #25 (ghép lên Wave 35). Nền chính thức đã kiểm tra: **0.2.13**. Bản chơi công khai vẫn 0.2.11 cho đến khi bản candidate được nghiệm thu. Dùng workflow **Wave 35 - 0.2.13 Web candidate**; không chạy pipeline nền 0.2.0/chuỗi vá cũ để build nhánh này. Xem [ghi chú UI/tay cầm và bàn giao](CONTROLLER_UI_CLOUD_HANDOFF.md). Hướng dẫn legacy bên dưới được giữ để tra cứu các nhánh cũ.
+
+
 **Đợt nâng cấp 21/11/2026:** nhánh `upgrade/upstream-0.2.5-save-portability`,
 [PR #18](https://github.com/ronvotri/rag-svv/pull/18), dựa trên Wave 28 tại
 `a317c2d`. Giữ nguyên nhánh Cloud và các cổng QA NPC. Xem
