@@ -11,8 +11,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: native-destinations-qa
-  cancel-in-progress: false
+  group: native-destinations-qa-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   native-menu:
     runs-on: ubuntu-latest

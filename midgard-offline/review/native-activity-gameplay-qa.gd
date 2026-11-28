@@ -274,8 +274,10 @@ func _run() -> void:
 	var world: World = packed.instantiate() as World
 	get_tree().root.add_child(world)
 	await _wait(1.0)
-	_check(not world._core_on, "web_equivalent_gdscript_combat_fallback")
-	if world._core_on:
+	# 0.2.11 predates the optional C++ core and has no _core_on property.
+	var core_enabled: bool = world.get("_core_on") == true
+	_check(not core_enabled, "web_equivalent_gdscript_combat_fallback")
+	if core_enabled:
 		get_tree().quit(1)
 		return
 	world.menus.auto_pick = true

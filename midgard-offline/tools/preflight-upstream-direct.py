@@ -244,9 +244,16 @@ def runtime_preflight(work, report, cloud, config, recovered, prepared, destinat
         directory.mkdir(parents=True, exist_ok=True)
         env[variable] = str(directory)
     def run_private(args, timeout):
-        return subprocess.run([str(a) for a in args], env=env, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                              errors="replace", timeout=timeout)
+        command = [str(a) for a in args]
+        try:
+            return subprocess.run(command, env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                  errors="replace", timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            output = error.stdout or ""
+            if isinstance(output, bytes):
+                output = output.decode("utf-8", errors="replace")
+            return subprocess.CompletedProcess(command, 124, output + "\nSVV_QA_TIMEOUT\n")
     report["stage"] = "godot_import"
     imported = run_private([godot, "--headless", "--editor", "--path", prepared,
                             "--import", "--quit"], 600)
@@ -292,6 +299,7 @@ def runtime_preflight(work, report, cloud, config, recovered, prepared, destinat
             directory = work / "activity-gameplay" / suffix
             directory.mkdir(parents=True, exist_ok=True)
             env[variable] = str(directory)
+        report["stage"] = "native_activity_gameplay"
         gameplay = run_private([godot, "--headless", "--path", prepared,
             "res://addons/svv_offline/qa/native_activity_gameplay_qa.tscn", "--",
             "--offline-test", "--offline-native-destinations", "--native-activity-gameplay-qa", "--no-native"], 240)
@@ -303,6 +311,7 @@ def runtime_preflight(work, report, cloud, config, recovered, prepared, destinat
         }
         if not report["native_activity_gameplay"]["passed"]:
             raise ValueError("Native activity combat/return/build acceptance failed")
+        report["stage"] = "native_character_navigation"
         navigation = run_private([godot, "--headless", "--path", prepared,
             "res://addons/svv_offline/qa/class_navigation_qa.tscn", "--", "--offline-test",
             "--class-navigation-qa", "--offline-web-ui-review", "--no-native"], 90)
@@ -314,6 +323,7 @@ def runtime_preflight(work, report, cloud, config, recovered, prepared, destinat
         if not report["native_character_navigation"]["passed"]:
             raise ValueError("Native character navigation failed")
         if report.get("native_mvp_card_hook_installed"):
+            report["stage"] = "native_mvp_shared_entry"
             for variable, suffix in (("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache")):
                 directory = work / "destination-mvp" / suffix
                 directory.mkdir(parents=True, exist_ok=True)
