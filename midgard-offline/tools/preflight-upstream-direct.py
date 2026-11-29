@@ -55,7 +55,7 @@ def localization_review(project, old_entries):
                          "source_verified": bool(ids and expected and english not in protected and
                                                   all(localized.get(key) == expected for key in ids))})
     batch_reports = {}
-    for number in ("065", "066"):
+    for number in ("065", "066", "067"):
         batch_path = ROOT / ("patches/vi-ui-batch-" + number + ".json")
         batch = json.loads(batch_path.read_text(encoding="utf-8")) if batch_path.is_file() else {}
         batch_results = []
@@ -76,6 +76,12 @@ def localization_review(project, old_entries):
                           if 24 <= len(text) <= 450 and len(text.split()) >= 5 and not focus.search(text)},
                          key=lambda text: (not bool(re.search(r"upgrade|skill|damage|passive|map|option|set|chance|bonus|reward|festival|boss|cost", text, re.I)), text.lower()))
     short_count = sum(1 for text in changed_missing.values() if len(text.split()) < 5)
+    # Short labels require human classification; never auto-translate names.
+    short_ui_queue = sorted({text for text in changed_missing.values()
+                            if len(text.split()) < 5 and re.search(
+                                r"\b(skill|damage|bonus|option|reward|map|chance|level|attack|link|account|password|upgrade|help)\b",
+                                text, re.I)})
+    identity_count = sum(1 for text in missing.values() if translations.get(text) == text)
 
     return {"base_catalog_ids": len(old), "candidate_catalog_ids": len(new),
             "added_ids": len(new.keys() - old.keys()),
@@ -90,7 +96,11 @@ def localization_review(project, old_entries):
             **batch_reports,
             "remaining_new_short_entries": short_count,
             "next_prose_review_count": len(prose_queue),
-            "next_prose_review_keys": prose_queue[:24],
+            "next_prose_review_keys": prose_queue[:48],
+            "next_short_ui_review_count": len(short_ui_queue),
+            "next_short_ui_review_keys": short_ui_queue[:12],
+            "explicit_identity_unprotected_ids": identity_count,
+            "nonidentity_authored_ids": result["authored_vietnamese_entries"] - identity_count,
             "focused_new_missing_count": len(queue),
             "focused_new_missing_keys": queue[:24],
             "focused_queue_truncated": len(queue) > 24,
@@ -145,7 +155,7 @@ def preflight(work, report, runtime=False, destinations_only=False, upstream_can
         report["localization_0213"] = localization_review(recovered, old_entries)
         if not report["localization_0213"]["observed_source_verified"]:
             raise ValueError("Screenshot strings not all matched to the actual catalog")
-        for number in ("065", "066"):
+        for number in ("065", "066", "067"):
             if (ROOT / ("patches/vi-ui-batch-" + number + ".json")).is_file() and not report["localization_0213"]["batch_" + number + "_source_verified"]:
                 raise ValueError("Translation batch " + number + " did not match the recovered catalog")
         report["stage"] = "complete"

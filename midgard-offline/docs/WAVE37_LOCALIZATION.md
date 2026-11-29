@@ -77,3 +77,22 @@ shadowing local re import that could break failure diagnostics. No gameplay
 balance, Save, release ref or deployment changes. Physical device review and
 runtime localization/screenshots remain pending. Dark Lord HP recipient and
 Ninja throw mechanics remain phrased conservatively pending gameplay review.
+
+## QA #28 / Candidate #12 / Live #6 — batch 067
+Candidate #12 (effc687) passed import/export (0 script errors), native
+activity (44 markers), class navigation (29), controller UI (234), and
+isolated browser cold/warm/offline restart. Native town tree checks found
+no authored friend visuals, nameplates or fallback buttons; toolbar had
+no native control overlaps at 1280x900, 1280x720, 960x540, 640x360, 390x844
+and after restoring viewport size. This is not physical-device QA.
+Live #6 checked b027d2b, not the new candidate. No deployment.
+QA #28: batch 065/066 verified; 5242 authored, 877 protected, 222 new/changed
+missing, 2471 raw missing/identity, 134 prose candidates and 80 short IDs.
+Batch 067 adds 23 of the 24 reported keys; defer "Those that attack deal
+double damage." until its referent is known (do not assume summons).
+Keep skill/card names and the exact numeric mechanics and printf arguments,
+including %.2f. Account recovery and device-link wording match existing UI
+labels; translation of the original crash-report prompt does not enable it.
+Next source review returns at most 48 new prose keys and 12 short UI-like
+candidates, with separate identity count to avoid overstating localization.
+No protected names, gameplay, Save, production pin or release ref modified.
