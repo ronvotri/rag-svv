@@ -154,3 +154,27 @@ next review can cover the remaining queue, plus bounded source IDs for the
 nine deferred terms. Do not count unresolved names as translated or as
 protected without evidence. Gate verifies 065–070 against recovered IDs.
 No gameplay, Save, production pin, release ref or deployment changes.
+
+## QA #32 / Candidate #16 / Live #10 — batch 071 (release scope)
+QA #32 verified 36/36 batch 070 entries; 5398 authored (5393 nonidentity),
+877 protected, 66 new/changed missing and 2315 raw missing/identity across
+all versions. All 65 distinct remaining new keys were reported (one key
+shared by multiple IDs). Candidate #16 (de4e33d) passed native acceptance,
+export with zero script errors and both independent cold browser profiles,
+warm and offline restart. Diagnostic counts: 47/47 PCK, 3/3 WASM, 11/11 shell.
+Live #10 verified the published b027d2b only. No deployment.
+Batch 071 translates 55 of the 65 distinct remaining new keys, including
+room/party UI, Star Transfer labels, gear sales, alerts, half-HP statistics,
+Chord!, Cornered! and Fast (source IDs ¡Acorde!, ¡Acorralado!, Rápida).
+Keep HP +%d%% as a language-independent numeric stat, not a translation.
+Retain Aruna and four Soul of... name-like keys provisionally in English,
+without changing the protected list or counting them as translated.
+Four context-dependent fragments still require review: Those that attack
+deal double damage.; For its %s tier; Type; When one shows up.
+Release review reports these separately from other unclassified new IDs.
+Do not block release solely on raw fallback counts from older content, but
+review unresolved visible UI and actual device/layout behavior; ensure
+candidate and existing save regression gates pass on the release commit.
+Physical-device lag, Discord invite reachability and screenshot review
+remain manual acceptance gaps. No new gameplay features, Save changes,
+production pin change, merge or deploy in this batch.

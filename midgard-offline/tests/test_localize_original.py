@@ -907,6 +907,24 @@ class OriginalLocalization(unittest.TestCase):
         self.assertEqual(locale.placeholders(rows["%+.1f regen"]), ["%+.1f"])
         self.assertEqual(locale.placeholders(rows["«The lines of %s will go to %s, and %s will be left without potential. Shall I?»"]), ["%s", "%s", "%s"])
 
+    def test_0213_prose_update_batch_071(self):
+        patches = MODULE_PATH.parents[1] / "patches"
+        rows = json.loads((patches / "vi-ui-batch-071.json").read_text(encoding="utf-8"))
+        merged = locale.load_translations(patches / "vi-ui.json")
+        self.assertEqual(len(rows), 55)
+        for english, vietnamese in rows.items():
+            with self.subTest(english=english):
+                self.assertEqual(merged[english], vietnamese)
+                self.assertNotEqual(english, vietnamese)
+                self.assertEqual(locale.placeholders(english), locale.placeholders(vietnamese))
+                self.assertEqual(english.count("%%"), vietnamese.count("%%"))
+                self.assertEqual(english.count("\n"), vietnamese.count("\n"))
+        for name in ["Aruna","Soul of Basic Bunny Charm","Soul of Basic Leaf Talisman","Soul of Exquisite Yellow Foxtail Model","Soul of Magic Yellow Foxtail Staff","HP +%d%%","Those that attack deal double damage.","For its %s tier","Type","When one shows up"]:
+            self.assertNotIn(name, rows)
+        self.assertEqual(rows["Shop"], "Cửa hàng")
+        self.assertEqual(locale.placeholders(rows["%s z of %s z"]), ["%s", "%s"])
+        self.assertEqual(locale.placeholders(rows["Mechanics +%d%%"]), ["%d"])
+
     def test_literal_percent_is_not_printf_argument(self):
         src = ("The orange bar under your HP is your forge: your hits heat the "
                "weapon and when it fills it goes +1. Past the safe limit it "
