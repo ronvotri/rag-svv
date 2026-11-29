@@ -53,6 +53,16 @@ def placeholders(text):
 # are exact names, NOT substring filters: descriptions are still translated.
 PROTECTED_TABLES = ("SKILLS", "ITEMS", "CARDS", "PETS")
 KEEP_TERMS_FILE = "vi-keep-english.json"
+# Exact English strings observed in the 0.2.13 Kafra upgrade screen.
+# These are permanent upgrade titles/descriptions, not skill or item IDs.
+UPGRADE_UI_KEYS_0213 = (
+    "Secret of the Runes",
+    "Wandering Kafra",
+    "Root of Life",
+    "Lv 1: a Kafra shows up on the map every 4 min and offers you 3 helps for the run (pick one). Lv 2: +1 option. Lv 3: every 3 min. Lv 4: stronger helps. Lv 5: every 2 and a half min.",
+    "Every monster you defeat gives +1 max HP for the run, without limit: +1 per kill for the first 250 per level of the upgrade, then +3 every 10. At max: the first 1250.",
+)
+
 # Some offline-only UI overrides are new strings, absent from upstream en.po.
 # Add these keys to vi.po as well so tr("Guest") does not fall back to English.
 SUPPLEMENTAL_UI_KEYS = (
@@ -74,7 +84,7 @@ SUPPLEMENTAL_UI_KEYS = (
     "Magic skills: +15% damage, +6% area and +0.4% chance to cast twice (max 25%).",
     "A recharging energy shield.",
     "Ice shards fall from the sky: they slow enemies and sometimes freeze them.",
-)
+) + UPGRADE_UI_KEYS_0213
 
 # Regression contract for the Collections / Sets screen reported by players.
 # These are descriptions, never names of the original Ragnarok set items.

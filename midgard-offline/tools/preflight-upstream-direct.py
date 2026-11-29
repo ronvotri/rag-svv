@@ -28,7 +28,54 @@ def candidate_config(legacy, pin, engine):
     return {**legacy, **{k: pin[k] for k in ("archive_size", "pck_size", "pck_crc32", "pck_sha256")},
             "project_base_version": pin["version"]}
 
-def preflight(work, report, runtime=False, destinations_only=False, upstream_candidate=False):
+def localization_review(project, old_entries):
+    """Compare only the verified recovered catalog. No save, export or code dump."""
+    localizer = load("localize_original")
+    dictionary = ROOT / "patches/vi-ui.json"
+    translations = localizer.load_translations(dictionary)
+    protected = localizer.protected_names(project)
+    new_entries = localizer.read_po(project / "locale/en.po")
+    old = {row["id"]: row.get("en") or row["id"] for row in old_entries}
+    new = {row["id"]: row.get("en") or row["id"] for row in new_entries}
+    changed_ids = {key for key, text in new.items() if old.get(key) != text}
+    missing = {key: text for key, text in new.items()
+               if text not in protected and (text not in translations or translations[text] == text)}
+    changed_missing = {key: missing[key] for key in changed_ids & missing.keys()}
+    # Generate the real vi.po using the same localizer as the Web exporter.
+    result = localizer.localize(project, dictionary)
+    localized = {row["id"]: row.get("en") for row in localizer.read_po(project / "locale/vi.po")}
+    observed = []
+    for english in localizer.UPGRADE_UI_KEYS_0213:
+        ids = [key for key, text in new.items() if text == english]
+        expected = translations.get(english)
+        observed.append({"english": english, "catalog_matches": len(ids),
+                         "protected": english in protected,
+                         "translated_catalog_entries": sum(localized.get(key) == expected for key in ids),
+                         "supplemental_present": bool(expected and localized.get(english) == expected),
+                         "source_verified": bool(ids and expected and english not in protected and
+                                                  all(localized.get(key) == expected for key in ids))})
+    # Bounded English review keys for the requested UI areas only, not a
+    # full publisher catalog, recovered scripts, or user data.
+    focus = re.compile(r"kafra|rune|root of life|250 per level|altair|reroll|star transfer|bonus map|map bonus|legendary|emperium|world boss|socket|rebel|star gladiator|professor|stalker|sniper", re.I)
+    queue = sorted({text for text in changed_missing.values()
+                    if focus.search(text) and 3 <= len(text) <= 320})
+    return {"base_catalog_ids": len(old), "candidate_catalog_ids": len(new),
+            "added_ids": len(new.keys() - old.keys()),
+            "changed_existing_ids": len(changed_ids & old.keys()),
+            "removed_ids": len(old.keys() - new.keys()),
+            "new_or_changed_untranslated_ids": len(changed_missing),
+            "all_nonprotected_untranslated_ids": len(missing),
+            "protected_entries": result["protected_english_entries"],
+            "localizer_report": result,
+            "observed_upgrade_strings": observed,
+            "observed_source_verified": all(row["source_verified"] for row in observed),
+            "focused_new_missing_count": len(queue),
+            "focused_new_missing_keys": queue[:24],
+            "focused_queue_truncated": len(queue) > 24,
+            "full_catalog_exported": False, "runtime_ui_tested": False}
+
+
+def preflight(work, report, runtime=False, destinations_only=False, upstream_candidate=False, localization_only=False):
     cloud = load("cloud-build-original")
     pin = json.loads((ROOT / "review/upstream-0.2.11-pin.json").read_text(encoding="utf-8"))
     legacy = json.loads((ROOT / "config/official-client.json").read_text(encoding="utf-8"))
@@ -55,6 +102,7 @@ def preflight(work, report, runtime=False, destinations_only=False, upstream_can
     if not (recovered / "project.godot").is_file():
         raise ValueError("Recovered project missing")
     report["direct_recovery_passed"] = True
+    old_entries = load("localize_original").read_po(recovered / "locale/en.po") if localization_only else []
     if upstream_candidate:
         report["stage"] = "prepare_pinned_0_2_13_candidate"
         godot_zip = cloud.download(config["godot_linux"], work / "godot.zip")
@@ -68,6 +116,15 @@ def preflight(work, report, runtime=False, destinations_only=False, upstream_can
         subprocess.run([str(gdre), "--headless", "--recover=" + str(candidate),
                         "--output=" + str(recovered), "--exclude=res://eos/credentials.cfg"],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=600)
+    if localization_only:
+        if not upstream_candidate or report.get("version") != "0.2.13":
+            raise ValueError("Localization review requires verified 0.2.13")
+        report["stage"] = "localization_source_review"
+        report["localization_0213"] = localization_review(recovered, old_entries)
+        if not report["localization_0213"]["observed_source_verified"]:
+            raise ValueError("Screenshot strings not all matched to the actual catalog")
+        report["stage"] = "complete"
+        return
     report["stage"] = "native_api_audit"
     audit = load("audit-world-boss-maps").inventory(recovered)
     report["native_world_boss_contract"] = audit["native_world_boss_contract"]
@@ -492,11 +549,14 @@ def main():
     parser.add_argument("--runtime", action="store_true", help="Run isolated Godot QA after source preflight")
     parser.add_argument("--destinations-only", action="store_true", help="Isolated native nearQ menu discovery and toolbar probe")
     parser.add_argument("--upstream-candidate", action="store_true", help="Apply the independently pinned 0.2.13 patch to direct 0.2.11 base only")
+    parser.add_argument("--localization-only", action="store_true", help="Compare pinned 0.2.11 and 0.2.13 catalogs; no gameplay/export")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return
+    if args.localization_only and (not args.upstream_candidate or args.runtime or args.destinations_only):
+        parser.error("--localization-only requires --upstream-candidate and no runtime mode")
     report = {"version": "0.2.11", "stage": "initial", "candidate_hash_matched": False,
               "direct_recovery_passed": False, "offline_patch_preflight_passed": False,
               "addon_install_preflight_passed": False, "runtime_compatibility_verified": False,
@@ -506,7 +566,7 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="upstream-direct-", dir=root) as folder:
             preflight(Path(folder), report, runtime=args.runtime, destinations_only=args.destinations_only,
-                      upstream_candidate=args.upstream_candidate)
+                      upstream_candidate=args.upstream_candidate, localization_only=args.localization_only)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         report["error_type"] = type(error).__name__
         # Fixed stages and types only; no recovered code/credentials or signed URLs.

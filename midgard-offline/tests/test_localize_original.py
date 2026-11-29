@@ -761,6 +761,39 @@ class OriginalLocalization(unittest.TestCase):
                           "Double Attack", "Red Potion", "Endless Tower"):
             self.assertNotIn(protected, rows)
 
+    def test_0213_observed_permanent_upgrade_strings(self):
+        patches = MODULE_PATH.parents[1] / "patches"
+        rows = json.loads((patches / "vi-ui-batch-064.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(rows), set(locale.UPGRADE_UI_KEYS_0213))
+        merged = locale.load_translations(patches / "vi-ui.json")
+        for original, vietnamese in rows.items():
+            self.assertEqual(merged[original], vietnamese)
+            self.assertNotEqual(original, vietnamese)
+            self.assertEqual(locale.placeholders(original), locale.placeholders(vietnamese))
+        root_key = next(key for key in rows if key.startswith("Every monster"))
+        self.assertIn("250", rows[root_key])
+        self.assertIn("+3 HP", rows[root_key])
+        self.assertIn("10 quái", rows[root_key])
+        self.assertIn("1.250", rows[root_key])
+        # Use actual source IDs in the fixture and preserve old balance keys.
+        self.assertIn("Every monster you defeat gives +1 max HP for the run, without limit: +1 per kill for the first 200 per level of the upgrade, then +1 every 4. At max: the first 1000.", merged)
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder) / "work" / "project"
+            (project / "scripts/ui").mkdir(parents=True)
+            (project / "locale").mkdir()
+            (project / "project.godot").write_text("[application]\n", encoding="utf-8")
+            (project / "scripts/ui/lang.gd").write_text('const DEFAULT: = "en"\n', encoding="utf-8")
+            entries = list(rows.items())
+            (project / "locale/en.po").write_text("\n\n".join(
+                "msgid " + json.dumps("upgrade_%d" % index) + "\nmsgstr " + json.dumps(english)
+                for index, (english, _) in enumerate(entries)) + "\n", encoding="utf-8")
+            report = locale.localize(project, patches / "vi-ui.json")
+            output = {row["id"]: row["en"] for row in locale.read_po(project / "locale/vi.po")}
+            for index, (english, vietnamese) in enumerate(entries):
+                self.assertEqual(output["upgrade_%d" % index], vietnamese)
+                self.assertEqual(output[english], vietnamese)
+            self.assertEqual(report["authored_vietnamese_entries"], len(rows))
+
     def test_literal_percent_is_not_printf_argument(self):
         src = ("The orange bar under your HP is your forge: your hits heat the "
                "weapon and when it fills it goes +1. Past the safe limit it "
