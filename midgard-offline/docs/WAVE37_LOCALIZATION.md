@@ -58,3 +58,22 @@ and readiness bookkeeping settle, preserve quota/early cancellation behavior.
 Browser QA explicitly awaits the marker, not an async predicate. Regression
 covers a delayed cache write and cancellation immediately after all bytes.
 No release ref or save path changed. Re-run candidate and localization QA.
+
+## QA #27 / Candidate #11 / Live #5 — follow-up
+Candidate #11 (1245cb5) completed with zero script errors, native acceptance
+required by build-local-mvp-web-preview.py, Web export and isolated Chromium
+cold/warm/offline startup. Live #5 confirmed b027d2b only; no new deployment.
+Native acceptance is not physical phone/browser combat acceptance. QA #27
+verified 11/11 batch 065 entries: 5218 authored, 877 protected, 246 changed/new
+IDs missing, 2495 raw nonprotected missing/identity IDs. Raw missing/identity
+counts and authored counts overlap for explicit identity translations; do not
+sum them as disjoint groups. 158 unique prose candidates, 80 short IDs.
+Batch 066 adds all 24 keys reported by QA #27, covering bonus maps, stats,
+skill descriptions, account recovery, and NPC/UI text. Preserve skills,
+Poise, numeric mechanics, printf arguments and escaped percents. New QA must
+verify 065 and 066 against recovered IDs. Export probe now reports authored
+native/class/controller acceptance and town marker summaries; removes a
+shadowing local re import that could break failure diagnostics. No gameplay
+balance, Save, release ref or deployment changes. Physical device review and
+runtime localization/screenshots remain pending. Dark Lord HP recipient and
+Ninja throw mechanics remain phrased conservatively pending gameplay review.

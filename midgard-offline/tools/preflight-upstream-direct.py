@@ -54,14 +54,19 @@ def localization_review(project, old_entries):
                          "supplemental_present": bool(expected and localized.get(english) == expected),
                          "source_verified": bool(ids and expected and english not in protected and
                                                   all(localized.get(key) == expected for key in ids))})
-    batch = json.loads((ROOT / "patches/vi-ui-batch-065.json").read_text(encoding="utf-8")) if (ROOT / "patches/vi-ui-batch-065.json").is_file() else {}
-    batch_results = []
-    for english, vietnamese in batch.items():
-        ids = [key for key, text in new.items() if text == english]
-        batch_results.append({"english": english, "catalog_matches": len(ids),
-                              "translated_catalog_entries": sum(localized.get(key) == vietnamese for key in ids),
-                              "source_verified": bool(ids and english not in protected and
-                                                       all(localized.get(key) == vietnamese for key in ids))})
+    batch_reports = {}
+    for number in ("065", "066"):
+        batch_path = ROOT / ("patches/vi-ui-batch-" + number + ".json")
+        batch = json.loads(batch_path.read_text(encoding="utf-8")) if batch_path.is_file() else {}
+        batch_results = []
+        for english, vietnamese in batch.items():
+            ids = [key for key, text in new.items() if text == english]
+            batch_results.append({"english": english, "catalog_matches": len(ids),
+                                  "translated_catalog_entries": sum(localized.get(key) == vietnamese for key in ids),
+                                  "source_verified": bool(ids and english not in protected and
+                                                           all(localized.get(key) == vietnamese for key in ids))})
+        batch_reports["batch_" + number + "_source_verified"] = bool(batch) and all(row["source_verified"] for row in batch_results)
+        batch_reports["batch_" + number + "_results"] = batch_results
     # Bounded English review keys for the requested UI areas only, not a
     # full publisher catalog, recovered scripts, or user data.
     focus = re.compile(r"kafra|rune|root of life|250 per level|altair|reroll|star transfer|bonus map|map bonus|legendary|emperium|world boss|socket|rebel|star gladiator|professor|stalker|sniper", re.I)
@@ -82,8 +87,7 @@ def localization_review(project, old_entries):
             "localizer_report": result,
             "observed_upgrade_strings": observed,
             "observed_source_verified": all(row["source_verified"] for row in observed),
-            "batch_065_source_verified": bool(batch) and all(row["source_verified"] for row in batch_results),
-            "batch_065_results": batch_results,
+            **batch_reports,
             "remaining_new_short_entries": short_count,
             "next_prose_review_count": len(prose_queue),
             "next_prose_review_keys": prose_queue[:24],
@@ -141,8 +145,9 @@ def preflight(work, report, runtime=False, destinations_only=False, upstream_can
         report["localization_0213"] = localization_review(recovered, old_entries)
         if not report["localization_0213"]["observed_source_verified"]:
             raise ValueError("Screenshot strings not all matched to the actual catalog")
-        if (ROOT / "patches/vi-ui-batch-065.json").is_file() and not report["localization_0213"]["batch_065_source_verified"]:
-            raise ValueError("New translation batch did not match the recovered catalog")
+        for number in ("065", "066"):
+            if (ROOT / ("patches/vi-ui-batch-" + number + ".json")).is_file() and not report["localization_0213"]["batch_" + number + "_source_verified"]:
+                raise ValueError("Translation batch " + number + " did not match the recovered catalog")
         report["stage"] = "complete"
         return
     report["stage"] = "native_api_audit"

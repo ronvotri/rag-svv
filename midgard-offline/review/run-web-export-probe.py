@@ -80,14 +80,29 @@ def main():
             with log_path.open("w", encoding="utf-8") as log:
                 result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=2400)
             stages = []
+            acceptance_markers = {"native_activity": [], "class_navigation": [], "controller_ui": []}
             error_count = 0
             with log_path.open(encoding="utf-8", errors="replace") as log:
                 for line in log:
                     if line.strip() in ("LOCAL_MVP_WEB_STAGE recover", "LOCAL_MVP_WEB_STAGE prepare",
                                         "LOCAL_MVP_WEB_STAGE import", "LOCAL_MVP_WEB_STAGE export"):
                         stages.append(line.strip().split()[-1])
+                    for key, prefix in (("native_activity", "NATIVE_ACTIVITY_GAMEPLAY_QA "),
+                                        ("class_navigation", "CLASS_NAV_QA "),
+                                        ("controller_ui", "CONTROLLER_UI_QA ")):
+                        if line.startswith(prefix):
+                            acceptance_markers[key].append(line.strip())
                     if "SCRIPT ERROR:" in line:
                         error_count += 1
+            if args_cli.upstream_candidate:
+                report["native_acceptance"] = {
+                    key: {"passed": any(marker.endswith("COMPLETE errors=0") for marker in markers),
+                          "marker_count": len(markers)}
+                    for key, markers in acceptance_markers.items()
+                }
+                controller = acceptance_markers["controller_ui"]
+                report["town_ui_acceptance_markers"] = [marker for marker in controller
+                    if "town_" in marker or "friend_town_" in marker or "friend_sprites" in marker][:200]
             report["friend_visual_capture_completed"] = (work / "friend-visual-review/portrait-sprite-review.png").is_file() and (work / "friend-visual-review/prontera-npcs.png").is_file()
             visual_report = work / "friend-visual-review/friend-visual-report.json"
             if visual_report.is_file():
@@ -121,7 +136,6 @@ def main():
             report["export_file_sizes"] = files
             # Exercise actual Cloudflare package locally (not a deployment).
             report["stage"] = "stage_pages"
-            import re
             import shutil
             deploy = load(ROOT / "tools/prepare-original-web-deploy.py")
             version = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
