@@ -329,7 +329,7 @@ test('quota reserve prevents incomplete cache from claiming readiness while stre
   });
   await restored.lifecycle('install');
   assert.deepEqual(Buffer.from(await (await restored.request('index.wasm')).arrayBuffer()), Buffer.from(bytes));
-  assert.equal(restored.cacheMemory.size, 3);
+  assert.equal(stores.get('svv-game-chunks-v1').size, 3);
   assert.equal(restored.fetches.filter(x => x.startsWith('/parts/')).length, 2);
   assert.equal(JSON.parse(Buffer.from(metadata.get('https://ragnarok.example/__svv_offline_ready__').bytes).toString()).version,
     restored.manifest.version);
