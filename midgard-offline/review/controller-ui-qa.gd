@@ -23,6 +23,34 @@ func _press(button: int) -> void:
 		await get_tree().process_frame
 	await _wait(0.1)
 
+func _press_key(code: int) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = down
+		Input.parse_input_event(event)
+		await get_tree().process_frame
+		await get_tree().process_frame
+	await _wait(0.1)
+
+func _check_toolbar_native_overlap(label: String) -> void:
+	if not SVVUIAccess.toolbar.is_visible_in_tree():
+		_check(false, label + "_toolbar_visible")
+		return
+	_check(true, label + "_toolbar_visible")
+	for child in SVVUIAccess.toolbar.get_children():
+		if not child is Control or not child.is_visible_in_tree():
+			continue
+		var rect: Rect2 = child.get_global_rect()
+		for node in get_tree().root.find_children("*", "BaseButton", true, false):
+			if not node.is_visible_in_tree() or SVVUIAccess.toolbar.is_ancestor_of(node) or node.get_viewport() != get_viewport():
+				continue
+			if rect.intersects((node as Control).get_global_rect()):
+				_check(false, label + "_overlaps_native_" + str(node.name))
+				return
+	_check(true, label + "_no_native_button_overlap")
+
 func _shot(name: String) -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--controller-ui-output=") and DisplayServer.get_name() != "headless":
@@ -55,6 +83,12 @@ func _run() -> void:
 	await _press(JOY_BUTTON_DPAD_LEFT)
 	_check(chooser.selected == selected, "dpad_selects_previous_native_character")
 	_check(is_instance_valid(SVVUIAccess.toolbar), "unified_toolbar_exists")
+	_check(SVVSocialCleanup.DISCORD_INVITE_URL == "https://discord.gg/z36Hb9775K", "owner_discord_invite")
+	_check(SVVUIAccess.discord_button.icon != null and SVVUIAccess.discord_button.icon_alignment == HORIZONTAL_ALIGNMENT_CENTER and SVVUIAccess.discord_button.vertical_icon_alignment == VERTICAL_ALIGNMENT_CENTER, "discord_icon_centered")
+	# Pure geometry fixture: simulate the visible Shop in the top-right row.
+	var occupied: Array[Rect2] = [Rect2(1100, 8, 110, 38)]
+	var slot: Vector2 = SVVUIAccess._toolbar_slot(Vector2(1280, 720), Vector2(500, 38), occupied, true)
+	_check(slot.is_finite() and not Rect2(slot, Vector2(500, 38)).intersects(occupied[0]), "toolbar_avoids_native_shop_fixture")
 	var old_strip: BaseButton = SVVSocialCleanup._find_donation_button(get_tree().root)
 	_check(is_instance_valid(old_strip) and not old_strip.is_visible_in_tree(), "no_duplicate_coffee_save_or_heart")
 	var root_window: Window = get_tree().root
@@ -70,6 +104,8 @@ func _run() -> void:
 			_check(Rect2(Vector2.ZERO, root_window.get_visible_rect().size).encloses(rect) and rect.end.x <= root_window.get_visible_rect().size.x - 64, "toolbar_within_safe_bounds_" + str(resolution))
 			for j in range(i + 1, controls.size()):
 				_check(not rect.intersects(controls[j].get_global_rect()), "toolbar_buttons_do_not_overlap_" + str(resolution))
+		if resolution.x >= 1280:
+			_check_toolbar_native_overlap("class_" + str(resolution))
 		await _shot("toolbar-" + str(resolution.x) + "x" + str(resolution.y))
 	root_window.size = Vector2i(1280, 900)
 	await _wait(0.4)
@@ -105,6 +141,21 @@ func _run() -> void:
 	await _shot("friends-controller")
 	await _press(JOY_BUTTON_B)
 	_check(not SVVAssistant.panel.visible and not get_tree().paused, "controller_B_closes_friends_and_restores_pause")
+	SVVAssistant.open_button.pressed.emit()
+	await _wait()
+	_check(SVVAssistant.back_button.is_visible_in_tree() and SVVAssistant.panel.get_global_rect().encloses(SVVAssistant.back_button.get_global_rect()), "friends_fixed_back_visible")
+	_check(SVVAssistant.status.text.begins_with("Đồng đội NPC:") and SVVAssistant._friend_rarity_label("Normal") == "Thường" and SVVAssistant._friend_rarity_label("Rare") == "Hiếm", "friends_labels_localized")
+	SVVAssistant.entry.grab_focus()
+	await _press_key(KEY_ESCAPE)
+	_check(not SVVAssistant.panel.visible and not get_tree().paused, "escape_closes_friends_even_with_chat_focus")
+	get_tree().paused = true
+	SVVAssistant._open()
+	await _press_key(KEY_ESCAPE)
+	_check(not SVVAssistant.panel.visible and get_tree().paused, "escape_restores_preexisting_pause")
+	get_tree().paused = false
+	SVVAssistant._open()
+	SVVAssistant.back_button.pressed.emit()
+	_check(not SVVAssistant.panel.visible and not get_tree().paused, "fixed_back_button_closes_friends")
 	_check(is_instance_valid(chooser) and chooser == world.menus._class_win, "modal_buttons_do_not_rebuild_background_character_ui")
 	chooser = world.menus._class_win
 	var after_friends: int = chooser.selected
@@ -125,7 +176,13 @@ func _run() -> void:
 	await _press(JOY_BUTTON_B)
 	_check(not is_instance_valid(world.menus.get("_options")) or not world.menus.get("_options").is_visible_in_tree(), "controller_B_closes_native_options")
 	world.enter_town("mage")
-	await _wait(0.5)
+	await _wait(0.8)
+	_check(not SVVAssistant.town_friend_visuals_enabled(), "friend_town_visuals_default_off")
+	_check(SVVCompanionTown._town() != null and SVVCompanionTown.npc_visuals.is_empty() and not is_instance_valid(SVVMiraTown.mira_visual), "no_authored_friend_sprites_in_native_town")
+	_check(not SVVMiraTown.npc_button.visible and SVVCompanionTown.fallback_buttons.values().all(func(b): return not b.visible), "no_town_friend_fallback_buttons")
+	_check(SVVAssistant._friend_profile("acolyte").get("name") == "Mira" and SVVAssistant._portrait_texture("acolyte") != null, "friend_profiles_and_portraits_preserved")
+	_check_toolbar_native_overlap("town_1280")
+	await _shot("town-hidden-friends-toolbar")
 	await _press(JOY_BUTTON_LEFT_STICK)
 	_check(is_instance_valid(SVVUIAccess.controller_menu) and SVVUIAccess.controller_menu.visible and get_tree().paused, "L3_opens_safe_controller_menu_in_town")
 	targets = pad.call("_targets")

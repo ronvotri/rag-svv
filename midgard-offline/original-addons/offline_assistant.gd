@@ -11,7 +11,10 @@ var friend_details: RichTextLabel
 var friend_portrait: TextureRect
 var portrait_atlas: Texture2D
 var friend_action: Button
+var back_button: Button
 var selected_class := "acolyte"
+# Temporary presentation switch; does not affect recruitment or combat bots.
+const SHOW_FRIEND_TOWN_NPCS := false
 # Authored local NPC friendship profiles; class IDs come from recovered GameData.
 # These are story characters, not simulated online player accounts.
 const FRIEND_PROFILES := {
@@ -20,7 +23,7 @@ const FRIEND_PROFILES := {
 	"mage": {"name": "Eira", "rarity": "Normal", "kills": 25, "runs": 1, "role": "Tấn công phép · gây sát thương diện rộng", "location": "Prontera", "quest": "Thí nghiệm phép thuật: xử lý 25 quái trong hành trình cùng Eira."},
 	"archer": {"name": "Elowen", "rarity": "Normal", "kills": 25, "runs": 1, "role": "Đánh xa · giữ khoảng cách", "intro": "Elowen: Cung không tự bắn trúng đâu nhé. Muốn theo tôi đi tuần thì chứng minh tay nghề trước!", "quest": "Tuần tra cung thủ: hạ 25 quái qua ít nhất 1 lượt phiêu lưu."},
 	"thief": {"name": "Riku", "rarity": "Normal", "kills": 30, "runs": 1, "role": "Cận chiến cơ động · né tránh", "intro": "Riku: Đừng nhìn tôi kiểu đó. Ví của cậu còn nguyên mà... chắc thế.", "quest": "Bài kiểm tra của Riku: vượt qua 30 quái, đừng bỏ cuộc giữa đường."},
-	"merchant": {"name": "Mino", "rarity": "Normal", "kills": 30, "runs": 2, "role": "Đấu sĩ hỗ trợ · Merchant", "intro": "Mino: Đi săn quái thì được, nhưng phá hàng của tôi là phải đền. Có hóa đơn đầy đủ!", "quest": "Bảo vệ thương đoàn: hạ 30 quái qua ít nhất 2 lượt."},
+	"merchant": {"name": "Mino", "rarity": "Normal", "kills": 30, "runs": 2, "role": "Đấu sĩ hỗ trợ · Thương nhân", "intro": "Mino: Đi săn quái thì được, nhưng phá hàng của tôi là phải đền. Có hóa đơn đầy đủ!", "quest": "Bảo vệ thương đoàn: hạ 30 quái qua ít nhất 2 lượt."},
 	"novice": {"name": "Nao", "rarity": "Normal", "kills": 15, "runs": 2, "role": "Tân binh · học hỏi và hỗ trợ", "intro": "Nao: Tôi mới vào nghề thôi. Nếu thấy tôi chạy ngược hướng, gọi với nhé!", "quest": "Đường của tân binh: giúp Nao vượt qua 15 quái trong 2 lượt."},
 	"gunslinger": {"name": "Cole", "rarity": "Rare", "kills": 90, "runs": 3, "role": "Xạ thủ · bắn xa liên tục", "intro": "Cole: Đứng yên cho tôi ngắm. Đùa thôi, quái đông thế ai mà đứng yên!", "quest": "Hợp đồng của Cole: hạ 90 quái trong ít nhất 3 lượt."},
 	"taekwon": {"name": "Haneul", "rarity": "Rare", "kills": 100, "runs": 3, "role": "Võ sư · cận chiến cơ động", "intro": "Haneul: Tôi đá nhanh hơn lời đồn. Cứ xem trận tới là biết!", "quest": "Rèn luyện của Haneul: hạ 100 quái và hoàn thành 3 lượt."},
@@ -92,28 +95,48 @@ func _ready() -> void:
 	background.set_content_margin_all(16)
 	panel.add_theme_stylebox_override("panel", background)
 	add_child(panel)
+	# Keep the title and Back action outside the scroll area. It remains
+	# reachable even when the roster or dialogue has scrolled to the bottom.
+	var frame_column := VBoxContainer.new()
+	frame_column.add_theme_constant_override("separation", 10)
+	panel.add_child(frame_column)
+	var heading := HBoxContainer.new()
+	heading.add_theme_constant_override("separation", 8)
+	frame_column.add_child(heading)
+	var title := Label.new()
+	title.text = "Bằng hữu Midgard"
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", Color("fff8e8"))
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.clip_text = true
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	heading.add_child(title)
+	back_button = Button.new()
+	back_button.text = "Trở lại (Esc)"
+	back_button.tooltip_text = "Đóng bảng bằng hữu · Esc hoặc nút B trên tay cầm"
+	back_button.custom_minimum_size = Vector2(104, 38)
+	_style_toolbar_button(back_button)
+	back_button.pressed.connect(_close)
+	heading.add_child(back_button)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.follow_focus = true
+	frame_column.add_child(scroll)
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(column)
-	var title := Label.new()
-	title.text = "Friends List · Bằng hữu Midgard"
-	title.add_theme_font_size_override("font_size", 24)
-	title.add_theme_color_override("font_color", Color("fff8e8"))
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(title)
 	status = Label.new()
-	status.text = "Làm nhiệm vụ của NPC, kết bạn rồi mới có thể mời vào party (tối đa 3)."
+	status.text = "Làm nhiệm vụ để kết bạn rồi mời vào tổ đội (tối đa 3 đồng đội)."
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status.add_theme_font_size_override("font_size", 14)
 	status.add_theme_color_override("font_color", Color("cbded8"))
 	column.add_child(status)
 	var coop_button := Button.new()
-	coop_button.text = "Co-op cùng Wi-Fi · Mời bạn thật"
+	coop_button.text = "Chơi cùng bạn qua Wi-Fi"
 	coop_button.custom_minimum_size.y = 40
 	coop_button.pressed.connect(func():
 		_close()
@@ -169,7 +192,7 @@ func _ready() -> void:
 	column.add_child(friend_list)
 	_refresh_friends()
 	var explanation := Label.new()
-	explanation.text = "NPC đồng hành được game điều khiển, không phải người chơi online. Hỏi NPC Linh nếu cần trợ giúp."
+	explanation.text = "NPC đồng hành do game điều khiển. Muốn chơi cùng người thật, chọn Chơi cùng bạn qua Wi-Fi. Hỏi Linh nếu cần trợ giúp."
 	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	explanation.add_theme_font_size_override("font_size", 12)
 	column.add_child(explanation)
@@ -261,6 +284,31 @@ func _friend_style(background_hex: String, border_hex: String, border_px: int, r
 	style.set_corner_radius_all(radius_px)
 	style.set_content_margin_all(12)
 	return style
+
+
+# Localize display labels only. The saved rarity IDs remain unchanged.
+func _friend_rarity_label(rarity: String) -> String:
+	match rarity:
+		"Normal": return "Thường"
+		"Rare": return "Hiếm"
+		"Ultra Rare": return "Cực hiếm"
+		_: return rarity
+
+
+func town_friend_visuals_enabled() -> bool:
+	if SHOW_FRIEND_TOWN_NPCS:
+		return true
+	var args := OS.get_cmdline_user_args()
+	if not args.has("--offline-test"):
+		return false
+	# Preserve explicit isolated sprite QA, never turn on town visuals merely
+	# because the deployed Web uses its historical profile_offline_test name.
+	if args.has("--offline-qa") or args.has("--offline-visual") or args.has("--friend-town-visual-qa"):
+		return true
+	for arg in args:
+		if arg.begins_with("--friend-visual-output="):
+			return true
+	return false
 
 
 func _friend_rarity_color(rarity: String) -> String:
@@ -428,7 +476,7 @@ func _refresh_friends() -> void:
 		return
 	var unlocked: Array = _unlocked_friends()
 	var party: Array[String] = _party_members()
-	status.text = "Party: %d/3 · Chỉ mời NPC đã kết bạn. Tất cả hoạt động offline." % party.size()
+	status.text = "Đồng đội NPC: %d/3 · Chỉ mời người đã kết bạn." % party.size()
 	for child in friend_list.get_children():
 		friend_list.remove_child(child)
 		child.queue_free()
@@ -460,7 +508,7 @@ func _refresh_friends() -> void:
 		button.pressed.connect(_select_friend.bind(job))
 		identity.add_child(button)
 		var rarity := Label.new()
-		rarity.text = str(profile["rarity"])
+		rarity.text = _friend_rarity_label(str(profile["rarity"]))
 		rarity.add_theme_color_override("font_color", Color(_friend_rarity_color(str(profile["rarity"]))))
 		rarity.add_theme_font_size_override("font_size", 13)
 		identity.add_child(rarity)
@@ -484,7 +532,7 @@ func _refresh_friends() -> void:
 	var rarity_tint: String = _friend_rarity_color(str(profile["rarity"]))
 	var description: String = "[font_size=22][color=#ffdc89][b]" + str(profile["name"]) + "[/b][/color][/font_size]"
 	description += "  [color=#f0f5ee]" + _job_name(selected_class) + "[/color]"
-	description += "  [color=#" + rarity_tint + "][b]" + str(profile["rarity"]) + "[/b][/color]\n"
+	description += "  [color=#" + rarity_tint + "][b]" + _friend_rarity_label(str(profile["rarity"])) + "[/b][/color]\n"
 	if profile.has("role"):
 		description += "[color=#b3f3d0][b]Vai trò:[/b][/color] " + str(profile["role"]) + "\n"
 	if profile.has("location"):
@@ -493,8 +541,8 @@ func _refresh_friends() -> void:
 		description += "[color=#cedbd5][i]“" + str(profile["intro"]).trim_prefix(str(profile["name"]) + ": ") + "”[/i][/color]\n"
 	description += "\n[color=#b3f3d0][b]Nhiệm vụ kết bạn[/b][/color]\n"
 	if unlocked.has(selected_class):
-		description += "[color=#a9ffcf][b]Đã kết bạn![/b][/color] Mời vào party trước khi phiêu lưu."
-		friend_action.text = "Rời party" if party.has(selected_class) else "Mời vào party"
+		description += "[color=#a9ffcf][b]Đã kết bạn![/b][/color] Mời vào tổ đội trước khi phiêu lưu."
+		friend_action.text = "Rời tổ đội" if party.has(selected_class) else "Mời vào tổ đội"
 		friend_action.disabled = not party.has(selected_class) and party.size() >= 3
 	elif selected_class != "acolyte" and not unlocked.has("acolyte") and available_ids.has("acolyte"):
 		description += str(profile["quest"]) + "\n[color=#f3d49e][b]Yêu cầu:[/b][/color] Hãy giúp Mira trước để mở khóa kết bạn."
@@ -578,19 +626,34 @@ func _open() -> void:
 	veil.show()
 	panel.show()
 	_refresh_friends()
-	entry.grab_focus()
+	back_button.grab_focus()
 	if messages.text.is_empty():
 		messages.add_text("Linh: Chào nhà thám hiểm! Bạn có thể hỏi về kỹ năng, boss, trang bị, thẻ, nhiệm vụ hoặc save.\n\n")
 
 func _close() -> void:
+	if not is_instance_valid(panel) or not panel.visible:
+		return
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	if is_instance_valid(focused) and panel.is_ancestor_of(focused):
+		focused.release_focus()
 	panel.hide()
 	veil.hide()
 	get_tree().paused = was_paused
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if panel.visible and event.is_action_pressed("ui_cancel"):
-		_close()
-		get_viewport().set_input_as_handled()
+func _input(event: InputEvent) -> void:
+	# Esc must work even while the chat LineEdit has focus. Handle it before
+	# GUI controls consume ui_cancel; do not intercept other modal windows.
+	if not is_instance_valid(panel) or not panel.visible or not event is InputEventKey:
+		return
+	if not event.pressed or event.echo:
+		return
+	if event.keycode != KEY_ESCAPE and event.physical_keycode != KEY_ESCAPE and not event.is_action_pressed("ui_cancel"):
+		return
+	if SVVUIAccess.window_modal_open() or SVVUIAccess.modal_root() != panel:
+		return
+	event.set_meta("svv_ui_consumed", true)
+	get_viewport().set_input_as_handled()
+	_close()
 
 func _answer(input: String) -> void:
 	var text := input.strip_edges().substr(0, 500)
@@ -602,9 +665,9 @@ func _answer(input: String) -> void:
 	if _has(query, ["xin chào", "chào", "hello", "cảm ơn"]):
 		answer = "Chào bạn! Mình có thể hướng dẫn ngay cả khi máy không có mạng."
 	elif _has(query, ["chatgpt", "mô hình", "llm", "internet", "ai thật"]):
-		answer = "NPC Linh trò chuyện theo kịch bản offline, không phải mô hình ngôn ngữ lớn. Thành viên party do game tự điều khiển, không phải người chơi trực tuyến."
+		answer = "NPC Linh trò chuyện theo kịch bản offline, không phải mô hình ngôn ngữ lớn. NPC đồng hành do game tự điều khiển; người thật có thể tham gia qua Wi-Fi."
 	elif _has(query, ["party", "bạn bè", "friends list", "tổ đội", "đồng đội", "đội hình", "bot", "hồi sinh"]):
-		answer = "Mở Bạn bè, nhận và hoàn thành nhiệm vụ NPC để kết bạn. Sau đó mời tối đa ba người vào party. Mira là Tu sĩ hỗ trợ hồi máu đầu tiên."
+		answer = "Mở Bạn bè, nhận và hoàn thành nhiệm vụ NPC để kết bạn. Sau đó mời tối đa ba NPC vào tổ đội. Mira là Tu sĩ hỗ trợ hồi máu đầu tiên."
 	elif _has(query, ["lưu", "save", "đổi máy", "dữ liệu"]):
 		answer = "Để chuyển save sang máy khác, nhấn Sao lưu / Nạp save ở màn hình chính rồi chọn Tải save về máy (JSON). Trên máy mới, mở cùng mục và chọn Nạp save từ máy (JSON). Game kiểm tra file và giữ một bản dự phòng trước khi nhập. Save không tự đồng bộ lên mạng."
 	elif _has(query, ["boss", "mvp", "thủ lĩnh"]):

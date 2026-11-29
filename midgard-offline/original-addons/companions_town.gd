@@ -186,6 +186,14 @@ func _town() -> Node3D:
 
 
 func _process(delta: float) -> void:
+	if not SVVAssistant.town_friend_visuals_enabled():
+		if town_node != null or not npc_visuals.is_empty():
+			_clear_world()
+		for button in fallback_buttons.values():
+			button.hide()
+		if dialog.visible:
+			_close_dialog()
+		return
 	elapsed += delta
 	if elapsed < 0.35:
 		return
@@ -210,6 +218,8 @@ func _process(delta: float) -> void:
 
 
 func _spawn_in_town(parent: Node3D) -> void:
+	if not SVVAssistant.town_friend_visuals_enabled():
+		return
 	if not parent.has_method("npc_node"):
 		return
 	var kafra = parent.npc_node("kafra")
@@ -384,7 +394,7 @@ func _screen_point(visual: RoVisual) -> Vector2:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if dialog.visible or _town() == null:
+	if not SVVAssistant.town_friend_visuals_enabled() or dialog.visible or _town() == null:
 		return
 	var pointer := Vector2.INF
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -411,7 +421,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _show_dialog(job: String) -> void:
-	if not JOBS.has(job) or _town() == null:
+	if not SVVAssistant.town_friend_visuals_enabled() or not JOBS.has(job) or _town() == null:
 		return
 	selected_job = job
 	_refresh_dialog()
@@ -429,14 +439,14 @@ func _refresh_dialog() -> void:
 	var party: Array[String] = SVVAssistant._party_members()
 	var progress: Dictionary = SVVAssistant._quest_progress(selected_job)
 	header.text = "%s · %s · %s" % [
-		NPC_NAMES[selected_job], SVVAssistant._job_name(selected_job), str(profile["rarity"])]
+		NPC_NAMES[selected_job], SVVAssistant._job_name(selected_job), SVVAssistant._friend_rarity_label(str(profile["rarity"]))]
 	story.text = str(NPC_GREETINGS.get(selected_job, str(profile.get("intro", ""))))
 	if unlocked.has(selected_job):
-		description.text = "Đã kết bạn! Mời tôi từ Friends List hoặc ngay tại đây trước khi phiêu lưu."
-		action.text = "Để %s nghỉ" % NPC_NAMES[selected_job] if party.has(selected_job) else "Mời %s vào party" % NPC_NAMES[selected_job]
+		description.text = "Đã kết bạn! Mời tôi từ Bảng hữu hoặc ngay tại đây trước khi phiêu lưu."
+		action.text = "Để %s nghỉ" % NPC_NAMES[selected_job] if party.has(selected_job) else "Mời %s vào tổ đội" % NPC_NAMES[selected_job]
 		action.disabled = not party.has(selected_job) and party.size() >= 3
 	elif not unlocked.has("acolyte"):
-		description.text = "Hãy giúp Mira (Acolyte) ở y viện Prontera trước. Cô ấy sẽ giới thiệu chúng ta."
+		description.text = "Hãy giúp Mira (Tu sĩ) ở y viện Prontera trước. Cô ấy sẽ giới thiệu chúng ta."
 		action.text = "Chưa mở khóa"
 		action.disabled = true
 	elif bool(progress["started"]):
@@ -446,7 +456,7 @@ func _refresh_dialog() -> void:
 		action.text = "Kết bạn với %s" % NPC_NAMES[selected_job] if bool(progress["ready"]) else "Chưa hoàn thành nhiệm vụ"
 		action.disabled = not bool(progress["ready"])
 	else:
-		description.text = "%s\nHoàn thành nhiệm vụ mới có thể kết bạn và mời vào party." % str(profile["quest"])
+		description.text = "%s\nHoàn thành nhiệm vụ mới có thể kết bạn và mời vào tổ đội." % str(profile["quest"])
 		action.text = "Nhận nhiệm vụ"
 		action.disabled = false
 

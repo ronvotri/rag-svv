@@ -37,7 +37,7 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	npc_button = Button.new()
-	npc_button.text = "✚ Mira · Acolyte"
+	npc_button.text = "✚ Mira · Tu sĩ"
 	npc_button.tooltip_text = "Trò chuyện với Mira ở y viện Prontera"
 	npc_button.custom_minimum_size = Vector2(194, 48)
 	npc_button.add_theme_font_size_override("font_size", 17)
@@ -79,7 +79,7 @@ func _build_ui() -> void:
 	portrait.add_theme_color_override("font_color", Color("a9f1bf"))
 	header.add_child(portrait)
 	var identity := Label.new()
-	identity.text = "Mira · Acolyte\nY viện Prontera · Normal"
+	identity.text = "Mira · Tu sĩ\nY viện Prontera · Thường"
 	identity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	identity.add_theme_font_size_override("font_size", 20)
@@ -128,6 +128,14 @@ func _fit() -> void:
 
 
 func _process(delta: float) -> void:
+	# Hide only town presentation. The party healing effect is independent.
+	if not SVVAssistant.town_friend_visuals_enabled():
+		if is_instance_valid(mira_visual):
+			_clear_world_sprite()
+		npc_button.hide()
+		if dialog.visible:
+			_close_dialog()
+		return
 	elapsed += delta
 	if elapsed < 0.25:
 		return
@@ -181,6 +189,9 @@ func _town_active() -> bool:
 
 
 func _sync_world_sprite() -> void:
+	if not SVVAssistant.town_friend_visuals_enabled():
+		_clear_world_sprite()
+		return
 	var world = SVVAssistant._world()
 	if world == null or str(world.get_meta("svv_offline_town_place", "")) != "prontera":
 		_clear_world_sprite()
@@ -224,7 +235,7 @@ func _create_world_sprite(parent: Node3D, anchor: Node3D) -> RoVisual:
 	character.set_meta("svv_friend_head", str(SVVCompanionTown._resolved_look("acolyte").get("head_key", "")))
 	character.global_position = anchor.global_position + STAND_OFFSET
 	var nameplate := Label3D.new()
-	nameplate.text = "Mira · Acolyte"
+	nameplate.text = "Mira · Tu sĩ"
 	nameplate.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	nameplate.font_size = 38
 	nameplate.pixel_size = 0.006
@@ -273,7 +284,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _show_dialog() -> void:
-	if dialog.visible:
+	if not SVVAssistant.town_friend_visuals_enabled() or dialog.visible:
 		return
 	_update_dialog()
 	veil.show()
@@ -292,8 +303,8 @@ func _update_dialog() -> void:
 	var party: Array[String] = SVVAssistant._party_members()
 	if friends.has("acolyte"):
 		story.text = "Mira: Lại tính ra ngoài săn quái à? Nhớ mang đủ Potion nhé. Tôi là Tu sĩ, không phải cả cái bệnh viện đâu!"
-		description.text = "Đã kết bạn! Mira có thể đi cùng và hồi máu khi party gặp nguy hiểm."
-		action.text = "Để Mira nghỉ" if party.has("acolyte") else "Mời Mira vào party"
+		description.text = "Đã kết bạn! Mira có thể đi cùng và hồi máu khi tổ đội gặp nguy hiểm."
+		action.text = "Để Mira nghỉ" if party.has("acolyte") else "Mời Mira vào tổ đội"
 		action.disabled = not party.has("acolyte") and party.size() >= 3
 	elif bool(progress["started"]):
 		story.text = "Mira: Cảm ơn đã nhận giúp y viện. Đám quái ngoài Prontera cứ làm tôi chạy cứu thương muốn hụt hơi!"
@@ -304,7 +315,7 @@ func _update_dialog() -> void:
 		action.disabled = not bool(progress["ready"])
 	else:
 		story.text = "Mira: Này nhà thám hiểm! Y viện đang thiếu băng gạc, ngoài kia quái lại kéo đến. Giúp tôi một chuyến, rồi mình cùng phiêu lưu nhé?"
-		description.text = "Nhiệm vụ mở đầu · Normal\nHạ 8 quái và hoàn thành 1 lượt phiêu lưu để nhận Mira làm bạn."
+		description.text = "Nhiệm vụ mở đầu · Thường\nHạ 8 quái và hoàn thành 1 lượt phiêu lưu để nhận Mira làm bạn."
 		action.text = "Nhận nhiệm vụ của Mira"
 		action.disabled = false
 

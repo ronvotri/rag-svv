@@ -46,11 +46,7 @@ func _process(delta: float) -> void:
 	if toolbar.visible and world.menus != null and not str(world.menus.mode()) in ["closed", "town", "class_select"]:
 		toolbar.hide()
 	_layout()
-	# Short screens give the native dialog the whole usable area. Its sidebar
-	# remains available; supplemental toolbar buttons must not cover it.
-	if toolbar.visible and world.menus != null and is_instance_valid(world.menus._class_win) and world.menus._class_win.is_visible_in_tree():
-		if toolbar.get_global_rect().intersects(world.menus._class_win.get_global_rect()):
-			toolbar.hide()
+	# _layout checks the real native controls, not just the class window.
 
 func _sync_fullscreen_control(world: World) -> void:
 	if not OS.has_feature("web"):
@@ -85,22 +81,26 @@ func _install_toolbar() -> void:
 	toolbar.add_theme_constant_override("h_separation", 8)
 	toolbar.add_theme_constant_override("v_separation", 6)
 	toolbar_layer.add_child(toolbar)
-	# Preserve the existing Discord destination and its exact callback.
+	# Use the original icon but our own centered, consistently sized button
+	# and the owner's explicit community invite, not the publisher callback.
 	discord_button = Button.new()
 	discord_button.name = "SVVToolbarDiscord"
 	discord_button.icon = discord.icon
 	discord_button.expand_icon = true
+	discord_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	discord_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	discord_button.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
 	discord_button.add_theme_constant_override("icon_max_width", 22)
-	discord_button.tooltip_text = discord.tooltip_text
+	discord_button.tooltip_text = "Tham gia Discord của cộng đồng"
 	_discord_source = discord
 	discord_button.pressed.connect(_open_discord)
-	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
-		discord_button.add_theme_stylebox_override(state, discord.get_theme_stylebox(state).duplicate())
+	SVVAssistant._style_toolbar_button(discord_button)
 	for button in buttons:
 		button.set_meta("svv_shared_toolbar", true)
 		button.tooltip_text += "\nTay cầm: nhấn L3 để mở menu Bạn bè / Sao lưu / Điểm đến / Tùy chọn."
 		button.reparent(toolbar)
 		button.focus_mode = Control.FOCUS_ALL
+		SVVAssistant._style_toolbar_button(button)
 	toolbar.add_child(discord_button)
 	discord_button.focus_mode = Control.FOCUS_ALL
 	SVVSaveManager.open_button.icon = SVVSocialCleanup._make_save_icon()
@@ -112,8 +112,7 @@ func _install_toolbar() -> void:
 	_layout()
 
 func _open_discord() -> void:
-	if is_instance_valid(_discord_source):
-		_discord_source.pressed.emit()
+	SVVSocialCleanup._open_discord()
 
 func _hide_legacy_strip(backup: BaseButton) -> void:
 	backup.get_parent().hide()
@@ -134,6 +133,55 @@ func _rebind_publisher() -> void:
 			_hide_legacy_strip(backup)
 			return
 
+func _native_toolbar_rects() -> Array[Rect2]:
+	var occupied: Array[Rect2] = []
+	var world: World = SVVAssistant._world()
+	if world == null or world.running:
+		return occupied
+	# Includes native Shop/talk/menu buttons even when they are on a different
+	# CanvasLayer. Ignore controls in other Viewports and our own toolbar.
+	for node in get_tree().root.find_children("*", "BaseButton", true, false):
+		var button: BaseButton = node as BaseButton
+		if not is_instance_valid(button) or not button.is_visible_in_tree() or toolbar.is_ancestor_of(button) or button.get_viewport() != get_viewport():
+			continue
+		# Exact observed labels, presentation only: preserve Shop's callback.
+		if button is Button and (button.text == "Shop" or tr(button.text) == "Shop"):
+			button.text = "Cửa hàng"
+		if button.tooltip_text == "Skins made by artists, no AI" or tr(button.tooltip_text) == "Skins made by artists, no AI":
+			button.tooltip_text = "Trang phục do họa sĩ thiết kế, không dùng AI"
+		var rect: Rect2 = button.get_global_rect()
+		if rect.has_area():
+			occupied.append(rect.grow(6.0))
+	if world.menus != null and is_instance_valid(world.menus._class_win) and world.menus._class_win.is_visible_in_tree():
+		occupied.append(world.menus._class_win.get_global_rect().grow(6.0))
+	return occupied
+
+
+func _toolbar_slot(screen: Vector2, extent: Vector2, occupied: Array[Rect2], town: bool) -> Vector2:
+	# Keep the 64px HTML fullscreen lane. Prefer a separate row below the
+	# native top buttons in town. Try other free rows without covering native
+	# controls. If no slot fits, leave the native sidebar / L3 menu available.
+	var right: float = screen.x - 64.0 - extent.x
+	if right < 8.0:
+		return Vector2.INF
+	var first_y: float = 56.0 if town else 10.0
+	var rows: Array[float] = [first_y]
+	for rect in occupied:
+		var y: float = maxf(first_y, rect.end.y + 2.0)
+		if y + extent.y <= screen.y - 8.0:
+			rows.append(y)
+	rows.sort()
+	var columns: Array[float] = [right, maxf(8.0, (screen.x - 64.0 - extent.x) * 0.5), 8.0]
+	for y in rows:
+		if y + extent.y > screen.y - 8.0:
+			continue
+		for x in columns:
+			var candidate := Rect2(Vector2(x, y), extent)
+			if occupied.all(func(rect): return not candidate.intersects(rect)):
+				return candidate.position
+	return Vector2.INF
+
+
 func _layout() -> void:
 	var screen: Vector2 = get_viewport().get_visible_rect().size
 	var compact: bool = screen.x < 850.0
@@ -141,10 +189,19 @@ func _layout() -> void:
 	for child in toolbar.get_children():
 		if child is Button:
 			child.custom_minimum_size = Vector2(112 if compact else (38 if child == discord_button else 150), 38)
+			child.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	SVVSaveManager.open_button.text = "Sao lưu"
 	toolbar.reset_size()
-	# The HTML fullscreen button owns a fixed 64px lane at the right edge.
-	toolbar.position = Vector2(maxf(8, screen.x - 64 - toolbar.size.x), 10)
+	toolbar.size = toolbar.get_combined_minimum_size()
+	if not toolbar.visible:
+		return
+	var world: World = SVVAssistant._world()
+	var town: bool = world != null and world.menus != null and str(world.menus.mode()) in ["town", "closed"]
+	var slot: Vector2 = _toolbar_slot(screen, toolbar.size, _native_toolbar_rects(), town)
+	if not slot.is_finite():
+		toolbar.hide()
+		return
+	toolbar.position = slot
 
 func modal_root() -> Node:
 	# Windows get their own viewport and take priority over background menus.

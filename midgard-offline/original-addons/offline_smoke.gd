@@ -21,7 +21,7 @@ func _run() -> void:
 	check(get_tree().root.get_node_or_null("SVVAssistant") != null, "authored party and NPC assistant loaded")
 	check(SVVAssistant.open_button.text == "Bạn bè", "Friends List replaces standalone party selector")
 	check(get_tree().root.get_node_or_null("SVVMiraTown") != null, "Mira town encounter addon autoloaded")
-	check(SVVMiraTown.npc_button.text == "✚ Mira · Acolyte", "Mira has a town interaction fallback")
+	check(SVVMiraTown.npc_button.text == "✚ Mira · Tu sĩ", "Mira has a town interaction fallback")
 	check(RoAssets.has_sprite("acolyte_f"), "original Acolyte female sprite is present")
 	check(get_tree().root.get_node_or_null("SVVCompanionTown") != null, "Alden/Eira town encounters autoloaded")
 	# Front-end icon rendering is part of recovered Godot runtime, not only
@@ -202,7 +202,7 @@ func _run() -> void:
 	check(SVVAssistant._unlocked_friends().has("acolyte"), "Acolyte Mira is recruited after her quest")
 	SVVMiraTown._show_dialog()
 	check(SVVMiraTown.dialog.visible, "Mira dialogue opens")
-	check(SVVMiraTown.action.text == "Mời Mira vào party", "recruited Mira can be invited from town")
+	check(SVVMiraTown.action.text == "Mời Mira vào tổ đội", "recruited Mira can be invited from town")
 	SVVMiraTown._close_dialog()
 	check(not SVVMiraTown.dialog.visible, "Mira dialogue closes cleanly")
 
@@ -410,7 +410,7 @@ func _run() -> void:
 	SVVCompanionTown._close_dialog()
 	Save.set_setting("svv_offline_friends", ["acolyte", "mage", "archer", "swordsman"])
 	SVVCompanionTown._show_dialog("swordsman")
-	check(SVVCompanionTown.action.text == "Mời Alden vào party" and SVVCompanionTown.action.disabled,
+	check(SVVCompanionTown.action.text == "Mời Alden vào tổ đội" and SVVCompanionTown.action.disabled,
 		"new Alden cannot enter a full three-companion party")
 	SVVCompanionTown._close_dialog()
 	Save.set_setting("svv_offline_friends", ["acolyte", "mage", "archer"])
