@@ -42,6 +42,8 @@ vào hoạt động khác. Không nhập save trong phòng hoặc khi còn thư�
 Save của mỗi người ở thiết bị của người đó. Co-op không tự chuyển save giữa
 máy. Chủ phòng cần giữ game mở; chưa có chuyển chủ phòng hay tiếp tục trận
 sau khi mất chủ phòng. Khi rời trận chưa thắng sẽ không nhận thưởng thắng.
+Đã kiểm tra ngắt chủ phòng trong Emp bằng hai tiến trình: khách thoát trận,
+không nhận thưởng nhầm, không kẹt pause và quay lại Prontera được.
 
 ## PC, Web và Android
 

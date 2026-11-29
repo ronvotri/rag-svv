@@ -137,6 +137,16 @@ func _run() -> void:
 		_check(SVVLocalCoop.dialog.visible and not get_tree().paused, "controller_A_opens_coop_and_restores_pause")
 		targets = pad.call("_targets")
 		_check(not targets.is_empty() and targets.all(func(c): return SVVLocalCoop.dialog.is_ancestor_of(c)), "coop_modal_traps_controller_focus")
+		for step in range(3):
+			await _press(JOY_BUTTON_DPAD_DOWN)
+		_check(not SVVLocalCoop.input_box.has_focus() and not SVVLocalCoop.output_box.has_focus(), "coop_dpad_does_not_get_trapped_in_code_editors")
+		var coop_boss_before: int = SVVLocalCoop.boss_picker.selected
+		SVVLocalCoop.boss_picker.grab_focus()
+		await _press(JOY_BUTTON_A)
+		_check(SVVLocalCoop.boss_picker.get_popup().visible, "controller_opens_coop_boss_dropdown")
+		await _press(JOY_BUTTON_DPAD_DOWN)
+		await _press(JOY_BUTTON_A)
+		_check(SVVLocalCoop.boss_picker.selected != coop_boss_before and not world.running, "controller_selects_coop_boss_without_starting")
 		await _shot("coop-controller")
 		await _press(JOY_BUTTON_B)
 		_check(not SVVLocalCoop.dialog.visible, "controller_B_closes_coop")

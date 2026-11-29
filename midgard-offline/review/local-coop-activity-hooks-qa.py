@@ -17,7 +17,7 @@ spec.loader.exec_module(patch)
 
 def check(project: Path) -> None:
     allowed = {
-        "scripts/net/net_sync.gd": ["_start_info", "_start_maps", "_on_tower_ask", "_on_run_end"],
+        "scripts/net/net_sync.gd": ["_start_info", "_start_maps", "_on_tower_ask", "_on_run_end", "_on_server_gone"],
         "scripts/core/main.gd": ["net_client_start", "_kill", "_end_run"],
         "scripts/core/festival_run.gd": ["_rise", "_finish"],
         "scripts/core/mvp_raid.gd": ["_spawn_boss"],

@@ -333,6 +333,9 @@ func _build_ui() -> void:
 			_cancel_pending())
 	_button(row, "leave", "Rời / Đóng phòng", leave_room)
 	input_box = TextEdit.new()
+	# D-pad navigation skips the code editor; paste/file buttons remain usable
+	# with a controller. Mouse/touch can still edit the invitation directly.
+	input_box.focus_mode = Control.FOCUS_CLICK
 	input_box.placeholder_text = "Dán lời mời hoặc phản hồi của bạn vào đây"
 	input_box.custom_minimum_size.y = 80
 	input_box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
@@ -344,6 +347,7 @@ func _build_ui() -> void:
 	_button(row, "paste", "Dán", _paste)
 	_button(row, "load", "Đọc tệp .txt", func(): _open_file(false))
 	output_box = TextEdit.new()
+	output_box.focus_mode = Control.FOCUS_NONE
 	output_box.editable = false
 	output_box.placeholder_text = "Lời mời / phản hồi sẽ xuất hiện ở đây"
 	output_box.custom_minimum_size.y = 80

@@ -183,6 +183,8 @@ def build(args):
             for activity in ("adventure", "festival", "world_boss"):
                 run([sys.executable, ROOT / "tools/run-local-coop-qa.py", "--godot", godot,
                      "--project", project, "--activity", activity])
+            run([sys.executable, ROOT / "tools/run-local-coop-qa.py", "--godot", godot,
+                 "--project", project, "--activity", "festival", "--disconnect"])
         if candidate:
             profile = work / "acceptance-profile"
             env = dict(os.environ, SVV_WORLD_BOSS_QA_SANDBOX="1")

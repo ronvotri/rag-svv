@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--project', required=True, type=Path)
     parser.add_argument('--godot', required=True, type=Path)
     parser.add_argument('--activity', choices=['adventure', 'festival', 'world_boss'], default='adventure')
+    parser.add_argument('--disconnect', action='store_true', help='Verify host loss during an Emp/boss activity')
     parser.add_argument('--work', type=Path, default=ROOT / 'work/wave35')
     args = parser.parse_args()
     project = args.project.resolve(strict=True)
@@ -40,9 +41,12 @@ def main():
             log = (work / (side + '.log')).open('w', encoding='utf-8')
             logs.append(log)
             env = dict(os.environ, APPDATA=str(user), XDG_DATA_HOME=str(user))
-            processes.append(subprocess.Popen([str(args.godot.resolve()), '--headless', '--path', str(project),
+            command = [str(args.godot.resolve()), '--headless', '--path', str(project),
                 'res://' + scene + '.tscn', '--', '--offline-test', '--no-native', '--coop-side=' + side,
-                '--coop-files=' + str(work), '--coop-activity=' + args.activity], env=env, stdout=log, stderr=subprocess.STDOUT))
+                '--coop-files=' + str(work), '--coop-activity=' + args.activity]
+            if args.disconnect:
+                command.append('--coop-disconnect-test')
+            processes.append(subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT))
         deadline = time.monotonic() + 360
         while time.monotonic() < deadline and any(p.poll() is None for p in processes):
             time.sleep(0.25)

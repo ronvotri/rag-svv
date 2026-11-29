@@ -122,6 +122,24 @@ func _run() -> void:
 			if hero.input is HeroInput.Remote: remote += 1
 		check(bots == 2 and remote == 1, "humans_replace_bot_slots")
 		check(world.coop_classes.size() == 3, "saved_bot_roster_preserved")
+	if OS.get_cmdline_user_args().has("--coop-disconnect-test") and activity != "adventure":
+		check(await wait_for(func(): return SVVCoopActivities.active), "activity_ready_before_disconnect")
+		if side == "host":
+			check(await wait_for(func(): return FileAccess.file_exists(folder.path_join("guest-awaits-disconnect.txt"))), "guest_ready_for_disconnect")
+			print("COOP_RUNTIME_QA COMPLETE host errors=", errors)
+			get_tree().quit(0 if errors == 0 else 1)
+			return
+		var before: int = Save.zeny()
+		write_file("guest-awaits-disconnect.txt", "1")
+		check(await wait_for(func(): return world.net.mode == "" and not world.running), "host_loss_ends_activity")
+		check(not get_tree().paused and Save.zeny() == before and not SVVCoopActivities.last_receipt.get("ok", false), "disconnect_no_reward_or_stuck_pause")
+		check(await wait_for(func(): return is_instance_valid(SVVCoopActivities._receipt_dialog) and SVVCoopActivities._receipt_dialog.visible), "disconnect_result_visible")
+		if is_instance_valid(SVVCoopActivities._receipt_dialog):
+			SVVCoopActivities._receipt_dialog.confirmed.emit()
+		check(await wait_for(func(): return is_instance_valid(world.town) and not world.running), "disconnect_can_return_prontera")
+		print("COOP_RUNTIME_QA COMPLETE guest errors=", errors)
+		get_tree().quit(0 if errors == 0 else 1)
+		return
 	if activity == "adventure":
 		var initial: Vector3 = world.player.position
 		if side == "guest":

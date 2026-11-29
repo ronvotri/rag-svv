@@ -31,12 +31,17 @@ def edit(source: str, name: str, anchor: str, replacement: str) -> str:
 
 def transform(relative: str, source: str) -> str:
     if "SVVCoopActivities" in source:
+        if relative == "scripts/net/net_sync.gd" and source.count("SVVCoopActivities") == 4 and "SVVCoopActivities.finish_native_run(victory)" in source and "SVVCoopActivities.host_gone()" not in source:
+            a, _ = method(source, "_on_server_gone")
+            line_end = source.index("\n", a) + 1
+            return source[:line_end] + '\tif SVVCoopActivities.host_gone():\n\t\treturn\n' + source[line_end:]
         if relative in ["scripts/net/net_sync.gd", "scripts/core/main.gd"] and source.count("SVVCoopActivities") == 3 and "SVVCoopActivities.finish_native_run" not in source:
             name = "_on_run_end" if relative == "scripts/net/net_sync.gd" else "_end_run"
             a, _ = method(source, name)
             line_end = source.index("\n", a) + 1
-            return source[:line_end] + '\tif SVVCoopActivities.finish_native_run(victory):\n\t\treturn\n' + source[line_end:]
-        expected = {"scripts/net/net_sync.gd": 4, "scripts/core/main.gd": 4,
+            upgraded = source[:line_end] + '\tif SVVCoopActivities.finish_native_run(victory):\n\t\treturn\n' + source[line_end:]
+            return transform(relative, upgraded)
+        expected = {"scripts/net/net_sync.gd": 5, "scripts/core/main.gd": 4,
                     "scripts/core/festival_run.gd": 2, "scripts/ui/menus.gd": 9, "scripts/core/mvp_raid.gd": 1}
         if relative == "scripts/core/mvp_raid.gd" and "SVVCoopActivities.boss_spawned(boss)" not in source:
             raise ValueError("Partial boss spawn hook")
@@ -81,6 +86,10 @@ def transform(relative: str, source: str) -> str:
         a, _ = method(source, name)
         line_end = source.index("\n", a) + 1
         source = source[:line_end] + '\tif SVVCoopActivities.finish_native_run(victory):\n\t\treturn\n' + source[line_end:]
+    if relative == "scripts/net/net_sync.gd":
+        a, _ = method(source, "_on_server_gone")
+        line_end = source.index("\n", a) + 1
+        source = source[:line_end] + '\tif SVVCoopActivities.host_gone():\n\t\treturn\n' + source[line_end:]
     return source
 
 

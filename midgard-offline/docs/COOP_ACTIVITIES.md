@@ -61,6 +61,12 @@ khi đóng chương trình trước khi ghi thành công.
 Hộp kết quả hiện rõ số Zeny và từng nguyên liệu đã ghi thành công. Hết giới
 hạn thưởng sẽ có thông báo; không hiện số tiền như đã nhận khi giao dịch lỗi.
 
+Nếu chủ phòng ngắt kết nối trong Emp hoặc World Boss, khách dừng hoạt động và
+có nút về Prontera; không chuyển sang màn kết quả phiêu lưu hoặc tự tạo chủ
+phòng mới. Trận chưa có kết quả xác nhận không cấp thưởng. Thưởng đã xác nhận
+vẫn được giữ, kể cả biên nhận đang thử ghi lại khi ổ đĩa lỗi; mất kết nối không
+phát thêm thưởng và không hủy giao dịch đã hoàn tất.
+
 `review/local-coop-activity-hooks-qa.py` kiểm tra giới hạn các hàm bị vá,
 idempotence, lỗi hook thiếu và thứ tự ghép với bản vá Festival offline trên
 nguồn 0.2.11/0.2.13. Kiểm tra đó không chứng minh đã chơi xuyên PC/Web/Android

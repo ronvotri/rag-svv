@@ -29,6 +29,7 @@ var _settlement_retry := 0.0
 var _receipt_dialog: AcceptDialog
 var _launching := false
 var _load_left := 0.0
+var _aborted := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -83,6 +84,7 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 	_build_signature = var_to_str(builds[build_index])
 	token = Rewards.new_token()
 	_finished = false
+	_aborted = false
 	last_receipt = {}
 	_expected_peers = w.net.ready_peers().duplicate() if w.net.is_host() else []
 	_expected_peers.sort()
@@ -179,7 +181,10 @@ func _process(delta: float) -> void:
 	if get_tree().paused:
 		return
 	if not w.running:
-		active = false
+		if kind == "world_boss" and not _finished and is_current("world_boss"):
+			finish_native_run(false)
+		else:
+			active = false
 		return
 	if kind == "world_boss":
 		# Normal training does not tick a raid. This is a real raid with mortal
@@ -304,6 +309,7 @@ func client_started(info: Dictionary) -> void:
 	_bots = int(marker.bots)
 	active = true
 	_finished = false
+	_aborted = false
 	w.set_meta("svv_coop_activity", marker.duplicate(true))
 	if kind == "world_boss":
 		var mine: Dictionary = w.net.festival_pick()
@@ -471,6 +477,34 @@ func finish_native_run(victory: bool) -> bool:
 		_open_receipt.call_deferred(token)
 	return true
 
+func host_gone() -> bool:
+	var w: World = _world()
+	if not is_instance_valid(w) or not w.net.is_client() or kind not in ["festival", "world_boss"] or not is_current(kind):
+		return false
+	# This hook is invoked only by native connection loss, never by an RPC.
+	# There is no migration or adventure banking for a terminated local activity.
+	w.net._teardown()
+	w.net.roster_changed.emit()
+	w.running = false
+	w.get_tree().paused = false
+	w._stop_song()
+	w.raid._clear_mechanics()
+	w.menus.close()
+	active = false
+	pending = false
+	_launching = false
+	_aborted = true
+	if is_instance_valid(_waiting_dialog):
+		_waiting_dialog.hide()
+	if not _finished:
+		_finished = true
+		last_receipt = {"ok": false, "reason": "host_disconnected"}
+	# An already confirmed settlement (including a pending disk retry) remains
+	# intact. Losing the connection does not mint another result or roll it back.
+	_show_receipt()
+	_open_receipt.call_deferred(token)
+	return true
+
 func _finish(result: Dictionary) -> void:
 	if _finished:
 		return
@@ -535,6 +569,7 @@ func _show_receipt() -> void:
 			"already_settled": "Thưởng trận này đã được ghi trước đó; không nhận thêm lần nữa.",
 			"incomplete_native_result": "Chưa đạt điều kiện nhận thưởng: Emp cần hết 60 giây và phá ít nhất 1 mục tiêu; săn boss cần thắng và nhân vật còn sống.",
 			"defeat_or_timeout": "Chưa thắng trận hoặc đã hết giờ. Không nhận thưởng chiến thắng; build được giữ nguyên.",
+			"host_disconnected": "Chủ phòng đã ngắt kết nối. Hoạt động kết thúc, không cấp thưởng khi chưa xác nhận kết quả. Build của bạn được giữ nguyên.",
 			"save_failed": "Chưa lưu được thưởng. Đang thử ghi lại; hãy giữ game mở.",
 			"save_not_ready": "Save chưa sẵn sàng. Đang thử ghi thưởng lại; hãy giữ game mở.",
 			"import_in_progress": "Đang xử lý save. Thưởng sẽ được thử ghi lại khi hoàn tất.",
@@ -558,7 +593,7 @@ func _open_receipt(expected_token: String) -> void:
 	_receipt_dialog.title = "Emp · Kết quả offline" if kind == "festival" else "World Boss · Kết quả offline"
 	_receipt_dialog.dialog_text = last_summary
 	_receipt_dialog.get_label().autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_receipt_dialog.get_ok_button().text = "Đã hiểu" if kind == "festival" else "Về Prontera"
+	_receipt_dialog.get_ok_button().text = "Đã hiểu" if kind == "festival" and not _aborted else "Về Prontera"
 	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
 	var width: int = maxi(220, mini(460, int(viewport_size.x) - 24))
 	_receipt_dialog.get_label().custom_minimum_size.x = width - 40
@@ -569,7 +604,7 @@ func _receipt_closed() -> void:
 	if is_instance_valid(_receipt_dialog):
 		_receipt_dialog.hide()
 	var w: World = _world()
-	if kind == "world_boss" and is_current("world_boss") and is_instance_valid(w) and not w.running and is_instance_valid(w.player):
+	if (kind == "world_boss" or _aborted) and is_current(kind) and is_instance_valid(w) and not w.running and is_instance_valid(w.player):
 		var cid: String = str(w.player.class_id)
 		w.menus.close()
 		w.enter_town(cid)
