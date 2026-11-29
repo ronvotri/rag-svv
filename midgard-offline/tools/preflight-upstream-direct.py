@@ -55,7 +55,7 @@ def localization_review(project, old_entries):
                          "source_verified": bool(ids and expected and english not in protected and
                                                   all(localized.get(key) == expected for key in ids))})
     batch_reports = {}
-    for number in ("065", "066", "067", "068", "069"):
+    for number in ("065", "066", "067", "068", "069", "070"):
         batch_path = ROOT / ("patches/vi-ui-batch-" + number + ".json")
         batch = json.loads(batch_path.read_text(encoding="utf-8")) if batch_path.is_file() else {}
         batch_results = []
@@ -83,11 +83,21 @@ def localization_review(project, old_entries):
                                 text, re.I)})
     # Separate unresolved names and short labels for human review. Keep all
     # of them in missing counts until their actual context is verified.
-    deferred_exact = ["Those that attack deal double damage.","Soul of Basic Bunny Charm","Soul of Basic Leaf Talisman","Soul of Exquisite Yellow Foxtail Model","Soul of Magic Yellow Foxtail Staff"]
+    deferred_exact = ["Soul of Basic Bunny Charm","Soul of Basic Leaf Talisman","Soul of Exquisite Yellow Foxtail Model","Soul of Magic Yellow Foxtail Staff","Those that attack deal double damage.","Aruna","Chord!","Cornered!","Fast"]
     deferred_present = sorted(set(changed_missing.values()) & set(deferred_exact))
     short_other_queue = sorted({text for text in changed_missing.values()
                                 if len(text.split()) < 5 and text not in short_ui_queue
                                 and text not in deferred_exact})
+    # Check the actual source IDs of only these unresolved terms; an ID or
+    # catalogue order by itself is not proof of a name or gameplay context.
+    deferred_source_review = [
+        {"english": text, "source_ids": sorted(key for key, value in changed_missing.items()
+                                               if value == text and len(key) <= 160)[:3],
+         "matches": sum(value == text for value in changed_missing.values())}
+        for text in deferred_present
+    ]
+    classified = set(queue) | set(prose_queue) | set(short_ui_queue) | set(short_other_queue) | set(deferred_present)
+    other_queue = sorted(set(changed_missing.values()) - classified)
     identity_count = sum(1 for text in missing.values() if translations.get(text) == text)
 
     return {"base_catalog_ids": len(old), "candidate_catalog_ids": len(new),
@@ -105,8 +115,11 @@ def localization_review(project, old_entries):
             "next_prose_review_count": len(prose_queue),
             "next_prose_review_keys": [text for text in prose_queue if text not in deferred_exact][:48],
             "deferred_exact_review_keys": deferred_present,
+            "deferred_source_review": deferred_source_review,
             "next_other_short_review_count": len(short_other_queue),
-            "next_other_short_review_keys": short_other_queue[:24],
+            "next_other_short_review_keys": short_other_queue[:64],
+            "other_new_review_count": len(other_queue),
+            "other_new_review_keys": other_queue[:16],
             "next_short_ui_review_count": len(short_ui_queue),
             "next_short_ui_review_keys": short_ui_queue[:12],
             "explicit_identity_unprotected_ids": identity_count,
@@ -165,7 +178,7 @@ def preflight(work, report, runtime=False, destinations_only=False, upstream_can
         report["localization_0213"] = localization_review(recovered, old_entries)
         if not report["localization_0213"]["observed_source_verified"]:
             raise ValueError("Screenshot strings not all matched to the actual catalog")
-        for number in ("065", "066", "067", "068", "069"):
+        for number in ("065", "066", "067", "068", "069", "070"):
             if (ROOT / ("patches/vi-ui-batch-" + number + ".json")).is_file() and not report["localization_0213"]["batch_" + number + "_source_verified"]:
                 raise ValueError("Translation batch " + number + " did not match the recovered catalog")
         report["stage"] = "complete"

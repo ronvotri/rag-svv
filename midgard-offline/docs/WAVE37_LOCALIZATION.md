@@ -134,3 +134,23 @@ Candidate browser QA now requires a second independent cold load with exact
 cache marker and diagnostic counts. No retry bypass and no extra public
 site load. This tests intermittency, does not fix or establish its cause.
 No Save, telemetry, gameplay balance, release ref or production changes.
+
+## QA #31 / Candidate #15 / Live #9 — batch 070
+QA #31 verified 44/44 batch 069 entries; 5362 authored (5357 nonidentity),
+877 protected, 102 new/changed missing, 2351 raw missing/identity. Candidate
+#15 (b620289) passed native acceptance, export with zero script errors,
+all browser phases and the independent cold profile. Independent profile
+had 47/47 PCK parts, 3/3 WASM parts, 11/11 shell files and the exact ready
+marker. The earlier intermittent cache failure did not recur; root cause
+remains unconfirmed. Browser #9 verified b027d2b only.
+Batch 070 adds 36 of 40 reported keys: Altair's Star Transfer dialogue,
+trade and account UI, stat labels and short UI messages. Leave Aruna,
+Chord!, Cornered! and Fast unresolved until context is known, along with
+the prior five deferred keys. Preserve Ymir's Heart, MVP, Valkyrie,
+Star Crumbs and printf formatting. Online/cloud messages are translated
+original text only; no online, telemetry or account functionality enabled.
+Expose up to 64 other short new keys and 16 unclassified new keys so the
+next review can cover the remaining queue, plus bounded source IDs for the
+nine deferred terms. Do not count unresolved names as translated or as
+protected without evidence. Gate verifies 065–070 against recovered IDs.
+No gameplay, Save, production pin, release ref or deployment changes.
