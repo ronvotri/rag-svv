@@ -96,3 +96,21 @@ labels; translation of the original crash-report prompt does not enable it.
 Next source review returns at most 48 new prose keys and 12 short UI-like
 candidates, with separate identity count to avoid overstating localization.
 No protected names, gameplay, Save, production pin or release ref modified.
+
+## QA #29 / Candidate #13 / Live #7 — batch 068
+QA #29 verified batch 067: 5265 authored (5260 nonidentity), 877 protected,
+199 new/changed missing, 2448 raw missing/identity. Candidate #13 native
+activity/class/controller acceptance passed; export 0 script errors. Browser
+cold start reached class_select and both binaries returned HTTP 200 from SW,
+but complete offline-ready marker was absent after the existing timeout.
+Do not treat the visible menu or ERR_ABORTED as cache acceptance. Candidate
+failed; live #7 still checked only b027d2b. Root cause not established.
+Batch 068 adds 53 of 55 distinct reported prose/UI keys, with two deferred:
+"Those that attack deal double damage." (unknown referent) and "Simple map"
+(unknown UI context). Preserve exact printf, numerals, leaderboard formula,
+line breaks and named skills/items. Original online/account/crash-report
+text is translated only; no online or telemetry features enabled.
+Browser QA now records read-only cache marker/version, expected/present and
+missing shell/part counts, and storage quota/usage on boot failure. No retry
+masking, weakened acceptance, cache deletion, Save or production changes.
+New localization gate verifies batch 065–068 against recovered IDs.

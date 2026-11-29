@@ -196,6 +196,55 @@ def offline_marker(page):
     }""")
 
 
+def cache_diagnostics(page, expected):
+    # Read-only counts from the isolated test browser; never inspect saves.
+    return page.evaluate("""async expected => {
+        const out = {expected_version: expected};
+        try {
+            const response = await fetch('./asset-map.json', {cache:'no-store'});
+            const manifest = await response.json();
+            out.manifest_version = manifest.version;
+            if (manifest.version !== expected) return out;
+            const names = await caches.keys();
+            out.metadata_cache_exists = names.includes('svv-game-offline-metadata-v2');
+            const marker = await caches.match(new URL('./__svv_offline_ready__', location.href),
+                {cacheName:'svv-game-offline-metadata-v2'});
+            out.ready_version = marker ? (await marker.json()).version : null;
+            const shellName = 'svv-game-shell-v2-' + expected;
+            const required = (manifest.static_assets || []).filter(entry =>
+                /^(?:index|game)\\.html$/.test(entry.name) ||
+                /^(?:game-entry-guard|fullscreen-toggle)\\.js$/.test(entry.name) ||
+                entry.name === 'ragnarok-loading.jpg' ||
+                /^index(?:\\.[A-Za-z0-9_-]+)*\\.(?:js|png|ico|svg|webmanifest)$/.test(entry.name));
+            out.shell = {expected: required.length, present: 0, missing: []};
+            for (const entry of required) {
+                const hit = names.includes(shellName) && await caches.match(
+                    new URL('./' + entry.name, location.href), {cacheName:shellName});
+                if (hit && hit.ok) out.shell.present++;
+                else out.shell.missing.push(entry.name);
+            }
+            out.parts = {};
+            for (const [name, asset] of Object.entries(manifest.large_assets)) {
+                const row = {expected:asset.parts.length, present:0, missing:[]};
+                for (let i = 0; i < asset.parts.length; i++) {
+                    const part = asset.parts[i];
+                    const hit = names.includes('svv-game-chunks-v1') && await caches.match(
+                        new URL('./' + part.path, location.href), {cacheName:'svv-game-chunks-v1'});
+                    const length = hit && hit.headers.get('content-length');
+                    if (hit && hit.ok && (!length || Number(length) === part.size)) row.present++;
+                    else row.missing.push(i);
+                }
+                out.parts[name] = row;
+            }
+        } catch (error) { out.cache_error_type = error.name; }
+        try {
+            const estimate = await navigator.storage.estimate();
+            out.storage = {quota:estimate.quota, usage:estimate.usage};
+        } catch (error) { out.storage_error_type = error.name; }
+        return out;
+    }""", expected)
+
+
 def wait_offline_marker(page, expected, timeout=60):
     # Resolve each async JS read explicitly; never mistake a Promise object
     # returned by an async wait predicate for the marker itself.
@@ -281,6 +330,10 @@ def browser_boot(context, entry, expected, phase):
         return page
     except Exception as exc:
         phase["error"] = str(exc)[:400]
+        try:
+            phase["cache_diagnostics"] = cache_diagnostics(page, expected)
+        except Exception as diagnostic_error:
+            phase["cache_diagnostics_error"] = type(diagnostic_error).__name__
         try:
             phase["status"] = page.evaluate("""() => ({
                 path:location.pathname,

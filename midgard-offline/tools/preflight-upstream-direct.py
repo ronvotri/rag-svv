@@ -55,7 +55,7 @@ def localization_review(project, old_entries):
                          "source_verified": bool(ids and expected and english not in protected and
                                                   all(localized.get(key) == expected for key in ids))})
     batch_reports = {}
-    for number in ("065", "066", "067"):
+    for number in ("065", "066", "067", "068"):
         batch_path = ROOT / ("patches/vi-ui-batch-" + number + ".json")
         batch = json.loads(batch_path.read_text(encoding="utf-8")) if batch_path.is_file() else {}
         batch_results = []
@@ -155,7 +155,7 @@ def preflight(work, report, runtime=False, destinations_only=False, upstream_can
         report["localization_0213"] = localization_review(recovered, old_entries)
         if not report["localization_0213"]["observed_source_verified"]:
             raise ValueError("Screenshot strings not all matched to the actual catalog")
-        for number in ("065", "066", "067"):
+        for number in ("065", "066", "067", "068"):
             if (ROOT / ("patches/vi-ui-batch-" + number + ".json")).is_file() and not report["localization_0213"]["batch_" + number + "_source_verified"]:
                 raise ValueError("Translation batch " + number + " did not match the recovered catalog")
         report["stage"] = "complete"
