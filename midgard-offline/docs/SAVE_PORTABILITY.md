@@ -24,6 +24,8 @@ Save vẫn lưu trên thiết bị, không tự đồng bộ qua mạng. Giữ n
 
 ## Kiểm chứng
 
+- Nâng Web 0.2.11 → 0.2.13: đã tạo profile mã hóa bằng Save API thật của 0.2.11, cho 0.2.13 đọc cùng file rồi flush/reload; các trường được kiểm tra gồm tiền, coin, nguyên liệu, XP nghề, tên/ngoại hình, nghề mở khóa, bạn bè/đội hình, kỷ lục và thiết lập. Namespace Web, guard chọn profile và ba đường dẫn save/tmp/backup giữ nguyên. Probe `tools/run-web-save-upgrade-qa.py` dùng thư mục user riêng, không mở profile người chơi; không thay cho kiểm tra IndexedDB trên thiết bị thật.
+
 - Test thực thi Godot 4.7.2 với project QA độc lập mở giao diện save, mở xác nhận, nhập profile mã hóa hợp lệ, từ chối file sai dù checksum đúng, kiểm tra bản cũ và rollback metadata Guardian.
 - Test JavaScript mô phỏng IndexedDB trễ/lỗi quota/flush đang chạy để xác nhận không báo nhập xong trước callback.
 - Đã kiểm tra schema và khóa định dạng của nguồn 0.2.5 tương thích profile cũ; không đưa khóa vào addon hoặc JSON xuất.

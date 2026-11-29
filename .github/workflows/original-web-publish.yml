@@ -1,12 +1,17 @@
 name: Ragnarok SVV - publish original Web (Pages Free)
 on:
   # Keep the existing repository rights opt-in and production environment.
-  # Re-run after updating stale sprite regression assertions (publish #19).
-  # Restrict automatic publication to an explicit release-workflow update.
+  # Only the release branch publishes. Development branches keep their own QA.
   push:
     branches: [release/ragnarok-web]
     paths:
       - '.github/workflows/original-web-publish.yml'
+      - 'midgard-offline/original-addons/**'
+      - 'midgard-offline/patches/**'
+      - 'midgard-offline/config/**'
+      - 'midgard-offline/tools/**'
+      - 'midgard-offline/review/**'
+      - 'midgard-offline/cloudflare/**'
   workflow_dispatch:
     inputs:
       redistribution_rights_confirmed:
@@ -41,7 +46,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify explicitly selected Wave 34 Beta commit
+      - name: Verify exact release commit
         run: |
           test "$GITHUB_REF_NAME" = "release/ragnarok-web"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -54,8 +59,8 @@ jobs:
           node --test midgard-offline/tests/*.test.cjs
           python -m unittest discover -s midgard-offline/tests -p 'test_*.py'
           python -m py_compile midgard-offline/tools/*.py
-      - name: Rebuild tested 0.2.11 Beta and retain validated Pages package
-        run: python midgard-offline/review/run-web-export-probe.py --retain-pages midgard-offline/work/cloud/cloudflare-deploy
+      - name: Rebuild tested 0.2.13 co-op client and retain validated Pages package
+        run: python midgard-offline/review/run-web-export-probe.py --upstream-candidate --retain-pages midgard-offline/work/cloud/cloudflare-deploy
       - name: Stage only static Cloudflare Pages assets
         id: pack
         run: |
@@ -74,6 +79,7 @@ jobs:
           report = json.loads(Path("midgard-offline/work/world-boss-web-export-probe.json").read_text(encoding="utf-8"))
           assert report["candidate_hash_matched"] and report["export_passed"] and report["pages_package_passed"]
           assert report["initial_splash_markup_verified"], "Old splash fix not verified"
+          assert report["version"] == "0.2.13" and report["upstream_candidate"]["version"] == "0.2.13", "Wrong upstream client"
           assert not (base / "r2").exists(), "Unexpected R2 asset output"
           assert not (base / "functions").exists(), "Unexpected Pages Functions"
           print("STATIC PAGES PASS:", len(assets), "files and", len(manifest["large_assets"]), "split assets")
@@ -112,7 +118,8 @@ jobs:
             echo "Project: rag-svv-web"
             echo "Original client commit: ${{ steps.pack.outputs.sha }}"
             echo "Beta release: release/ragnarok-web (pinned to commit ${{ github.sha }})."
-            echo "Uses separate Beta test profile; older profile is not migrated or deleted."
+            echo "Preserves existing Web save namespace: VotriValley/MidgardSVVMVPPreview, profile_offline_test."
+            echo "Same HTTPS origin and game entry path; no save database deletion or reset."
             echo "HTTPS site: https://rag-svv-web.pages.dev"
             echo "No R2, database or backend gameplay server."
             echo "Browser/device QA and player-save QA are still required."

@@ -6,6 +6,8 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ### Ưu tiên hiện tại: client gốc và sprite Ragnarok
 
+- Nhánh phát hành Web hiện tại là `release/ragnarok-web` với nền 0.2.13 + co-op. Đọc `midgard-offline/docs/CLOUD_CONTINUE.md` khi tiếp quản/nâng nền; kiểm tra trạng thái deploy và asset-map thay vì suy ra trang đã cập nhật từ commit. Giữ origin, `game.html`, custom user dir `VotriValley/MidgardSVVMVPPreview` và profile `profile_offline_test` của bản Web đang dùng. Chỉ ghép lên nhánh phát hành khi muốn publish; các nhánh tính năng không tự deploy.
+
 - Co-op Wi-Fi hiện tại ở `feature/offline-wifi-coop`, dựa trên candidate 0.2.13; đọc `midgard-offline/docs/OFFLINE_WIFI_COOP.md`. Dùng native NetSync qua WebRTC ghép hai chiều, `iceServers: []`, tối đa 4 người kể cả bot; không bật lại EOS/ENet public/World Boss cộng đồng. Extension tải có pin/hash trong build, không commit binary hoặc dùng khóa ký PKMSVV. Probe `run-local-coop-qa.py` phải dùng project riêng dưới `work/`, user folder mới, `--offline-test`; sandbox chặn UDP cần quyền socket cục bộ để kiểm tra kết nối thật. Thưởng Emp/Boss riêng cần kết quả native và biên nhận cùng giao dịch save; giới hạn và trạng thái nghiệm thu trong các tài liệu COOP. Không ghi ngang bản Web công khai khi chỉ push nhánh candidate.
 
 - Người dùng đã xác nhận muốn client gốc đầy đủ, giữ sprite Ragnarok và thêm AI, KHÔNG dùng prototype vẽ pixel riêng làm bản bàn giao. Cửa sổ prototype từng gây nhầm lẫn; không lặp lại khi preview hoặc báo kết quả.

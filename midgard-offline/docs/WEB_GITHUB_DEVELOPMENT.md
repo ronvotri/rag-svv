@@ -1,5 +1,9 @@
 # Tiếp tục bằng ChatGPT web và GitHub
 
+> **Phát hành 0.2.13 + co-op:** dùng `release/ragnarok-web` làm nền tiếp tục
+> sau đợt deploy này. Đọc [hướng dẫn Cloud hiện tại](CLOUD_CONTINUE.md);
+> các banner/nhánh candidate bên dưới được giữ làm lịch sử kiểm thử.
+
 > **Co-op — 29/11/2026:** phần đang làm tiếp nằm trên `feature/offline-wifi-coop`,
 > dựa trên nhánh 0.2.13 bên dưới. Có phiêu lưu, Emp và World Boss riêng;
 > xem [ghép Wi-Fi và bàn giao](OFFLINE_WIFI_COOP.md). Không ghi đè nhánh Cloud
