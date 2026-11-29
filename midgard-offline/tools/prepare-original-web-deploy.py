@@ -223,6 +223,7 @@ def stage(source: Path, output: Path, version: str,
         "/index.html\n  Cache-Control: no-cache\n"
         "/ragnarok-loading.jpg\n  Cache-Control: no-cache\n"
         "/game.html\n  Cache-Control: no-cache\n"
+        "/game\n  Cache-Control: no-cache\n"
         "/game-entry-guard.js\n  Cache-Control: no-cache\n"
         "/fullscreen-toggle.js\n  Cache-Control: no-cache\n"
         "/asset-map.json\n  Cache-Control: no-store\n"

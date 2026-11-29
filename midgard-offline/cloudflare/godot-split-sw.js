@@ -96,25 +96,42 @@ async function putManifest(key, manifest) {
   catch (_) { return false; } // Quota/privacy failure never blocks online play.
 }
 
+function cleanShellResponse(body, response, size) {
+  // Pages canonicalizes /game.html -> /game (and /index.html -> /).
+  // Navigation requests have redirect mode "manual": a fetched/cached
+  // Response with redirected=true is rejected by Chromium as ERR_FAILED.
+  // Return verified bytes as a fresh synthetic response with no redirect URL.
+  const headers = new Headers(response.headers);
+  headers.delete('content-encoding'); // fetch() already decoded these bytes.
+  headers.set('content-length', String(size));
+  return new Response(body, { status: 200, headers });
+}
+
 async function shellResponse(request, entry, manifest, allowFallback = true) {
   const url = new URL(entry.name, self.registration.scope).href;
   const cache = await openCache(SHELL_PREFIX + manifest.version);
   try {
-    const response = await fetch(request, { cache: 'no-store' });
+    // Use an ordinary fetch rather than inheriting navigation's manual
+    // redirect mode; only the manifest's same-origin shell URL is fetched.
+    const response = await fetch(url, { cache: 'no-store', redirect: 'follow', credentials: 'same-origin' });
     if (!response.ok || response.status !== 200) throw new Error('Missing game shell');
     const bytes = await response.clone().arrayBuffer();
     if (bytes.byteLength !== entry.size) throw new Error('Game shell version mismatch');
     const digest = await crypto.subtle.digest('SHA-256', bytes);
     const signature = Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
     if (signature !== entry.sha256) throw new Error('Game shell checksum mismatch');
+    const clean = cleanShellResponse(bytes, response, entry.size);
     if (cache) {
-      try { await cache.put(url, response.clone()); }
+      try { await cache.put(url, clean.clone()); }
       catch (_) { /* Online response is still valid when local storage is full. */ }
     }
-    return response;
+    return clean;
   } catch (error) {
     if (allowFallback && cache) {
-      try { const saved = await cache.match(url); if (saved && saved.ok) return saved; }
+      try {
+        const saved = await cache.match(url);
+        if (saved && saved.ok) return cleanShellResponse(saved.body, saved, entry.size);
+      }
       catch (_) { /* Report unavailable shell below. */ }
     }
     throw error;
@@ -326,7 +343,9 @@ self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   const base = new URL(self.registration.scope);
   if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
-  const filename = url.pathname.slice(base.pathname.length) || 'index.html';
+  let filename = url.pathname.slice(base.pathname.length) || 'index.html';
+  if (filename === 'game') filename = 'game.html';
+  if (filename === 'index') filename = 'index.html';
   if (!/^[A-Za-z0-9_.-]+$/.test(filename)) return;
 
   event.respondWith((async () => {

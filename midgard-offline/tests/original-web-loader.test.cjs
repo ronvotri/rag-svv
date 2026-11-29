@@ -44,13 +44,28 @@ async function simulate(assetBytes, assetParts, extra = {}) {
   }
   if (extra.mutateManifest) extra.mutateManifest(manifest);
   const fetches = [];
-  const networkFetch = async req => {
+  const networkFetch = async (req, options = {}) => {
     const url = new URL(typeof req === 'string' ? req : req.href ?? req.url);
     fetches.push(url.pathname);
     if (network.offline) throw new TypeError('Network offline');
     const relative = url.pathname.slice(1) || 'index.html';
     if (relative === 'asset-map.json') return Response.json(manifest);
-    if (Object.hasOwn(files, relative)) return new Response(files[relative]);
+    if (Object.hasOwn(files, relative)) {
+      const response = new Response(files[relative]);
+      if (extra.prettyUrls && ['index.html', 'game.html'].includes(relative)) {
+        if (req instanceof Request && req.redirect === 'manual' && options.redirect !== 'follow') {
+          Object.defineProperties(response, { status: { value: 0 }, ok: { value: false }, type: { value: 'opaqueredirect' } });
+        } else {
+          Object.defineProperties(response, {
+            redirected: { value: true },
+            url: { value: base + (relative === 'game.html' ? 'game' : '') }
+          });
+          // Edge sends decoded bytes while retaining the HTTP encoding header.
+          response.headers.set('content-encoding', 'br');
+        }
+      }
+      return response;
+    }
     return new Response('Not found', { status: 404 });
   };
   const self = {
@@ -61,13 +76,17 @@ async function simulate(assetBytes, assetParts, extra = {}) {
         return {
           async match(uri) {
             const value = memory.get(typeof uri === 'string' ? uri : uri.url);
-            return value ? new Response(value.bytes || value, value.options) : undefined;
+            if (!value) return undefined;
+            const response = new Response(value.bytes || value, value.options);
+            if (value.redirected) Object.defineProperty(response, 'redirected', { value: true });
+            return response;
           },
           async put(uri, response) {
             if (extra.failCachePut) throw new Error('Simulated cache quota exhaustion');
             const bytes = await response.arrayBuffer();
             memory.set(typeof uri === 'string' ? uri : uri.url, {
-              bytes: new Uint8Array(bytes), options: { status: response.status, headers: [...response.headers] }
+              bytes: new Uint8Array(bytes), options: { status: response.status, headers: [...response.headers] },
+              redirected: response.redirected
             });
           },
           async delete(uri) { return memory.delete(typeof uri === 'string' ? uri : uri.url); },
@@ -83,14 +102,17 @@ async function simulate(assetBytes, assetParts, extra = {}) {
   // Run with the actual Node Web Streams realm; vm cross-realm Response
   // streams can remain pending even though the worker byte logic is correct.
   new Function('self', 'fetch', worker)(self, networkFetch);
-  async function request(resource, headers = {}) {
+  async function request(resource, headers = {}, navigation = false) {
     let promise;
+    const request = new Request(base + resource, { headers, redirect: navigation ? 'manual' : 'follow' });
+    if (navigation) Object.defineProperty(request, 'mode', { value: 'navigate' });
     handlers.fetch({
-      request: new Request(base + resource, { headers }),
+      request,
       respondWith(value) { promise = value; }
     });
     if (!promise) return null;
     const value = await Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('Service Worker request promise never settled')), 2500))]);
+    if (navigation && value.redirected) throw new TypeError('ERR_FAILED: redirected response for manual navigation');
     return value;
   }
   async function lifecycle(type) {
@@ -271,6 +293,41 @@ const completeShell = version => ({
   'game-entry-guard.js': `/* entry guard ${version} */`,
   'fullscreen-toggle.js': `/* fullscreen ${version} */`,
   'ragnarok-loading.jpg': `loading picture ${version}`,
+});
+
+test('Pages pretty-URL redirects are safe for manual browser navigation with no warm cache', async () => {
+  const bytes = Uint8Array.of(1, 2, 3);
+  const shell = completeShell('pretty');
+  const app = await simulate(bytes, [bytes], { staticFiles: shell, prettyUrls: true });
+  for (const route of ['game.html', 'game', 'index.html', '']) {
+    const response = await app.request(route, {}, true);
+    assert.equal(response.status, 200, route);
+    assert.equal(response.redirected, false, route);
+    assert.equal(response.headers.has('content-encoding'), false, 'decoded bytes must not be labelled compressed');
+    assert.equal(await response.text(), route.startsWith('game') ? shell['game.html'] : shell['index.html']);
+  }
+});
+
+test('an old cached redirected game response is normalized on offline navigation without touching save storage', async () => {
+  const bytes = Uint8Array.of(7, 8);
+  const shell = completeShell('cached-pretty');
+  const stores = new Map();
+  const network = { offline: false };
+  const app = await simulate(bytes, [bytes], { staticFiles: shell, prettyUrls: true, enableCache: true, cacheStores: stores, network });
+  await app.lifecycle('install');
+  const cache = stores.get('svv-game-shell-v2-' + app.manifest.version);
+  const prior = cache.get('https://ragnarok.example/game.html');
+  prior.redirected = true; // Cache API preserves redirect state from a prior worker.
+  prior.options.headers.push(['content-encoding', 'br']);
+  network.offline = true;
+  for (const route of ['game.html', 'game']) {
+    const response = await app.request(route, {}, true);
+    assert.equal(response.status, 200);
+    assert.equal(response.redirected, false);
+    assert.equal(response.headers.has('content-encoding'), false);
+    assert.equal(await response.text(), shell['game.html']);
+  }
+  assert.deepEqual([...stores.keys()].sort(), ['svv-game-chunks-v1', 'svv-game-offline-metadata-v2', 'svv-game-shell-v2-' + app.manifest.version].sort());
 });
 
 test('a restarted worker loads verified manifest, HTML, JS and all binary parts with network offline', async () => {
