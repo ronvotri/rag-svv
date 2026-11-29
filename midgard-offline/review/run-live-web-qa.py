@@ -1,0 +1,329 @@
+#!/usr/bin/env python3
+"""Read-only verification of published Pages bytes and isolated Chromium startup.
+
+No game rebuild, deployment, secrets, user profile import or persistent browser
+profile. Only metadata is written to the QA report. Never delete user storage.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import time
+from urllib.error import URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+import uuid
+
+ORIGIN = "https://rag-svv-web.pages.dev"
+MAX_FILE = 25 * 1024 * 1024
+HEX = re.compile(r"[a-f0-9]{64}")
+COMMIT = re.compile(r"[a-f0-9]{40}")
+SAFE_NAME = re.compile(r"[A-Za-z0-9_.-]+")
+REQUIRED = {"index.html", "game.html", "index.js", "game-entry-guard.js",
+            "fullscreen-toggle.js", "ragnarok-loading.jpg"}
+BINARIES = {"index.pck", "index.wasm"}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+class SameOriginRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urlsplit(newurl)
+        require(target.scheme == "https" and target.netloc == urlsplit(ORIGIN).netloc,
+                "unexpected redirect outside Pages origin")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def read_public(relative, limit):
+    request = Request(ORIGIN + "/" + relative, headers={
+        "Accept-Encoding": "identity", "Cache-Control": "no-cache",
+        "User-Agent": "Ragnarok-SVV-readonly-QA/1",
+    })
+    with build_opener(SameOriginRedirect()).open(request, timeout=45) as response:
+        require(response.status == 200, "unexpected HTTP response")
+        target = urlsplit(response.geturl())
+        require(target.scheme == "https" and target.netloc == urlsplit(ORIGIN).netloc,
+                "unexpected response origin")
+        data = response.read(limit + 1)
+        require(len(data) <= limit, "response exceeds QA byte limit")
+    return data
+
+
+def validate_map(manifest, expected):
+    require(isinstance(manifest, dict) and manifest.get("schema") == 1,
+            "invalid asset map schema")
+    require(COMMIT.fullmatch(expected) is not None, "expected full release SHA")
+    require(manifest.get("version") == expected, "live asset map differs from release SHA")
+    assets = manifest.get("large_assets")
+    require(isinstance(assets, dict) and BINARIES <= assets.keys() and len(assets) <= 32,
+            "missing streamed Godot assets")
+    static = manifest.get("static_assets")
+    require(isinstance(static, list) and len(static) <= 512, "missing static asset map")
+    names = set()
+    for row in static:
+        name = row.get("name", "")
+        size = row.get("size")
+        require(isinstance(name, str) and SAFE_NAME.fullmatch(name) and
+                not name.startswith(".") and ".." not in name and name not in names,
+                "unsafe or duplicate static asset")
+        require(type(size) is int and 0 <= size <= MAX_FILE and
+                isinstance(row.get("sha256"), str) and HEX.fullmatch(row["sha256"]),
+                "invalid static asset size or hash")
+        names.add(name)
+    require(REQUIRED <= names, "incomplete static game shell")
+    for name, asset in assets.items():
+        require(SAFE_NAME.fullmatch(name) and not name.startswith(".") and ".." not in name,
+                "unsafe binary name")
+        parts = asset.get("parts")
+        require(isinstance(parts, list) and 0 < len(parts) <= 4096 and
+                isinstance(asset.get("sha256"), str) and HEX.fullmatch(asset["sha256"]),
+                "invalid binary part map")
+        total = 0
+        for index, row in enumerate(parts):
+            digest, size = row.get("sha256"), row.get("size")
+            require(isinstance(digest, str) and HEX.fullmatch(digest) and
+                    type(size) is int and 0 < size <= MAX_FILE, "invalid chunk metadata")
+            require(row.get("path") == f"parts/{digest}/{name}/{index:04d}.bin",
+                    "invalid content-addressed chunk path")
+            total += size
+        require(type(asset.get("size")) is int and total == asset["size"],
+                "binary size differs from chunk total")
+    return manifest
+
+
+def verify_http(expected, report):
+    raw = read_public("asset-map.json", 2 * 1024 * 1024)
+    manifest = json.loads(raw)
+    report["observed_version"] = manifest.get("version") if isinstance(manifest, dict) else None
+    validate_map(manifest, expected)
+    verified = []
+    for row in manifest["static_assets"]:
+        payload = read_public(row["name"], row["size"])
+        require(len(payload) == row["size"] and
+                hashlib.sha256(payload).hexdigest() == row["sha256"],
+                "live static file differs from manifest: " + row["name"])
+        verified.append(row["name"])
+    worker = read_public("godot-split-sw.js", 2 * 1024 * 1024)
+    require(worker.startswith(("// Ragnarok Pages build: " + expected + "\n").encode()),
+            "live service worker build header mismatch")
+    report.update(http_passed=True, static_files_verified=len(verified),
+                  worker_version_verified=True,
+                  split_assets={name: {"size": row["size"], "parts": len(row["parts"])}
+                                for name, row in manifest["large_assets"].items()})
+    return manifest
+
+
+BOOT_READY = """() => {
+    const canvas = document.querySelector('canvas');
+    const visible = element => element && element.getClientRects().length > 0 &&
+        getComputedStyle(element).visibility !== 'hidden' &&
+        getComputedStyle(element).display !== 'none';
+    return ['/game.html', '/game'].includes(location.pathname) &&
+        !!navigator.serviceWorker.controller && !!canvas &&
+        canvas.width > 0 && canvas.height > 0 && visible(canvas) &&
+        !visible(document.querySelector('#status')) &&
+        !visible(document.querySelector('#status-notice'));
+}"""
+
+
+def browser_boot(context, entry, expected, phase):
+    page = context.new_page()
+    finished = set()
+    failures = []
+    errors = []
+    responses = {}
+    def basename(url):
+        target = urlsplit(url)
+        return target.path.rsplit("/", 1)[-1] if target.netloc == urlsplit(ORIGIN).netloc else ""
+    def record_response(response):
+        name = basename(response.url)
+        if name in BINARIES:
+            responses[name] = {"status": response.status, "service_worker": response.from_service_worker}
+    def record_failure(request):
+        name = basename(request.url)
+        if name in BINARIES or name in REQUIRED or name == "game":
+            failures.append({"asset": name, "reason": str(request.failure)[:180]})
+    def record_finished(request):
+        name = basename(request.url)
+        if name in BINARIES:
+            finished.add(name)
+    page.on("response", record_response)
+    page.on("requestfinished", record_finished)
+    page.on("requestfailed", record_failure)
+    page.on("pageerror", lambda error: errors.append(str(error)[:240]))
+    started = time.monotonic()
+    try:
+        try:
+            page.goto(ORIGIN + entry, wait_until="commit", timeout=60_000)
+        except Exception as exc:
+            # Direct-link guard can replace a document during navigation.
+            # Only this expected abort is allowed; ERR_FAILED is NOT ignored.
+            if "ERR_ABORTED" not in str(exc):
+                raise
+        page.wait_for_function(BOOT_READY, timeout=420_000)
+        deadline = time.monotonic() + 20
+        while not BINARIES <= finished and time.monotonic() < deadline:
+            page.wait_for_timeout(100)
+        require(BINARIES <= finished, "Godot binary requests did not finish")
+        require(all(responses.get(name, {}).get("status") == 200 and
+                    responses[name]["service_worker"] for name in BINARIES),
+                "Godot binaries were not streamed by active worker")
+        version = page.evaluate("""async () => {
+            const response = await fetch('./asset-map.json', {cache:'no-store'});
+            return response.ok ? (await response.json()).version : null;
+        }""")
+        phase["browser_version"] = version
+        require(version == expected, "active browser asset map version mismatch")
+        require(not errors, "uncaught page error")
+        # A deliberate entry-guard navigation may abort old HTML/JS requests.
+        # Record them separately; a binary failure or ERR_FAILED is fatal.
+        require(not any(x["asset"] in BINARIES or "ERR_FAILED" in x["reason"]
+                        for x in failures), "browser asset request failed")
+        phase["boot_passed"] = True
+        return page
+    except Exception as exc:
+        phase["error"] = str(exc)[:400]
+        try:
+            phase["status"] = page.evaluate("""() => ({
+                path:location.pathname,
+                status:document.querySelector('#status')?.innerText?.slice(0,300) || '',
+                notice:document.querySelector('#status-notice')?.innerText?.slice(0,300) || ''
+            })""")
+        except Exception:
+            pass
+        page.close()
+        raise
+    finally:
+        phase.update(seconds=round(time.monotonic() - started, 1),
+                     binary_responses=responses, binary_finished=sorted(finished),
+                     request_failures=failures[:20], page_errors=errors[:10])
+
+
+def verify_browser(expected, report):
+    from playwright.sync_api import sync_playwright
+    report["browser_phases"] = {}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, args=[
+            "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
+        ])
+        # Non-persistent context has no user's browser profile or save data.
+        context = browser.new_context(viewport={"width": 1280, "height": 720},
+                                      service_workers="allow")
+        try:
+            phases = report["browser_phases"]
+            cold = phases["cold_root"] = {}
+            page = browser_boot(context, "/", expected, cold)
+            # The offline marker is written only after every shell/chunk is cached.
+            marker = page.evaluate("""async () => {
+                const response = await caches.match(new URL('./__svv_offline_ready__', location.href),
+                    {cacheName:'svv-game-offline-metadata-v2'});
+                return response ? (await response.json()).version : null;
+            }""")
+            report["offline_ready_version"] = marker
+            page.close()
+
+            warm = phases["warm_direct_entry"] = {}
+            page = browser_boot(context, "/game.html", expected, warm)
+            marker = page.evaluate("""async () => {
+                const response = await caches.match(new URL('./__svv_offline_ready__', location.href),
+                    {cacheName:'svv-game-offline-metadata-v2'});
+                return response ? (await response.json()).version : null;
+            }""")
+            report["offline_ready_version"] = marker
+            require(marker == expected, "complete offline cache was not observed")
+            context.set_offline(True)
+            # A unique nested URL bypasses the worker's single-file handler.
+            # Verify actual offline network failure rather than relying on UI.
+            disconnected = page.evaluate("""async path => {
+                try { await fetch(path, {cache:'no-store'}); return false; }
+                catch (_) { return true; }
+            }""", "/__svv_qa_uncached__/" + uuid.uuid4().hex)
+            report["network_disconnected_verified"] = disconnected
+            require(disconnected, "browser network isolation was not established")
+            page.close()
+            offline = phases["offline_restart"] = {}
+            page = browser_boot(context, "/", expected, offline)
+            page.close()
+            report["browser_startup_passed"] = True
+            report["browser_offline_restart_passed"] = True
+        finally:
+            context.close()
+            browser.close()
+
+
+def self_test():
+    from copy import deepcopy
+    version = "a" * 40
+    digest = "b" * 64
+    manifest = {
+        "schema": 1, "version": version,
+        "static_assets": [{"name": name, "size": 1, "sha256": digest}
+                          for name in sorted(REQUIRED)],
+        "large_assets": {name: {"size": 2, "sha256": digest,
+            "parts": [{"path": f"parts/{digest}/{name}/0000.bin", "size": 2,
+                       "sha256": digest}]} for name in BINARIES},
+    }
+    validate_map(manifest, version)
+    mutations = [
+        lambda x: x.update(version="c" * 40),
+        lambda x: x["static_assets"].pop(),
+        lambda x: x["static_assets"].append(x["static_assets"][0]),
+        lambda x: x["large_assets"]["index.pck"].update(size=3),
+        lambda x: x["large_assets"]["index.pck"]["parts"][0].update(path="../bad"),
+        lambda x: x["large_assets"]["index.wasm"]["parts"][0].update(sha256="bad"),
+    ]
+    for mutate in mutations:
+        invalid = deepcopy(manifest)
+        mutate(invalid)
+        try:
+            validate_map(invalid, version)
+        except ValueError:
+            continue
+        raise AssertionError("invalid asset map was accepted")
+    print("LIVE_WEB_MANIFEST_SELFTEST PASS")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--expected")
+    parser.add_argument("--output", type=Path,
+                        default=Path("midgard-offline/work/live-web-qa.json"))
+    parser.add_argument("--browser", action="store_true")
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+    if args.self_test:
+        self_test()
+        return
+    report = {"scope": "published_origin_readonly_isolated_browser",
+              "expected_version": args.expected, "http_passed": False,
+              "browser_startup_passed": False, "browser_offline_restart_passed": False,
+              "player_save_tested": False, "physical_device_tested": False,
+              "gameplay_tested": False, "deployed": False, "stage": "http"}
+    try:
+        require(isinstance(args.expected, str) and COMMIT.fullmatch(args.expected),
+                "provide the full release commit SHA")
+        verify_http(args.expected, report)
+        if args.browser:
+            report["stage"] = "browser"
+            verify_browser(args.expected, report)
+        report["stage"] = "complete"
+    except Exception as error:
+        report["error_type"] = type(error).__name__
+        report["error"] = str(error)[:400]
+    finally:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+                               encoding="utf-8")
+        print(json.dumps(report, ensure_ascii=False), flush=True)
+    if report["stage"] != "complete":
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
