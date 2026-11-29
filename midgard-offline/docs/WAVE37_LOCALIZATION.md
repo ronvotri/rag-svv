@@ -237,3 +237,13 @@ nonzero exit. All six cases passed locally with the corrected function.
 The runtime gate is still fail-closed; no Save, gameplay, translation,
 production permission or deployment changes. Localization #35 still
 running at review; require final candidate acceptance before publication.
+
+## Batch 073 — owner-approved final two phrases
+QA #35 on 0056ac9 passed all prior batches and confirmed eight new
+fallback IDs: five name-like strings, one neutral HP display, and two
+context-dependent phrases. The owner explicitly approved the two
+remaining translations in chat. Batch 073 uses the approved text verbatim
+and adds catalog and placeholder acceptance. The six other IDs remain
+English by policy/provisional name retention. No complete-translation
+claim, gameplay, Save, deployment or production permission changes.
+Require updated candidate and source acceptance before release.

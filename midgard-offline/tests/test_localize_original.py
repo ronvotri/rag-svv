@@ -934,6 +934,15 @@ class OriginalLocalization(unittest.TestCase):
             self.assertEqual(merged[english], vietnamese)
             self.assertEqual(locale.placeholders(english), locale.placeholders(vietnamese))
 
+    def test_0213_prose_update_batch_073(self):
+        patches = MODULE_PATH.parents[1] / "patches"
+        rows = json.loads((patches / "vi-ui-batch-073.json").read_text(encoding="utf-8"))
+        merged = locale.load_translations(patches / "vi-ui.json")
+        self.assertEqual(rows, {"Those that attack deal double damage.":"Đối tượng nào tấn công sẽ gây sát thương gấp đôi.","When one shows up":"Khi tìm thấy."})
+        for english, vietnamese in rows.items():
+            self.assertEqual(merged[english], vietnamese)
+            self.assertEqual(locale.placeholders(english), locale.placeholders(vietnamese))
+
     def test_literal_percent_is_not_printf_argument(self):
         src = ("The orange bar under your HP is your forge: your hits heat the "
                "weapon and when it fills it goes +1. Past the safe limit it "
