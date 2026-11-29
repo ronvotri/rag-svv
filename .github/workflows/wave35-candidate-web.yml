@@ -7,6 +7,8 @@ on:
       - 'midgard-offline/tools/**'
       - 'midgard-offline/original-addons/**'
       - 'midgard-offline/config/**'
+      - 'midgard-offline/tests/**'
+      - 'midgard-offline/patches/**'
       - 'midgard-offline/cloudflare/**'
       - '.github/workflows/wave35-candidate-web.yml'
   workflow_dispatch:
