@@ -204,3 +204,24 @@ This changes the test environment, not the storage available to real players.
 Real low-quota browsers may still play while connected but cannot rely on an
 offline restart until enough cache capacity is available. Physical mobile,
 visual UI and Discord access remain manual checks. No merge/deploy/save changes.
+
+## Candidate #19 — final isolated runtime fixture gate
+Candidate #19 on 0056ac9 succeeded: 69/69 JS, 172 Python tests with two
+skipped and 9/9 additional Python tests (179 passed, two skipped total).
+The quota-reserve regression passed. Both isolated Chromium profiles had
+effective 2 GiB quota; cold/warm/offline/independent cold passed, all 47 PCK,
+3 WASM and 11 shell files present. The real phone quota is not controlled.
+The package artifact wave35-0213-pages-CANDIDATE was produced under the
+existing rights opt-in. Localization QA #35 still pending at review.
+The two skipped runtime fixture tests are specifically encrypted Save
+import/rollback and the native activity adapter. Their test suite runs
+before Godot provisioning in CI. The export probe now explicitly runs
+both fixture modules using the pinned Godot after provisioning, before
+recovering the 0.2.13 project. Fail on zero tests, skips or failure; report
+only test counts and status. This also gates the existing release rebuild.
+No Save code, gameplay, localization dictionary, player data, release
+ref, production permission or deploy workflow is modified. The browser
+Save tests remain simulated, not actual device IndexedDB tests. Discord
+link is configured as requested but actual invite access could not be
+verified; do not claim otherwise. Review actual phone performance and
+UI after a successful candidate. No public deployment yet.

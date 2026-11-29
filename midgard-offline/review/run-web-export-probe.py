@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import re
 from pathlib import Path
 import subprocess
@@ -17,6 +18,31 @@ def load(path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+def require_runtime_fixtures(godot, report):
+    """Run skipped pre-provision Godot tests with the pinned engine, not player saves."""
+    env = os.environ.copy()
+    env["SVV_GODOT"] = str(Path(godot).resolve(strict=True))
+    report["isolated_runtime_fixtures"] = {}
+    for module in ("test_original_save_runtime.py", "test_offline_native_activities.py"):
+        entry = {"scope": "authored isolated Godot fixtures", "passed": False}
+        report["isolated_runtime_fixtures"][module] = entry
+        result = subprocess.run(
+            [sys.executable, "-m", "unittest", "discover", "-s", str(ROOT / "tests"),
+             "-p", module, "-v"],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", timeout=180)
+        # Do not export raw fixture logs or save contents. An absent engine,
+        # zero discovered tests, skipped test, or failed test must fail closed.
+        summary = re.search(r"(?m)^Ran (\\d+) tests? in ", result.stdout)
+        entry["test_count"] = int(summary.group(1)) if summary else 0
+        entry["returncode"] = result.returncode
+        entry["passed"] = bool(result.returncode == 0 and entry["test_count"] > 0 and
+                               re.search(r"(?m)^OK\\s*$", result.stdout) and
+                               not re.search(r"(?im)\\bskipped\\b", result.stdout))
+        if not entry["passed"]:
+            raise ValueError("Isolated Godot fixture QA failed: " + module)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -58,6 +84,9 @@ def main():
                              templates=None, fonts=None)
             exporter.provision_linux_tools(args)
             if args_cli.upstream_candidate:
+                report["stage"] = "isolated_runtime_fixtures"
+                require_runtime_fixtures(args.godot, report)
+                report["stage"] = "prepare_upstream_candidate"
                 base_recovered = private / "base-updater"
                 subprocess.run([str(args.gdre), "--headless", "--recover=" + str(client),
                                 "--output=" + str(base_recovered), "--include=res://scripts/autoload/updater.gdc"],
