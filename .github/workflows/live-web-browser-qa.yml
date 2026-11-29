@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/live-web-browser-qa.yml'
       - 'midgard-offline/review/run-live-web-qa.py'
+      - 'midgard-offline/tools/prepare-original-web-deploy.py'
+      - 'midgard-offline/tests/test_original_web_deploy.py'
   workflow_dispatch:
     inputs:
       expected_release_sha:
@@ -18,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   live:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +36,7 @@ jobs:
         run: |
           python -m py_compile midgard-offline/review/run-live-web-qa.py
           python midgard-offline/review/run-live-web-qa.py --self-test
+          python -m unittest discover -s midgard-offline/tests -p 'test_original_web_deploy.py'
           SHA="$REQUESTED_SHA"
           if [ -z "$SHA" ]; then
             SHA="$(git ls-remote --exit-code origin refs/heads/release/ragnarok-web | cut -f1)"

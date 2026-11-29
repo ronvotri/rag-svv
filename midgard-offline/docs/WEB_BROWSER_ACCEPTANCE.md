@@ -4,9 +4,10 @@ Nền bàn giao: release/ragnarok-web, commit 111e82465a2386924619070f03fb7e25e3
 Publish #22 (46215639877) SUCCESS, export nền 0.2.13, Pages 64 file và hai tài
 nguyên chia phần. Log deploy không thay cho việc đọc manifest của domain chính.
 
-Nhánh feature/web-browser-acceptance-wave36 chỉ thêm QA và tài liệu; không
-chỉnh game, service worker, nơi lưu, profile, workflow publish hay dữ liệu
-người chơi. Không cần credential Cloudflare hoặc tải client gốc để kiểm tra.
+Nhánh feature/web-browser-acceptance-wave36 thêm QA, tài liệu và kiểm tra
+tính nhất quán của gói Pages; không chỉnh game, service worker, nơi lưu,
+profile, workflow publish hay dữ liệu người chơi. Không cần credential
+Cloudflare hoặc tải client gốc để kiểm tra.
 
 Workflow Wave 36 - live Web browser acceptance:
 - Resolve release SHA (hoặc nhập SHA đầy đủ khi chạy thủ công).
@@ -43,3 +44,14 @@ Next revision records canonical URL path, observed and expected length/hash,
 and response encoding for each mismatch. The Chromium probe can diagnose the
 same verified deployment even after an HTTP mismatch, but the overall gate
 still fails if any static asset is inconsistent. No production fix assumed.
+
+QA #2: manifest và header worker đúng commit 111e824; 11 file tĩnh khớp.
+Sai lệch duy nhất là PREVIEW-NOT-RELEASED.txt (manifest 238 byte nhưng Pages
+trả HTML 6306 byte). Tool cũ xóa marker sau khi stage, làm manifest lỗi thời.
+Bản sửa giữ cảnh báo review ở thư mục package riêng, loại khỏi public ngay
+trước khi ghi manifest, và kiểm tra inventory/hash file tĩnh trước khi giữ
+package. Không thay đổi quyền phân phối hay deploy production. Test fixture
+xác nhận marker vẫn còn riêng tư, file bị xóa/sửa/chèn sau stage bị phát hiện.
+Playwright 1.51 không hỗ trợ ubuntu26.04-x64 trên ubuntu-latest; ghim runner
+ubuntu-24.04 để chạy browser QA. Live HTTP QA vẫn phải báo FAIL cho tới khi
+bản đóng gói sửa lỗi thực sự được phát hành. Không nới lỏng gate.
