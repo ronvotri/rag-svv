@@ -388,6 +388,19 @@ def verify_browser(expected, report):
             offline = phases["offline_restart"] = {}
             page = browser_boot(context, "/", expected, offline)
             page.close()
+            # A second clean profile for local candidates, not the public site.
+            # A single successful download did not rule out the #13 cache race.
+            # Both runs must pass; this is not a retry that masks a failure.
+            if report["scope"] == "loopback_candidate_isolated_browser":
+                context.close()
+                context = browser.new_context(viewport={"width": 1280, "height": 720},
+                                              service_workers="allow")
+                repeat = phases["independent_cold_root"] = {}
+                page = browser_boot(context, "/", expected, repeat)
+                repeat["verified_offline_marker"] = wait_offline_marker(page, expected)
+                repeat["cache_diagnostics"] = cache_diagnostics(page, expected)
+                page.close()
+                report["independent_cold_passed"] = True
             report["browser_startup_passed"] = True
             report["browser_offline_restart_passed"] = True
         finally:

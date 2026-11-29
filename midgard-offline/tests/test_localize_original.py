@@ -866,6 +866,27 @@ class OriginalLocalization(unittest.TestCase):
         self.assertNotIn("Those that attack deal double damage.", rows)
         self.assertNotIn("Simple map", rows)
 
+    def test_0213_prose_update_batch_069(self):
+        patches = MODULE_PATH.parents[1] / "patches"
+        rows = json.loads((patches / "vi-ui-batch-069.json").read_text(encoding="utf-8"))
+        merged = locale.load_translations(patches / "vi-ui.json")
+        self.assertEqual(len(rows), 44)
+        for english, vietnamese in rows.items():
+            with self.subTest(english=english):
+                self.assertEqual(merged[english], vietnamese)
+                self.assertNotEqual(english, vietnamese)
+                self.assertEqual(locale.placeholders(english), locale.placeholders(vietnamese))
+                self.assertEqual(english.count("%%"), vietnamese.count("%%"))
+                self.assertEqual(english.count("\n"), vietnamese.count("\n"))
+        for name in ("Morroc", "Star Crumbs", "Poring Coins", "Dissonance", "Arrow Vulcan",
+                     "Signum Crucis", "Lex Aeterna", "Provoke", "Back Stab", "Poise",
+                     "Prontera", "Payon", "ASPD", "/played"):
+            self.assertNotIn(name, rows)
+            self.assertTrue(any(name in original and name in localized for original, localized in rows.items()))
+        for name in ["Those that attack deal double damage.","Soul of Basic Bunny Charm","Soul of Basic Leaf Talisman","Soul of Exquisite Yellow Foxtail Model","Soul of Magic Yellow Foxtail Staff"]:
+            self.assertNotIn(name, rows)
+        self.assertEqual(rows["Simple map"], "Bản đồ đơn giản")
+
     def test_literal_percent_is_not_printf_argument(self):
         src = ("The orange bar under your HP is your forge: your hits heat the "
                "weapon and when it fills it goes +1. Past the safe limit it "

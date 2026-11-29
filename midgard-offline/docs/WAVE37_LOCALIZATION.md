@@ -114,3 +114,23 @@ Browser QA now records read-only cache marker/version, expected/present and
 missing shell/part counts, and storage quota/usage on boot failure. No retry
 masking, weakened acceptance, cache deletion, Save or production changes.
 New localization gate verifies batch 065–068 against recovered IDs.
+
+## QA #30 / Candidate #14 / Live #8 — batch 069
+QA #30 verified 53/53 batch 068 entries; 5318 authored (5313 nonidentity),
+877 protected, 146 new/changed missing, 2395 raw missing/identity, 64 prose
+candidates and 74 short IDs. Candidate #14 (6c72eca) passed native QA,
+export with zero script errors and all cold/warm/offline browser phases.
+The #13 missing marker did not recur, so its root cause remains unknown.
+Live #8 checked b027d2b only. No deployment.
+Batch 069 adds 44 of 49 exact reported keys: gear/star transfer, music,
+map grid option, UI/rooms/trade and Poise. "Simple map" now has a plausible
+related floor-grid description; translate conservatively, verify in-game.
+Defer one ambiguous combat sentence and four Soul of... equipment-like
+names pending exact context, not a declaration that the names are protected.
+Report those separately and expose up to 24 other short-label candidates
+for classification; keep all unresolved IDs in missing counts. New gate
+verifies 065–069. Preserve gameplay mechanics, placeholders and commands.
+Candidate browser QA now requires a second independent cold load with exact
+cache marker and diagnostic counts. No retry bypass and no extra public
+site load. This tests intermittency, does not fix or establish its cause.
+No Save, telemetry, gameplay balance, release ref or production changes.
