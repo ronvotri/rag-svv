@@ -296,6 +296,10 @@ func _friend_rarity_label(rarity: String) -> String:
 
 
 func town_friend_visuals_enabled() -> bool:
+	# Exported Web must never use the temporary desktop sprite-review flags.
+	# The historic profile name is shared with QA but does not authorize visuals.
+	if OS.has_feature("web"):
+		return false
 	if SHOW_FRIEND_TOWN_NPCS:
 		return true
 	var args := OS.get_cmdline_user_args()

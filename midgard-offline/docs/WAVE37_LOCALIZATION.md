@@ -25,3 +25,17 @@ Chưa kiểm thử ảnh màn hình nâng cấp runtime. Chưa deploy đợt Vi�
 không cắt ngang Publish #23, không quay lại pipeline legacy, không thay
 domain hoặc namespace Save. Sau source review, sửa các khóa xác minh
 được rồi chạy candidate 0.2.13 và kiểm tra màn hình trong game.
+
+## Đợt hoàn thiện Prontera + UI
+Publish #23 b027d2b đã hoàn tất 08:51 UTC ngày 29/11/2026. Sau phản hồi lặp
+lại, nhánh feature/town-ui-final-wave37 tiếp nối cả bản release và batch 064.
+Không phát hành lại trước khi kiểm thử. Khóa sprite review trên Web; giữ
+nhiệm vụ và chiến đấu của NPC. Ẩn tức thời trước queue_free và chặn tương tác
+Mira khi tắt. Thanh nút trong town dùng bố cục hai cột ưu tiên bên phải dưới
+hàng native; kiểm tra rect trong cùng tọa độ viewport qua canvas transform,
+thử một cột nếu chật. QA quét cây scene thật tìm tất cả node bạn bè (không
+chỉ registry), kiểm tra va chạm và bounds trong Prontera ở năm kích thước,
+kiểm tra lại sau resize. Không coi thử nghiệm kích thước Xvfb là thiết bị
+thật. Chạy đồng thời live Web QA đọc manifest #23 và candidate 0.2.13;
+chưa kết luận pass cho tới khi log thực tế có kết quả. Rà catalog còn chờ
+QA #26 trên nhánh localization, sau đó tiếp tục các khóa thiếu xác minh.

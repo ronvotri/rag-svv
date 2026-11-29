@@ -148,6 +148,16 @@ func _rebind_publisher() -> void:
 			_hide_legacy_strip(backup)
 			return
 
+# Controls on different CanvasLayers must be compared in the same viewport
+# coordinate space, including canvas translation/scaling (not global_rect).
+func _viewport_bounds(control: Control) -> Rect2:
+	var transform: Transform2D = control.get_global_transform_with_canvas()
+	var bounds := Rect2(transform * Vector2.ZERO, Vector2.ZERO)
+	for corner in [Vector2(control.size.x, 0.0), Vector2(0.0, control.size.y), control.size]:
+		bounds = bounds.expand(transform * corner)
+	return bounds
+
+
 func _native_toolbar_rects() -> Array[Rect2]:
 	var occupied: Array[Rect2] = []
 	var world: World = SVVAssistant._world()
@@ -164,11 +174,11 @@ func _native_toolbar_rects() -> Array[Rect2]:
 			button.text = "Cửa hàng"
 		if button.tooltip_text == "Skins made by artists, no AI" or tr(button.tooltip_text) == "Skins made by artists, no AI":
 			button.tooltip_text = "Trang phục do họa sĩ thiết kế, không dùng AI"
-		var rect: Rect2 = button.get_global_rect()
+		var rect: Rect2 = _viewport_bounds(button)
 		if rect.has_area():
 			occupied.append(rect.grow(6.0))
 	if world.menus != null and is_instance_valid(world.menus._class_win) and world.menus._class_win.is_visible_in_tree():
-		occupied.append(world.menus._class_win.get_global_rect().grow(6.0))
+		occupied.append(_viewport_bounds(world.menus._class_win).grow(6.0))
 	return occupied
 
 
@@ -179,18 +189,20 @@ func _toolbar_slot(screen: Vector2, extent: Vector2, occupied: Array[Rect2], tow
 	var right: float = screen.x - 64.0 - extent.x
 	if right < 8.0:
 		return Vector2.INF
-	var first_y: float = 56.0 if town else 10.0
+	var first_y: float = 68.0 if town else 10.0
 	var rows: Array[float] = [first_y]
 	for rect in occupied:
 		var y: float = maxf(first_y, rect.end.y + 2.0)
 		if y + extent.y <= screen.y - 8.0:
 			rows.append(y)
 	rows.sort()
+	# Prefer the right-hand lane throughout; do not jump across the town
+	# just because a different native button momentarily appears.
 	var columns: Array[float] = [right, maxf(8.0, (screen.x - 64.0 - extent.x) * 0.5), 8.0]
-	for y in rows:
-		if y + extent.y > screen.y - 8.0:
-			continue
-		for x in columns:
+	for x in columns:
+		for y in rows:
+			if y + extent.y > screen.y - 8.0:
+				continue
 			var candidate := Rect2(Vector2(x, y), extent)
 			if occupied.all(func(rect): return not candidate.intersects(rect)):
 				return candidate.position
@@ -199,24 +211,30 @@ func _toolbar_slot(screen: Vector2, extent: Vector2, occupied: Array[Rect2], tow
 
 func _layout() -> void:
 	var screen: Vector2 = get_viewport().get_visible_rect().size
-	var compact: bool = screen.x < 850.0
-	toolbar.columns = 2 if compact else 4
-	for child in toolbar.get_children():
-		if child is Button:
-			child.custom_minimum_size = Vector2(112 if compact else (38 if child == discord_button else 150), 38)
-			child.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	SVVSaveManager.open_button.text = "Sao lưu"
-	toolbar.reset_size()
-	toolbar.size = toolbar.get_combined_minimum_size()
 	if not toolbar.visible:
 		return
 	var world: World = SVVAssistant._world()
 	var town: bool = world != null and world.menus != null and str(world.menus.mode()) in ["town", "closed"]
-	var slot: Vector2 = _toolbar_slot(screen, toolbar.size, _native_toolbar_rects(), town)
-	if not slot.is_finite():
-		toolbar.hide()
-		return
-	toolbar.position = slot
+	var occupied: Array[Rect2] = _native_toolbar_rects()
+	var preferred: int = 2 if screen.x < 850.0 or town else 4
+	var layouts: Array[int] = [preferred, 1] if preferred == 2 else [4, 2, 1]
+	SVVSaveManager.open_button.text = "Sao lưu"
+	for columns in layouts:
+		toolbar.columns = columns
+		for child in toolbar.get_children():
+			if child is Button:
+				child.custom_minimum_size = Vector2(112 if columns <= 2 else (38 if child == discord_button else 150), 38)
+				child.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		toolbar.reset_size()
+		toolbar.size = toolbar.get_combined_minimum_size()
+		var extent: Vector2 = _viewport_bounds(toolbar).size
+		var slot: Vector2 = _toolbar_slot(screen, extent, occupied, town)
+		if slot.is_finite():
+			toolbar.position = toolbar.get_canvas_transform().affine_inverse() * slot
+			return
+	# No safe layout: never place a button over the native Shop or another
+	# action. Original sidebar and L3 menu remain accessible.
+	toolbar.hide()
 
 func modal_root() -> Node:
 	# Windows get their own viewport and take priority over background menus.

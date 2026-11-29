@@ -379,6 +379,7 @@ func _set_idle(visual: RoVisual) -> void:
 func _clear_world() -> void:
 	for visual in npc_visuals.values():
 		if is_instance_valid(visual):
+			visual.hide()
 			visual.queue_free()
 	npc_visuals.clear()
 	town_node = null

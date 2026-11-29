@@ -1,12 +1,13 @@
 name: Wave 36 - live Web browser acceptance
 on:
   push:
-    branches: [feature/web-browser-acceptance-wave36]
+    branches: [feature/web-browser-acceptance-wave36, feature/town-ui-final-wave37]
     paths:
       - '.github/workflows/live-web-browser-qa.yml'
       - 'midgard-offline/review/run-live-web-qa.py'
       - 'midgard-offline/tools/prepare-original-web-deploy.py'
       - 'midgard-offline/tests/test_original_web_deploy.py'
+      - 'midgard-offline/docs/WAVE37_LOCALIZATION.md'
   workflow_dispatch:
     inputs:
       expected_release_sha:

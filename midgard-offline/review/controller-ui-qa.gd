@@ -34,6 +34,30 @@ func _press_key(code: int) -> void:
 		await get_tree().process_frame
 	await _wait(0.1)
 
+func _qa_viewport_bounds(control: Control) -> Rect2:
+	# Independent check using the four corners in viewport coordinates.
+	var transform: Transform2D = control.get_global_transform_with_canvas()
+	var p0: Vector2 = transform * Vector2.ZERO
+	var p1: Vector2 = transform * Vector2(control.size.x, 0.0)
+	var p2: Vector2 = transform * Vector2(0.0, control.size.y)
+	var p3: Vector2 = transform * control.size
+	return Rect2(p0, Vector2.ZERO).expand(p1).expand(p2).expand(p3)
+
+
+func _check_no_town_friends(label: String) -> void:
+	var town: Node = SVVCompanionTown._town()
+	_check(is_instance_valid(town), label + "_native_town_exists")
+	if not is_instance_valid(town):
+		return
+	var found: Array[String] = []
+	for node in town.find_children("*", "", true, false):
+		if node.has_meta("svv_friend_head") or str(node.name).ends_with("FriendNPC") or str(node.name) == "MiraAcolyteNPC":
+			found.append(str(node.name))
+	_check(found.is_empty(), label + "_no_friend_sprite_or_nameplate_nodes")
+	_check(SVVCompanionTown.npc_visuals.is_empty() and not is_instance_valid(SVVMiraTown.mira_visual), label + "_no_friend_registry")
+	_check(not SVVMiraTown.npc_button.visible and SVVCompanionTown.fallback_buttons.values().all(func(b): return not b.visible), label + "_no_friend_fallback_buttons")
+
+
 func _check_toolbar_native_overlap(label: String) -> void:
 	if not SVVUIAccess.toolbar.is_visible_in_tree():
 		_check(false, label + "_toolbar_visible")
@@ -42,11 +66,15 @@ func _check_toolbar_native_overlap(label: String) -> void:
 	for child in SVVUIAccess.toolbar.get_children():
 		if not child is Control or not child.is_visible_in_tree():
 			continue
-		var rect: Rect2 = child.get_global_rect()
+		var rect: Rect2 = _qa_viewport_bounds(child)
+		_check(get_viewport().get_visible_rect().encloses(rect), label + "_button_in_viewport")
+		for sibling in SVVUIAccess.toolbar.get_children():
+			if sibling != child and sibling is Control and sibling.is_visible_in_tree():
+				_check(not rect.intersects(_qa_viewport_bounds(sibling)), label + "_buttons_disjoint")
 		for node in get_tree().root.find_children("*", "BaseButton", true, false):
 			if not node.is_visible_in_tree() or SVVUIAccess.toolbar.is_ancestor_of(node) or node.get_viewport() != get_viewport():
 				continue
-			if rect.intersects((node as Control).get_global_rect()):
+			if rect.intersects(_qa_viewport_bounds(node as Control)):
 				_check(false, label + "_overlaps_native_" + str(node.name))
 				return
 	_check(true, label + "_no_native_button_overlap")
@@ -181,8 +209,24 @@ func _run() -> void:
 	_check(SVVCompanionTown._town() != null and SVVCompanionTown.npc_visuals.is_empty() and not is_instance_valid(SVVMiraTown.mira_visual), "no_authored_friend_sprites_in_native_town")
 	_check(not SVVMiraTown.npc_button.visible and SVVCompanionTown.fallback_buttons.values().all(func(b): return not b.visible), "no_town_friend_fallback_buttons")
 	_check(SVVAssistant._friend_profile("acolyte").get("name") == "Mira" and SVVAssistant._portrait_texture("acolyte") != null, "friend_profiles_and_portraits_preserved")
-	_check_toolbar_native_overlap("town_1280")
-	await _shot("town-hidden-friends-toolbar")
+	_check_no_town_friends("town_initial")
+	# The earlier QA exercised four sizes in character select, but only one
+	# in town. Reproduce the reported city HUD on wide, narrow landscape and
+	# portrait viewports, checking actual native controls after each resize.
+	for resolution in [Vector2i(1280, 900), Vector2i(1280, 720), Vector2i(960, 540), Vector2i(640, 360), Vector2i(390, 844)]:
+		root_window.size = resolution
+		await _wait(0.65)
+		var label: String = "town_" + str(resolution)
+		_check_no_town_friends(label)
+		if SVVUIAccess.toolbar.is_visible_in_tree() or resolution.x >= 960:
+			_check_toolbar_native_overlap(label)
+		else:
+			print("CONTROLLER_UI_QA NOTE ", label, " no safe toolbar slot; controller/side menu fallback")
+		await _shot("town-" + str(resolution.x) + "x" + str(resolution.y))
+	root_window.size = Vector2i(1280, 900)
+	await _wait(0.5)
+	_check_toolbar_native_overlap("town_restored")
+	_check_no_town_friends("town_restored")
 	await _press(JOY_BUTTON_LEFT_STICK)
 	_check(is_instance_valid(SVVUIAccess.controller_menu) and SVVUIAccess.controller_menu.visible and get_tree().paused, "L3_opens_safe_controller_menu_in_town")
 	targets = pad.call("_targets")

@@ -246,6 +246,7 @@ func _create_world_sprite(parent: Node3D, anchor: Node3D) -> RoVisual:
 
 func _clear_world_sprite() -> void:
 	if is_instance_valid(mira_visual):
+		mira_visual.hide()
 		mira_visual.queue_free()
 	mira_visual = null
 	visual_town = null
@@ -265,7 +266,7 @@ func _mira_screen_point() -> Vector2:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if dialog.visible or not _town_active() or not is_instance_valid(mira_visual):
+	if not SVVAssistant.town_friend_visuals_enabled() or dialog.visible or not _town_active() or not is_instance_valid(mira_visual):
 		return
 	var pointer := Vector2.INF
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
