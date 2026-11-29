@@ -55,7 +55,7 @@ def localization_review(project, old_entries):
                          "source_verified": bool(ids and expected and english not in protected and
                                                   all(localized.get(key) == expected for key in ids))})
     batch_reports = {}
-    for number in ("065", "066", "067", "068", "069", "070", "071"):
+    for number in ("065", "066", "067", "068", "069", "070", "071", "072"):
         batch_path = ROOT / ("patches/vi-ui-batch-" + number + ".json")
         batch = json.loads(batch_path.read_text(encoding="utf-8")) if batch_path.is_file() else {}
         batch_results = []
@@ -85,7 +85,7 @@ def localization_review(project, old_entries):
     # of them in missing counts until their actual context is verified.
     retained_candidate_names = ["Aruna","Soul of Basic Bunny Charm","Soul of Basic Leaf Talisman","Soul of Exquisite Yellow Foxtail Model","Soul of Magic Yellow Foxtail Staff"]
     neutral_stat_labels = ["HP +%d%%"]
-    ambiguous_review_keys = ["Those that attack deal double damage.","For its %s tier","Type","When one shows up"]
+    ambiguous_review_keys = ["Those that attack deal double damage.", "When one shows up"]
     deferred_exact = retained_candidate_names + neutral_stat_labels + ambiguous_review_keys
     deferred_present = sorted(set(changed_missing.values()) & set(deferred_exact))
     short_other_queue = sorted({text for text in changed_missing.values()
@@ -194,7 +194,7 @@ def preflight(work, report, runtime=False, destinations_only=False, upstream_can
         report["localization_0213"] = localization_review(recovered, old_entries)
         if not report["localization_0213"]["observed_source_verified"]:
             raise ValueError("Screenshot strings not all matched to the actual catalog")
-        for number in ("065", "066", "067", "068", "069", "070", "071"):
+        for number in ("065", "066", "067", "068", "069", "070", "071", "072"):
             if (ROOT / ("patches/vi-ui-batch-" + number + ".json")).is_file() and not report["localization_0213"]["batch_" + number + "_source_verified"]:
                 raise ValueError("Translation batch " + number + " did not match the recovered catalog")
         report["stage"] = "complete"

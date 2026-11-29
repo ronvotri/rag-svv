@@ -29,6 +29,10 @@ SAFE_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 REQUIRED = {"index.html", "game.html", "index.js", "game-entry-guard.js",
             "fullscreen-toggle.js", "ragnarok-loading.jpg"}
 BINARIES = {"index.pck", "index.wasm"}
+# Candidate #17 had a real 850 MB temporary Chromium origin quota. The
+# production worker correctly preserved its 64 MiB reserve, leaving 3 parts
+# uncached. Control this variable only in the isolated loopback acceptance.
+CANDIDATE_QA_QUOTA = 2 * 1024 * 1024 * 1024
 
 
 def require(condition, message):
@@ -351,6 +355,30 @@ def browser_boot(context, entry, expected, phase):
                      request_failures=failures[:20], page_errors=errors[:10])
 
 
+def candidate_quota_session(context, report, label):
+    """Hold a CDP override on a dedicated blank page for this test context."""
+    target = urlsplit(ORIGIN)
+    require(target.scheme == "http" and target.hostname == "127.0.0.1" and
+            report["scope"] == "loopback_candidate_isolated_browser",
+            "quota override is restricted to isolated loopback candidates")
+    anchor = context.new_page()
+    session = context.new_cdp_session(anchor)
+    before = session.send("Storage.getUsageAndQuota", {"origin": ORIGIN})
+    session.send("Storage.overrideQuotaForOrigin",
+                 {"origin": ORIGIN, "quotaSize": CANDIDATE_QA_QUOTA})
+    after = session.send("Storage.getUsageAndQuota", {"origin": ORIGIN})
+    report.setdefault("candidate_qa_quota_profiles", {})[label] = {
+        "original_quota": before["quota"], "original_usage": before["usage"],
+        "requested_quota": CANDIDATE_QA_QUOTA, "effective_quota": after["quota"],
+        "override_active": after["overrideActive"],
+    }
+    require(after["overrideActive"] and after["quota"] == CANDIDATE_QA_QUOTA,
+            "Chromium did not apply the isolated candidate test quota")
+    # Keep both alive until context.close(); closing the CDP target earlier
+    # could remove the override before a cold/warm/offline phase completes.
+    return anchor, session
+
+
 def verify_browser(expected, report):
     from playwright.sync_api import sync_playwright
     report["browser_phases"] = {}
@@ -362,6 +390,8 @@ def verify_browser(expected, report):
         context = browser.new_context(viewport={"width": 1280, "height": 720},
                                       service_workers="allow")
         try:
+            local_candidate = report["scope"] == "loopback_candidate_isolated_browser"
+            quota_session = candidate_quota_session(context, report, "first") if local_candidate else None
             phases = report["browser_phases"]
             cold = phases["cold_root"] = {}
             page = browser_boot(context, "/", expected, cold)
@@ -391,14 +421,21 @@ def verify_browser(expected, report):
             # A second clean profile for local candidates, not the public site.
             # A single successful download did not rule out the #13 cache race.
             # Both runs must pass; this is not a retry that masks a failure.
-            if report["scope"] == "loopback_candidate_isolated_browser":
+            if local_candidate:
                 context.close()
                 context = browser.new_context(viewport={"width": 1280, "height": 720},
                                               service_workers="allow")
+                quota_session = candidate_quota_session(context, report, "independent")
                 repeat = phases["independent_cold_root"] = {}
                 page = browser_boot(context, "/", expected, repeat)
                 repeat["verified_offline_marker"] = wait_offline_marker(page, expected)
                 repeat["cache_diagnostics"] = cache_diagnostics(page, expected)
+                require(repeat["cache_diagnostics"].get("ready_version") == expected and
+                        all(row["present"] == row["expected"] and not row["missing"]
+                            for row in [repeat["cache_diagnostics"].get("shell", {"present": -1, "expected": 0, "missing": []}),
+                                        *repeat["cache_diagnostics"].get("parts", {}).values()]) and
+                        set(repeat["cache_diagnostics"].get("parts", {})) == BINARIES,
+                        "independent cold profile has missing cache entries")
                 page.close()
                 report["independent_cold_passed"] = True
             report["browser_startup_passed"] = True

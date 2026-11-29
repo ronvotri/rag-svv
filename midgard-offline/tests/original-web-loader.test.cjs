@@ -97,6 +97,7 @@ async function simulate(assetBytes, assetParts, extra = {}) {
         };
       }
     } : undefined,
+    navigator: extra.storageEstimate ? { storage: { estimate: extra.storageEstimate } } : undefined,
     registration: { scope: base },
     addEventListener(type, cb) { handlers[type] = cb; },
     skipWaiting: async () => {},
@@ -296,6 +297,44 @@ const completeShell = version => ({
   'game-entry-guard.js': `/* entry guard ${version} */`,
   'fullscreen-toggle.js': `/* fullscreen ${version} */`,
   'ragnarok-loading.jpg': `loading picture ${version}`,
+});
+
+test('quota reserve prevents incomplete cache from claiming readiness while streaming all online bytes', async () => {
+  const bytes = Uint8Array.from({ length: 48 }, (_, i) => i);
+  const reserve = 64 * 1024 * 1024;
+  const stores = new Map();
+  // Mock storage accounting deterministically: the first 16-byte chunk fits,
+  // but the next would cross the 64 MiB save/storage reserve.
+  const app = await simulate(bytes, [bytes.slice(0, 16), bytes.slice(16, 32), bytes.slice(32)], {
+    enableCache: true, staticFiles: completeShell('quota-reserve'), cacheStores: stores,
+    storageEstimate: async () => {
+      const cachedParts = stores.get('svv-game-chunks-v1')?.size || 0;
+      return { quota: reserve + 24, usage: cachedParts * 16 };
+    }
+  });
+  await app.lifecycle('install');
+  const result = await app.request('index.wasm');
+  assert.equal(result.status, 200);
+  assert.deepEqual(Buffer.from(await result.arrayBuffer()), Buffer.from(bytes));
+  assert.equal(app.cacheMemory.size, 1, 'reserve must stop further chunk caching');
+  const metadata = stores.get('svv-game-offline-metadata-v2');
+  assert.equal(metadata.has('https://ragnarok.example/__svv_offline_ready__'), false,
+    'partial cache must never claim offline readiness');
+
+  // A fresh worker with sufficient capacity reuses the existing part and
+  // completes the download; it does not delete caches or save data.
+  const restored = await simulate(bytes, [bytes.slice(0, 16), bytes.slice(16, 32), bytes.slice(32)], {
+    enableCache: true, staticFiles: completeShell('quota-reserve'), cacheStores: stores,
+    storageEstimate: async () => ({ quota: reserve + 1024, usage: 16 })
+  });
+  await restored.lifecycle('install');
+  assert.deepEqual(Buffer.from(await (await restored.request('index.wasm')).arrayBuffer()), Buffer.from(bytes));
+  assert.equal(restored.cacheMemory.size, 3);
+  assert.equal(restored.fetches.filter(x => x.startsWith('/parts/')).length, 2);
+  assert.equal(JSON.parse(Buffer.from(metadata.get('https://ragnarok.example/__svv_offline_ready__').bytes).toString()).version,
+    restored.manifest.version);
+  restored.network.offline = true;
+  assert.deepEqual(Buffer.from(await (await restored.request('index.wasm')).arrayBuffer()), Buffer.from(bytes));
 });
 
 test('Pages pretty-URL redirects are safe for manual browser navigation with no warm cache', async () => {

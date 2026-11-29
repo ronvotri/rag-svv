@@ -178,3 +178,29 @@ candidate and existing save regression gates pass on the release commit.
 Physical-device lag, Discord invite reachability and screenshot review
 remain manual acceptance gaps. No new gameplay features, Save changes,
 production pin change, merge or deploy in this batch.
+
+## QA #33 / Candidate #17 / Live #11 — release quota acceptance
+QA #33 verified 55/55 batch 071 keys (57 IDs): 5455 authored, 5450
+nonidentity, 877 protected, 10 new/changed missing, 2258 raw missing/identity.
+All 10 classified: five name-like, one neutral HP label and four ambiguous.
+Batch 072 translates Type (Tipo) and For its %s tier (Por su rango %s)
+using neutral wording, leaving two context-dependent fragments, five names
+and the neutral HP label. Do not claim complete translation. The original
+Spanish source IDs confirm the general meaning but not the exact UI scene.
+Candidate #17 (5c20407) passed native and export (0 script errors). Browser
+reached class_select but failed offline readiness with 44/47 PCK, 3/3 WASM
+and 11/11 shell; quota 850158783, usage 779947604 bytes. Remaining capacity
+70211179 is less than a 16 MiB chunk plus existing 64 MiB reserve (83886080).
+This is consistent with the existing storage reserve, not proof of a corrupt
+PCK or a code race. Do not reduce the reserve or delete player data.
+Keep production worker unchanged. Use documented Chromium CDP origin quota
+override (2 GiB) only in isolated loopback candidate QA, hold the session for
+each clean profile and verify effective quota; public QA remains unmodified.
+Require actual complete-cache marker, matching version, disconnected restart,
+and independent cold profile with all parts/shell present. Separate deterministic
+unit test covers insufficient quota, correct online bytes, no false-ready
+marker and cache completion after storage is available in a fresh worker.
+This changes the test environment, not the storage available to real players.
+Real low-quota browsers may still play while connected but cannot rely on an
+offline restart until enough cache capacity is available. Physical mobile,
+visual UI and Discord access remain manual checks. No merge/deploy/save changes.
