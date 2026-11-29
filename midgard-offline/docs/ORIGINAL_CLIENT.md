@@ -1,5 +1,9 @@
 # Client Midgard gốc offline
 
+> **29/11/2026:** candidate 0.2.13 bổ sung co-op Wi-Fi riêng qua WebRTC; các
+> mô tả tắt toàn bộ kết nối bên dưới là mốc lịch sử. Xem
+> [luật ghép phòng, hoạt động và QA hiện tại](OFFLINE_WIFI_COOP.md).
+
 Mục tiêu đã chốt: **giữ sprite Ragnarok, bản đồ, kỹ năng và hệ thống của client do người dùng cung cấp**, chuyển sang chơi offline, thêm đồng đội AI và hội thoại. Web/Windows/Android là các bản xuất từ nền này. Prototype HTML/JS tự vẽ trong thư mục cha không phải client gốc và không phải bản bàn giao cho mục tiêu này.
 
 ## Dữ liệu và project cục bộ

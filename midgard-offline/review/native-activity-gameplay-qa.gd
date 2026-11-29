@@ -5,6 +5,7 @@ extends Node
 ## enemy HP, damage result or Festival timer is fabricated.
 var errors: Array[String] = []
 var output_dir := ""
+var festival_checks := 0
 
 
 func _ready() -> void:
@@ -215,6 +216,7 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 		return
 	var damage: float = float(encounter.call("score"))
 	var checks: int = int(encounter.get("checks"))
+	festival_checks = checks
 	var bot_damage := 0.0
 	for slot in range(1, world.meter_hero.size()):
 		for row in world.meter_hero[slot].values():
@@ -296,11 +298,23 @@ func _run() -> void:
 	var fixture: Dictionary = await _training(world, "mage")
 	await _festival(world, "mage", fixture)
 	Engine.time_scale = 1.0
-	_check(_stable_progress() == before, "activities_preserve_wallet_inventory_cards_and_class_progress")
 	var after: Dictionary = _stable_progress()
-	for key in before:
-		if before[key] != after[key]:
-			print("NATIVE_ACTIVITY_GAMEPLAY_QA PROGRESS_DIFF ", JSON.stringify({"field": key, "before": before[key], "after": after[key]}))
+	var expected: Dictionary = before.duplicate(true)
+	if festival_checks > 0:
+		_check(SVVCoopActivities.last_receipt.get("ok", false), "festival_verified_completion_receives_reward")
+		expected.zeny = int(expected.zeny) + 15000
+		for material in ["oridecon", "elunium"]:
+			expected.materials[material] = int(expected.materials.get(material, 0)) + 3
+		expected.stats["zeny_earned"] = int(expected.stats.get("zeny_earned", 0)) + 15000
+	else:
+		_check(not SVVCoopActivities.last_receipt.get("ok", false), "festival_no_objective_no_reward")
+	# JSON round-trip matches the native profile reader's numeric types, including
+	# nested material/stat dictionaries after an encrypted save reload.
+	expected = JSON.parse_string(JSON.stringify(expected)) as Dictionary
+	_check(after == expected, "activities_preserve_progress_except_verified_reward")
+	for key in expected:
+		if expected[key] != after[key]:
+			print("NATIVE_ACTIVITY_GAMEPLAY_QA PROGRESS_DIFF ", JSON.stringify({"field": key, "expected": expected[key], "after": after[key]}))
 	_check(world.net.mode == "" and world.net.eos() == null and not world.cloud._enabled() and not Leaderboard.enabled(), "all_activities_remain_offline")
 	print("NATIVE_ACTIVITY_GAMEPLAY_QA COMPLETE errors=", errors.size())
 	get_tree().quit(0 if errors.is_empty() else 1)

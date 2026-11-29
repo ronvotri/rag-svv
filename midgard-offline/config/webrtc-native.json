@@ -1,0 +1,11 @@
+{
+  "version": "1.2.2-stable",
+  "url": "https://github.com/godotengine/webrtc-native/releases/download/1.2.2-stable/godot-extension-webrtc_native.zip",
+  "size": 37011928,
+  "sha256": "98e9446921740d995bd9ca1be48798dc3c2ceed51e044a25ce18b3cff11f56e5",
+  "manifest": "addons/webrtc_native/webrtc_native.gdextension",
+  "godot_minimum": "4.3",
+  "android_architectures": ["arm64", "x86_64"],
+  "source": "https://github.com/godotengine/webrtc-native/releases/tag/1.2.2-stable",
+  "notice": "Official MIT extension plus bundled dependency notices. Web uses Godot's built-in WebRTC; Android requires INTERNET permission for local Wi-Fi."
+}

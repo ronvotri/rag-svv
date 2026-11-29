@@ -179,6 +179,11 @@ def build(args):
         print("LOCAL_MVP_WEB_STAGE import", flush=True)
         run([godot, "--headless", "--editor", "--path", project, "--import", "--quit"])
         if candidate:
+            run([sys.executable, ROOT / "tools/run-coop-rules-qa.py", "--godot", godot])
+            for activity in ("adventure", "festival", "world_boss"):
+                run([sys.executable, ROOT / "tools/run-local-coop-qa.py", "--godot", godot,
+                     "--project", project, "--activity", activity])
+        if candidate:
             profile = work / "acceptance-profile"
             env = dict(os.environ, SVV_WORLD_BOSS_QA_SANDBOX="1")
             for variable in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):

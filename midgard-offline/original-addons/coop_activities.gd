@@ -1,0 +1,575 @@
+extends Node
+## Local, host-authoritative activities. Never calls publisher World Boss services.
+signal status_changed(message: String)
+signal finished(result: Dictionary)
+
+const Rewards = preload("res://addons/svv_offline/coop_rewards.gd")
+const BOSSES := ["baphomet", "osiris", "eddga", "mistress", "maya", "dark_lord"]
+var kind := ""
+var token := ""
+var boss_id := ""
+var active := false
+var pending := false
+var last_summary := ""
+var last_receipt: Dictionary = {}
+var _humans := 1
+var _bots := 0
+var _build_index := -1
+var _build_signature := ""
+var _expected_peers: Array = []
+var _wait_left := 0.0
+var _fight_left := 240.0
+var _boss: Enemy
+var _waiting_dialog: AcceptDialog
+var _wait_label: Label
+var _go_button: Button
+var _finished := false
+var _pending_settlement: Dictionary = {}
+var _settlement_retry := 0.0
+var _receipt_dialog: AcceptDialog
+var _launching := false
+var _load_left := 0.0
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+func _world() -> World:
+	return SVVAssistant._world()
+
+func _say(message: String) -> void:
+	last_summary = message
+	status_changed.emit(message)
+
+func open_boss_menu() -> void:
+	SVVLocalCoop.open_menu()
+	if SVVLocalCoop.buttons.has("world_boss"):
+		(SVVLocalCoop.buttons["world_boss"] as Button).call_deferred("grab_focus")
+
+func retry_festival(index: int) -> void:
+	var w: World = _world()
+	if not is_current("festival") or not _finished or not is_instance_valid(w) or w.net.is_client():
+		return
+	w.leave_training()
+	await get_tree().process_frame
+	start_activity("festival", "baphomet", index)
+
+func _local_transport(w: World) -> bool:
+	return w.net.mode == "" or ((w.net.is_host() or w.net.is_client()) and w.net.multiplayer.multiplayer_peer is WebRTCMultiplayerPeer)
+
+func start_activity(activity: String, chosen_boss := "baphomet", build_index := 0) -> bool:
+	var w: World = _world()
+	if not _pending_settlement.is_empty():
+		_say("Thưởng lượt trước chưa ghi được vào save. Đang thử lưu lại trước khi bắt đầu lượt mới.")
+		return false
+	if not is_instance_valid(w) or w.running or pending or active or activity not in ["festival", "world_boss"] or not _local_transport(w) or w.net.is_client():
+		_say("Chỉ chủ phòng ở thị trấn mới bắt đầu được hoạt động.")
+		return false
+	if RunSave.exists():
+		_say("Hãy tiếp tục hoặc kết thúc lượt đang lưu trước; hoạt động không xóa lượt đó.")
+		return false
+	if SVVLocalCoop.active and not SVVLocalCoop.room_ready():
+		_say("Chờ mọi người hoàn tất vào phòng trước khi chốt đội hình.")
+		return false
+	var builds: Array = Save.tower_builds()
+	if build_index < 0 or build_index >= builds.size() or not builds[build_index] is Dictionary or not GameData.CLASSES.has(str(builds[build_index].get("class", ""))):
+		_say("Cần chọn build đã lưu của chính bạn từ một lượt phiêu lưu.")
+		return false
+	if activity == "world_boss" and (not BOSSES.has(chosen_boss) or not w.raid.supports(chosen_boss)):
+		_say("Boss hoặc bản đồ gốc chưa sẵn sàng.")
+		return false
+	kind = activity
+	boss_id = chosen_boss
+	_build_index = build_index
+	_build_signature = var_to_str(builds[build_index])
+	token = Rewards.new_token()
+	_finished = false
+	last_receipt = {}
+	_expected_peers = w.net.ready_peers().duplicate() if w.net.is_host() else []
+	_expected_peers.sort()
+	if _expected_peers.size() > 3:
+		return false
+	_humans = 1 + _expected_peers.size()
+	_bots = mini(w.coop_classes.size(), 4 - _humans)
+	if not _expected_peers.is_empty():
+		pending = true
+		_wait_left = 120.0
+		w.net.ask_festival()
+		_show_waiting()
+		_say("Mỗi người chọn build của mình. Chủ phòng bắt đầu sau khi tất cả sẵn sàng.")
+	else:
+		_launch()
+	return true
+
+func _show_waiting() -> void:
+	if is_instance_valid(_waiting_dialog):
+		_waiting_dialog.queue_free()
+	_waiting_dialog = AcceptDialog.new()
+	_waiting_dialog.title = "Co-op · Chờ chọn build"
+	_waiting_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
+	_waiting_dialog.get_ok_button().text = "Hủy"
+	_waiting_dialog.confirmed.connect(cancel_pending)
+	_waiting_dialog.canceled.connect(cancel_pending)
+	var box := VBoxContainer.new()
+	_waiting_dialog.add_child(box)
+	_wait_label = Label.new()
+	_wait_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_wait_label.custom_minimum_size = Vector2(300, 96)
+	box.add_child(_wait_label)
+	_go_button = Button.new()
+	_go_button.text = "Cả đội đã sẵn sàng · Bắt đầu"
+	_go_button.disabled = true
+	_go_button.custom_minimum_size = Vector2(300, 42)
+	_go_button.pressed.connect(_launch)
+	box.add_child(_go_button)
+	get_tree().root.add_child(_waiting_dialog)
+	_waiting_dialog.popup_centered(Vector2i(340, 220))
+
+func cancel_pending() -> void:
+	var w: World = _world()
+	if pending and is_instance_valid(w) and w.net.is_host():
+		w.net.cancel_tower()
+	pending = false
+	if is_instance_valid(_waiting_dialog):
+		_waiting_dialog.hide()
+	_say("Đã hủy chọn build; tiến trình được giữ nguyên.")
+
+func reject_invitation() -> bool:
+	return RunSave.exists() or active
+
+func has_pending_reward() -> bool:
+	return not _pending_settlement.is_empty()
+
+func _process(delta: float) -> void:
+	var w: World = _world()
+	if not _pending_settlement.is_empty():
+		_settlement_retry -= delta
+		if _settlement_retry <= 0.0:
+			_settlement_retry = 2.0
+			retry_pending_reward()
+	if pending:
+		_wait_left -= delta
+		if not is_instance_valid(w) or not w.net.is_host() or _wait_left <= 0.0:
+			cancel_pending()
+			return
+		var current: Array = w.net.ready_peers().duplicate()
+		current.sort()
+		if current != _expected_peers:
+			cancel_pending()
+			_say("Đội hình đã thay đổi. Hãy mời chọn build lại.")
+			return
+		var lines: Array[String] = []
+		for id in _expected_peers:
+			var row: Dictionary = w.net.tower_party.get(id, {})
+			var state: String = str(row.get("state", "asking"))
+			lines.append("%s · %s" % [str(w.net.peers.get(id, {}).get("name", "Bạn chơi")), "Sẵn sàng" if state == "ready" else "Chưa chọn build"])
+		if is_instance_valid(_wait_label):
+			_wait_label.text = "\n".join(lines) + "\nCòn %d giây" % ceili(_wait_left)
+		if is_instance_valid(_go_button):
+			_go_button.disabled = not w.net.tower_ready()
+	if not active or not is_instance_valid(w) or w.net.is_client():
+		return
+	if _launching:
+		_load_left -= delta
+		if _load_left <= 0.0:
+			_launching = false
+			active = false
+			w.menus.close()
+			_say("Không tải được hoạt động trong thời gian chờ. Hãy thử lại; chưa cấp thưởng.")
+		return
+	if get_tree().paused:
+		return
+	if not w.running:
+		active = false
+		return
+	if kind == "world_boss":
+		# Normal training does not tick a raid. This is a real raid with mortal
+		# heroes, native mechanics and native snapshots, isolated from normal loot.
+		w.raid.tick(minf(delta, 0.05))
+		if is_instance_valid(w.raid.boss) and w.raid.state == "fight":
+			_boss = w.raid.boss
+			_boss.set_meta("svv_local_activity_boss", token)
+			_fight_left -= minf(delta, 0.05)
+			if _fight_left <= 0.0:
+				active = false
+				_say("Hết 240 giây săn boss. Không nhận thưởng chiến thắng.")
+				w._end_run(false)
+
+func _launch() -> void:
+	var w: World = _world()
+	if not is_instance_valid(w) or w.running or RunSave.exists() or w.net.is_client():
+		return
+	if pending and not w.net.tower_ready():
+		return
+	var peers_now: Array = w.net.ready_peers().duplicate() if w.net.is_host() else []
+	peers_now.sort()
+	if peers_now != _expected_peers or not _same_build():
+		cancel_pending()
+		_say("Đội hình hoặc build đã thay đổi. Hãy chọn lại hoạt động.")
+		return
+	if is_instance_valid(_waiting_dialog):
+		_waiting_dialog.hide()
+	pending = false
+	active = true
+	_launching = true
+	_load_left = 120.0
+	_fight_left = 240.0
+	_boss = null
+	w.set_meta("svv_coop_activity", network_start_info())
+	if kind == "festival":
+		w.menus.show_loading(_start_festival, [str(GameData.FESTIVAL_STAGE.map)])
+	else:
+		w.menus.show_loading(_start_boss, [str(GameData.STAGES[GameData.TRAINING_STAGE].map), str(GameData.RAIDS[boss_id].arena)])
+
+func _apply_bot_builds(w: World) -> void:
+	var builds: Array = Save.tower_builds()
+	for hero in w.heroes:
+		if not is_instance_valid(hero) or not hero.input is HeroInput.BotHero:
+			continue
+		for build in builds:
+			if build is Dictionary and str(build.get("class", "")) == str(hero.class_id):
+				w._festival_hero(hero, build.duplicate(true))
+				break
+
+func _same_build() -> bool:
+	var builds: Array = Save.tower_builds()
+	return _build_index >= 0 and _build_index < builds.size() and var_to_str(builds[_build_index]) == _build_signature
+
+func _start_festival() -> void:
+	var w: World = _world()
+	if not active or not is_instance_valid(w) or RunSave.exists() or not _same_build():
+		active = false
+		_launching = false
+		return
+	w.start_festival(_build_index)
+	_launching = false
+	_apply_bot_builds(w)
+	_say("Emp · 60 giây · Máu mục tiêu theo sức đội; bot cấp thấp tăng ít máu hơn. Thưởng theo người.")
+
+func _start_boss() -> void:
+	var w: World = _world()
+	if not active or not is_instance_valid(w) or RunSave.exists() or not _same_build():
+		active = false
+		_launching = false
+		return
+	var builds: Array = Save.tower_builds()
+	if _build_index < 0 or _build_index >= builds.size():
+		active = false
+		_launching = false
+		return
+	var build: Dictionary = builds[_build_index].duplicate(true)
+	var party: Dictionary = w.net.tower_party.duplicate(true) if w.net.is_host() else {}
+	for id in party:
+		if w.net.peers.has(id):
+			w.net.peers[id]["class"] = str(party[id].get("build", {}).get("class", "swordsman"))
+			w.net.peers[id]["profile"] = party[id].get("profile", {})
+	w.set_stage(GameData.TRAINING_STAGE)
+	w.training = true
+	w.festival_mode = true
+	w.start_run(str(build.get("class", "swordsman")))
+	_launching = false
+	# Training prevents ordinary run progression/loot. Festival mode makes
+	# heroes mortal; no immortal practice dummy shortcut is used for a victory.
+	w.training = true
+	w.festival_mode = true
+	w._festival_hero(w.player, build)
+	for id in party:
+		var hero: Variant = w.net.peers.get(id, {}).get("hero")
+		if is_instance_valid(hero):
+			w._festival_hero(hero, party[id].get("build", {}).duplicate(true))
+	_apply_bot_builds(w)
+	w.net.tower_party.clear()
+	w.morroc.reset()
+	w.stagger.clear()
+	w.quest.skip()
+	w.raid.mvp = boss_id
+	w.raid.data = (GameData.RAIDS[boss_id] as Dictionary).duplicate(true)
+	w.raid.color = w.raid.data.color
+	w.raid._enter()
+	_say("World Boss riêng · Tối đa 240 giây · Cơ chế gốc; máu theo sức đội, bot cấp thấp tăng ít máu hơn.")
+
+func network_start_info() -> Dictionary:
+	if not active:
+		return {}
+	return {"kind": kind, "token": token, "boss": boss_id, "humans": _humans, "bots": _bots}
+
+func client_started(info: Dictionary) -> void:
+	var marker: Variant = info.get("svv_activity", {})
+	var w: World = _world()
+	if not is_instance_valid(w) or not w.net.is_client() or not marker is Dictionary or not valid_marker(marker):
+		return
+	kind = str(marker.kind)
+	token = str(marker.token)
+	boss_id = str(marker.boss)
+	_humans = int(marker.humans)
+	_bots = int(marker.bots)
+	active = true
+	_finished = false
+	w.set_meta("svv_coop_activity", marker.duplicate(true))
+	if kind == "world_boss":
+		var mine: Dictionary = w.net.festival_pick()
+		if not mine.is_empty():
+			w._festival_hero(w.player, mine)
+
+static func valid_marker(marker: Dictionary) -> bool:
+	if marker.size() != 5 or not marker.get("token") is String or not marker.get("kind") is String or not marker.get("boss") is String:
+		return false
+	var raw_humans: Variant = marker.get("humans")
+	var raw_bots: Variant = marker.get("bots")
+	if not (raw_humans is int or raw_humans is float) or not (raw_bots is int or raw_bots is float):
+		return false
+	if not is_finite(float(raw_humans)) or not is_finite(float(raw_bots)) or float(raw_humans) != floorf(float(raw_humans)) or float(raw_bots) != floorf(float(raw_bots)):
+		return false
+	if float(raw_humans) < 1.0 or float(raw_humans) > 4.0 or float(raw_bots) < 0.0 or float(raw_bots) > 3.0:
+		return false
+	var id: String = str(marker.get("token", ""))
+	if id.length() != 32:
+		return false
+	for byte in id.to_ascii_buffer():
+		if not (byte >= 48 and byte <= 57) and not (byte >= 97 and byte <= 102):
+			return false
+	var activity: String = str(marker.get("kind", ""))
+	var humans: int = int(marker.get("humans", 0))
+	var bots: int = int(marker.get("bots", -1))
+	return id.length() == 32 and id.is_valid_hex_number() and activity in ["festival", "world_boss"] \
+		and humans >= 1 and humans <= 4 and bots >= 0 and humans + bots <= 4 \
+		and (activity != "world_boss" or BOSSES.has(str(marker.get("boss", ""))))
+
+func is_current(activity: String) -> bool:
+	var w: World = _world()
+	return kind == activity and not token.is_empty() and is_instance_valid(w) \
+		and w.training and w.festival_mode \
+		and str((w.get_meta("svv_coop_activity", {}) as Dictionary).get("token", "")) == token
+
+func scale_emperium(enemy: Enemy) -> void:
+	var w: World = _world()
+	if not active or kind != "festival" or not is_instance_valid(w) or w.net.is_client() or not is_instance_valid(enemy):
+		return
+	if str(enemy.get_meta("svv_party_hp_scaled", "")) == token:
+		return
+	var factor: float = weighted_hp_factor(_party_summaries(w), float(GameData.COOP_HP.mvp))
+	enemy.set_meta("svv_party_hp_scaled", token)
+	enemy.set_meta("svv_party_hp_factor", factor)
+	enemy.max_hp *= factor
+	enemy.hp = enemy.max_hp
+
+static func weighted_party_strength(members: Array) -> float:
+	if members.is_empty():
+		return 1.0
+	# A malformed summary fails toward full party strength, not a free HP cut.
+	if members.size() > 4:
+		return 4.0
+	var human_levels := 0.0
+	var humans := 0
+	for member in members:
+		if not member is Dictionary or not member.get("bot") is bool:
+			return float(members.size())
+		var level: Variant = member.get("level")
+		if not (level is int or level is float) or not is_finite(float(level)) or float(level) < 1.0:
+			return float(members.size())
+		if not bool(member.bot):
+			humans += 1
+			human_levels += float(level)
+	if humans == 0:
+		return float(members.size())
+	var mean_human_level: float = human_levels / float(humans)
+	var strength: float = float(humans)
+	for member in members:
+		if bool(member.bot):
+			strength += clampf(float(member.level) / mean_human_level, 0.25, 1.0)
+	return clampf(strength, 1.0, 4.0)
+
+static func weighted_hp_factor(members: Array, per_extra: float = 1.1) -> float:
+	return 1.0 + per_extra * maxf(0.0, weighted_party_strength(members) - 1.0)
+
+func _party_summaries(w: World) -> Array:
+	var members: Array = []
+	for hero in w.heroes:
+		if is_instance_valid(hero):
+			members.append({"bot": hero.input is HeroInput.BotHero, "level": hero.level})
+	return members
+
+func effective_party_strength(w: World) -> float:
+	return weighted_party_strength(_party_summaries(w))
+
+func finish_festival(_res: Dictionary) -> void:
+	var w: World = _world()
+	if not active or kind != "festival" or _finished or not is_instance_valid(w) or w.net.is_client():
+		return
+	var native: Node = w.festival
+	if not is_instance_valid(native) or str(native.get("state")) != "done":
+		return
+	var result := {"completed": true, "seconds": float(GameData.FESTIVAL_TIME), "checks": int(native.get("checks")), "damage": float(native.call("score")), "humans": _humans, "bots": _bots}
+	_finish(result)
+
+func intercept_kill(enemy: Enemy) -> bool:
+	var w: World = _world()
+	if not is_current("world_boss") or not is_instance_valid(w) or w.net.is_client() or not is_instance_valid(enemy):
+		return false
+	# This hook executes only after native combat reduced HP to zero and before
+	# native loot/achievement branches. It handles raid adds without extra loot.
+	if enemy.dead or enemy.hp > 0.0:
+		return false
+	if enemy.has_meta("killed"):
+		return true
+	enemy.set_meta("killed", true)
+	w.enemies.erase(enemy)
+	w._grid_fresh = false
+	w._clear_marks(enemy)
+	enemy.die()
+	if _finished or not active or enemy != w.raid.boss or w.raid.state != "fight" or str(enemy.get_meta("svv_local_activity_boss", "")) != token:
+		return true
+	w.raid.state = "won"
+	w.raid._clear_mechanics()
+	w.raid._net(["won"])
+	var alive: bool = is_instance_valid(w.player) and w.player.hp > 0.0 and not w.player.downed
+	var result := {"victory": true, "native_death": true, "boss_id": boss_id, "boss_hp": float(enemy.hp), "player_alive": alive, "humans": _humans, "bots": _bots}
+	_finish(result)
+	w._end_run(true)
+	return true
+
+func boss_spawned(enemy: Enemy) -> void:
+	var w: World = _world()
+	if not active or kind != "world_boss" or not is_instance_valid(w) or w.net.is_client() or not is_instance_valid(enemy) or enemy != w.raid.boss:
+		return
+	_boss = enemy
+	enemy.set_meta("svv_local_activity_boss", token)
+	if str(enemy.get_meta("svv_party_hp_scaled", "")) == token:
+		return
+	# spawn_enemy already applies the original full-member party multiplier.
+	# Replace that factor once, before the first hit; retain native raid HP,
+	# gear, damage and mechanics instead of multiplying the party bonus twice.
+	var native_factor: float = GameData.coop_hp(w.heroes.size(), "mvp")
+	var desired_factor: float = weighted_hp_factor(_party_summaries(w), float(GameData.COOP_HP.mvp))
+	enemy.set_meta("svv_party_hp_scaled", token)
+	enemy.set_meta("svv_party_hp_factor", desired_factor)
+	enemy.max_hp = maxf(1.0, enemy.max_hp * desired_factor / native_factor)
+	enemy.hp = enemy.max_hp
+
+func finish_native_run(victory: bool) -> bool:
+	var w: World = _world()
+	if not is_current("world_boss") or not is_instance_valid(w):
+		return false
+	# Do not invoke ordinary adventure banking, bag sale, daily-first-run bonus,
+	# build creation or achievement checks for this separate raid activity.
+	if w.net.is_host():
+		w.net.send_end(victory)
+	elif w.net.is_client():
+		w.net._in_run = false
+		w.net._pause_banner(false)
+	w._stats_banked = true
+	w.running = false
+	w.get_tree().paused = false
+	w._stop_song()
+	w.raid._clear_mechanics()
+	w.menus.close()
+	active = false
+	if not victory and not _finished:
+		_finished = true
+		last_receipt = {"ok": false, "reason": "defeat_or_timeout"}
+		_show_receipt()
+	elif _finished:
+		_open_receipt.call_deferred(token)
+	return true
+
+func _finish(result: Dictionary) -> void:
+	if _finished:
+		return
+	_finished = true
+	active = false
+	var w: World = _world()
+	if w.net.is_host():
+		for id in _expected_peers:
+			if not w.net.peers.has(id):
+				continue
+			var personal: Dictionary = result.duplicate(true)
+			if kind == "world_boss":
+				var hero: Variant = w.net.peers[id].get("hero")
+				personal["player_alive"] = is_instance_valid(hero) and hero.hp > 0.0 and not hero.downed
+			_receive_result.rpc_id(int(id), token, kind, personal)
+	_settle(result)
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_result(result_token: String, activity: String, result: Dictionary) -> void:
+	var w: World = _world()
+	if not is_instance_valid(w) or not w.net.is_client() or multiplayer.get_remote_sender_id() != 1 \
+		or not active or _finished or result_token != token or activity != kind \
+		or int(result.get("humans", 0)) != _humans or int(result.get("bots", -1)) != _bots:
+		return
+	_finished = true
+	active = false
+	_settle(result)
+
+func _settle(result: Dictionary) -> void:
+	last_receipt = Rewards.settle(Save, kind, token, result)
+	if not bool(last_receipt.get("ok", false)) and str(last_receipt.get("reason", "")) in ["save_failed", "save_not_ready", "import_in_progress"]:
+		_pending_settlement = {"activity": kind, "token": token, "result": result.duplicate(true)}
+		_settlement_retry = 2.0
+	_show_receipt()
+	var notice: Dictionary = result.duplicate(true)
+	notice["activity"] = kind
+	notice["receipt"] = last_receipt.duplicate(true)
+	finished.emit(notice)
+
+func retry_pending_reward() -> void:
+	if _pending_settlement.is_empty():
+		return
+	last_receipt = Rewards.settle(Save, str(_pending_settlement.activity), str(_pending_settlement.token), _pending_settlement.result)
+	var reason: String = str(last_receipt.get("reason", ""))
+	if bool(last_receipt.get("ok", false)) or reason not in ["save_failed", "save_not_ready", "import_in_progress"]:
+		_pending_settlement.clear()
+		_show_receipt()
+
+func _show_receipt() -> void:
+	if bool(last_receipt.get("ok", false)):
+		var reward: Dictionary = last_receipt.get("reward", {})
+		var materials: Dictionary = reward.get("materials", {})
+		var parts: Array[String] = ["+%d Zeny" % int(reward.get("zeny", 0))]
+		for id in materials:
+			var names := {"oridecon": "Orídecon", "elunium": "Elunium", "enriched_oridecon": "Orídecon tinh luyện", "enriched_elunium": "Elunium tinh luyện"}
+			parts.append("+%d %s" % [int(materials[id]), str(names.get(id, id))])
+		_say("Thưởng offline đã lưu\n" + "\n".join(parts))
+	else:
+		var reason: String = str(last_receipt.get("reason", ""))
+		var friendly := {
+			"daily_cap": "Đã nhận đủ 5 lượt thưởng của hoạt động này hôm nay (UTC). Bạn vẫn có thể chơi tiếp để luyện đội hình.",
+			"already_settled": "Thưởng trận này đã được ghi trước đó; không nhận thêm lần nữa.",
+			"incomplete_native_result": "Chưa đạt điều kiện nhận thưởng: Emp cần hết 60 giây và phá ít nhất 1 mục tiêu; săn boss cần thắng và nhân vật còn sống.",
+			"defeat_or_timeout": "Chưa thắng trận hoặc đã hết giờ. Không nhận thưởng chiến thắng; build được giữ nguyên.",
+			"save_failed": "Chưa lưu được thưởng. Đang thử ghi lại; hãy giữ game mở.",
+			"save_not_ready": "Save chưa sẵn sàng. Đang thử ghi thưởng lại; hãy giữ game mở.",
+			"import_in_progress": "Đang xử lý save. Thưởng sẽ được thử ghi lại khi hoàn tất.",
+		}
+		_say("Chưa cấp thưởng offline\n" + str(friendly.get(reason, "Không xác nhận được thưởng (" + reason + ").")))
+	if kind == "festival":
+		var expected: String = token
+		get_tree().create_timer(2.0, true).timeout.connect(func(): _open_receipt(expected))
+	else:
+		_open_receipt.call_deferred(token)
+
+func _open_receipt(expected_token: String) -> void:
+	if expected_token != token or token.is_empty():
+		return
+	if not is_instance_valid(_receipt_dialog):
+		_receipt_dialog = AcceptDialog.new()
+		_receipt_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
+		_receipt_dialog.confirmed.connect(_receipt_closed)
+		_receipt_dialog.canceled.connect(_receipt_closed)
+		get_tree().root.add_child(_receipt_dialog)
+	_receipt_dialog.title = "Emp · Kết quả offline" if kind == "festival" else "World Boss · Kết quả offline"
+	_receipt_dialog.dialog_text = last_summary
+	_receipt_dialog.get_label().autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_receipt_dialog.get_ok_button().text = "Đã hiểu" if kind == "festival" else "Về Prontera"
+	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
+	var width: int = maxi(220, mini(460, int(viewport_size.x) - 24))
+	_receipt_dialog.get_label().custom_minimum_size.x = width - 40
+	_receipt_dialog.popup_centered(Vector2i(width, mini(340, maxi(180, int(viewport_size.y) - 32))))
+	_receipt_dialog.get_ok_button().grab_focus.call_deferred()
+
+func _receipt_closed() -> void:
+	if is_instance_valid(_receipt_dialog):
+		_receipt_dialog.hide()
+	var w: World = _world()
+	if kind == "world_boss" and is_current("world_boss") and is_instance_valid(w) and not w.running and is_instance_valid(w.player):
+		var cid: String = str(w.player.class_id)
+		w.menus.close()
+		w.enter_town(cid)

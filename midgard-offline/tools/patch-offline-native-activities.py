@@ -178,6 +178,10 @@ def apply(project: Path) -> dict:
     original = path.read_text(encoding="utf-8")
     changed = transform(original)
     path.write_text(changed, encoding="utf-8", newline="\n")
+    coop_spec = importlib.util.spec_from_file_location("svv_local_coop_activities", ROOT / "patch-local-coop-activities.py")
+    coop_module = importlib.util.module_from_spec(coop_spec)
+    coop_spec.loader.exec_module(coop_module)
+    coop_module.apply_menus(Path(project))
     return {"native_training_preserved": True, "native_festival_build_picker_preserved": True,
             "festival_native_ai_party": True, "official_festival_submission": False,
             "runtime_verified": False}

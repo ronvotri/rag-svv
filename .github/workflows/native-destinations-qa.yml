@@ -1,7 +1,7 @@
 name: Wave 35 - native destinations QA
 on:
   push:
-    branches: [feature/unified-destinations-wave35, feature/wave35-native-upstream-0213]
+    branches: [feature/unified-destinations-wave35, feature/wave35-native-upstream-0213, feature/offline-wifi-coop]
     paths:
       - 'midgard-offline/tools/**'
       - 'midgard-offline/original-addons/**'

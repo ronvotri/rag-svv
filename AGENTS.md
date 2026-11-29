@@ -6,6 +6,8 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ### Ưu tiên hiện tại: client gốc và sprite Ragnarok
 
+- Co-op Wi-Fi hiện tại ở `feature/offline-wifi-coop`, dựa trên candidate 0.2.13; đọc `midgard-offline/docs/OFFLINE_WIFI_COOP.md`. Dùng native NetSync qua WebRTC ghép hai chiều, `iceServers: []`, tối đa 4 người kể cả bot; không bật lại EOS/ENet public/World Boss cộng đồng. Extension tải có pin/hash trong build, không commit binary hoặc dùng khóa ký PKMSVV. Probe `run-local-coop-qa.py` phải dùng project riêng dưới `work/`, user folder mới, `--offline-test`; sandbox chặn UDP cần quyền socket cục bộ để kiểm tra kết nối thật. Thưởng Emp/Boss riêng cần kết quả native và biên nhận cùng giao dịch save; giới hạn và trạng thái nghiệm thu trong các tài liệu COOP. Không ghi ngang bản Web công khai khi chỉ push nhánh candidate.
+
 - Người dùng đã xác nhận muốn client gốc đầy đủ, giữ sprite Ragnarok và thêm AI, KHÔNG dùng prototype vẽ pixel riêng làm bản bàn giao. Cửa sổ prototype từng gây nhầm lẫn; không lặp lại khi preview hoặc báo kết quả.
 - Project đã khôi phục: `midgard-offline/work/recovered/`; bản đã vá offline: `midgard-offline/work/recovered-offline/`. Các thư mục này bị Git bỏ qua. Mã/tài nguyên gốc không được đưa lên repo công khai.
 - Godot đúng phiên bản 4.7.2; GDRE 2.7.4. Các công cụ sẵn trong `work/tools/`. Full sprites/maps được giữ trong project Godot, không thay bằng hình tự vẽ của `engine.js`/`game.js`.

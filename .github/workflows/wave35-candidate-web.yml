@@ -1,11 +1,12 @@
 name: Wave 35 - 0.2.13 Web candidate
 on:
   push:
-    branches: [feature/wave35-native-upstream-0213]
+    branches: [feature/wave35-native-upstream-0213, feature/offline-wifi-coop]
     paths:
       - 'midgard-offline/review/**'
       - 'midgard-offline/tools/**'
       - 'midgard-offline/original-addons/**'
+      - 'midgard-offline/config/**'
       - 'midgard-offline/cloudflare/**'
       - '.github/workflows/wave35-candidate-web.yml'
   workflow_dispatch:
@@ -31,6 +32,7 @@ jobs:
       - name: Validate authored patches and save regressions
         run: |
           python -m unittest discover -s midgard-offline/tests -p 'test_*.py'
+          python -m unittest discover -s midgard-offline/review -p 'test_webrtc_native_installer.py'
           node --test midgard-offline/tests/*.test.cjs
       - name: Install virtual display for controller UI acceptance
         run: |

@@ -67,8 +67,8 @@ package/name="Quái triều xâm lăng"
 package/signed=true
 user_data_backup/allow=false
 screen/immersive_mode=true
-permissions/internet=false
-permissions/access_network_state=false
+permissions/internet=true
+permissions/access_network_state=true
 permissions/read_external_storage=false
 permissions/write_external_storage=false
 '''
