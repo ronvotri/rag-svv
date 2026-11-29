@@ -20,6 +20,7 @@ PART_BYTES = 16 * 1024 * 1024
 MAX_FREE_FILES = 20_000
 PROJECT_NAME = "rag-svv-web"
 BUILD_NAME = "MidgardSVV-Original-Offline-Web-TEST"
+PREVIEW_MARKER = "PREVIEW-NOT-RELEASED.txt"
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -108,6 +109,36 @@ def _split(source: Path, public: Path, version: str, part_bytes: int) -> dict:
     }
 
 
+def verify_public_manifest(public: Path, manifest: dict) -> None:
+    """Fail closed if staging metadata and the public directory diverge."""
+    asset_map = json.loads((public / "asset-map.json").read_text(encoding="utf-8"))
+    expected_map = {key: manifest[key] for key in
+                    ("schema", "version", "large_assets", "static_assets")}
+    if asset_map != expected_map:
+        raise ValueError("Public asset map differs from deployment manifest")
+    expected_files = {"asset-map.json", "_headers", "godot-split-sw.js"}
+    for row in manifest["static_assets"]:
+        name = row["name"]
+        if name == PREVIEW_MARKER or not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or name in expected_files:
+            raise ValueError("Unexpected or duplicate static asset: " + name)
+        path = public / name
+        if not path.is_file() or path.is_symlink() or path.stat().st_size != row["size"] or sha256(path) != row["sha256"]:
+            raise ValueError("Staged static asset differs from manifest: " + name)
+        expected_files.add(name)
+    for name, asset in manifest["large_assets"].items():
+        for part in asset["parts"]:
+            relative = part["path"]
+            if relative in expected_files or not re.fullmatch(r"parts/[a-f0-9]{64}/[A-Za-z0-9_.-]+/[0-9]{4,}\.bin", relative):
+                raise ValueError("Unexpected or duplicate split asset path")
+            path = public / relative
+            if not path.is_file() or path.is_symlink() or path.stat().st_size != part["size"]:
+                raise ValueError("Staged split asset differs from manifest: " + relative)
+            expected_files.add(relative)
+    actual_files = {p.relative_to(public).as_posix() for p in public.rglob("*") if p.is_file()}
+    if actual_files != expected_files or len(actual_files) != manifest["deployment_files"]:
+        raise ValueError("Staged file inventory differs from manifest")
+
+
 def stage(source: Path, output: Path, version: str,
           limit: int = PAGES_FILE_LIMIT, part_bytes: int = PART_BYTES) -> dict:
     if not re.fullmatch(r"[a-f0-9]{7,64}", version):
@@ -139,6 +170,11 @@ def stage(source: Path, output: Path, version: str,
                 "game-entry-guard.js"}
     for file in files:
         name = file.name
+        if name == PREVIEW_MARKER:
+            # Preserve the review/redistribution warning alongside the local
+            # package, not in the public game asset map. Staging is NOT approval.
+            shutil.copyfile(file, output / PREVIEW_MARKER)
+            continue
         if name == "ragnarok-loading.jpg":
             if sha256(file) != sha256(cover):
                 raise ValueError("Export cover differs from authored cover")
@@ -241,6 +277,7 @@ def stage(source: Path, output: Path, version: str,
     if len(static_files) > MAX_FREE_FILES:
         raise ValueError("Cloudflare Pages Free exceeds 20,000 files")
     manifest["deployment_files"] = len(static_files)
+    verify_public_manifest(public, manifest)
     (output / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )

@@ -115,6 +115,35 @@ class CloudflarePagesOnlyTests(unittest.TestCase):
                 self.assertNotIn('img.src="./ragnarok-loading.jpg"', page)
             self.assertNotIn('src="index.png"', (public / "game.html").read_text(encoding="utf-8"))
 
+    def test_preview_marker_is_retained_privately_and_never_listed_as_public(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = original_fixture(root)
+            marker = source / mod.PREVIEW_MARKER
+            marker.write_text("Private review; not release approval.", encoding="utf-8")
+            result = mod.stage(source, root / "deploy", "abcdef0123456",
+                               limit=64, part_bytes=16)
+            public = root / "deploy/public"
+            self.assertEqual((root / "deploy" / mod.PREVIEW_MARKER).read_bytes(),
+                             marker.read_bytes())
+            self.assertFalse((public / mod.PREVIEW_MARKER).exists())
+            self.assertNotIn(mod.PREVIEW_MARKER, {row["name"] for row in result["static_assets"]})
+            self.assertNotIn(mod.PREVIEW_MARKER, (public / "asset-map.json").read_text("utf-8"))
+            mod.verify_public_manifest(public, result)
+            # Removing or modifying a public file after staging must fail QA.
+            game = public / "game.html"
+            original = game.read_bytes()
+            game.unlink()
+            with self.assertRaisesRegex(ValueError, "static asset differs"):
+                mod.verify_public_manifest(public, result)
+            game.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+            with self.assertRaisesRegex(ValueError, "static asset differs"):
+                mod.verify_public_manifest(public, result)
+            game.write_bytes(original)
+            (public / mod.PREVIEW_MARKER).write_bytes(marker.read_bytes())
+            with self.assertRaisesRegex(ValueError, "inventory differs"):
+                mod.verify_public_manifest(public, result)
+
     def test_unchanged_chunks_keep_urls_across_commits(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

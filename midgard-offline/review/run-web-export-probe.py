@@ -125,11 +125,14 @@ def main():
             report["pages_package_file_count"] = manifest["deployment_files"]
             report["pages_package_max_file_bytes"] = max(p.stat().st_size for p in public.rglob("*") if p.is_file())
             report["pages_package_split_assets"] = sorted(manifest["large_assets"])
+            # Never remove a listed public file after generating its manifest.
+            # The review marker now remains outside the public directory.
+            deploy.verify_public_manifest(public, manifest)
+            report["pages_manifest_verified"] = True
             report["pages_package_passed"] = True
             if destination is not None:
                 # The manual workflow has an explicit rights confirmation;
                 # this tool only retains local files. It never deploys.
-                (public / "PREVIEW-NOT-RELEASED.txt").unlink(missing_ok=True)
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(packaged), str(destination))
                 report["pages_retained_locally"] = True
