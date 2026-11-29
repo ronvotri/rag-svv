@@ -10,6 +10,7 @@ var _controller_menu_active := false
 var _controller_menu_was_paused := false
 var _fullscreen_menu_allowed: Variant = null
 var _elapsed := 0.0
+var _web_startup_reported := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -36,6 +37,7 @@ func _process(delta: float) -> void:
 	_elapsed = 0.0
 	var world: World = SVVAssistant._world()
 	_sync_fullscreen_control(world)
+	_report_web_startup(world)
 	if not is_instance_valid(toolbar):
 		_install_toolbar()
 	if not is_instance_valid(toolbar):
@@ -47,6 +49,19 @@ func _process(delta: float) -> void:
 		toolbar.hide()
 	_layout()
 	# _layout checks the real native controls, not just the class window.
+
+# Diagnostic only: report the real Godot menu after the main scene exists.
+# No data from Save, user identity, or network session is exported.
+func _report_web_startup(world: World) -> void:
+	if _web_startup_reported or not OS.has_feature("web") or world == null or world.menus == null or world.running:
+		return
+	var mode: String = str(world.menus.mode())
+	if mode not in ["class_select", "town"]:
+		return
+	var applied: Variant = JavaScriptBridge.eval("(function(){document.documentElement.dataset.svvEngineMenu='%s';return true;})()" % mode)
+	if applied == true:
+		_web_startup_reported = true
+
 
 func _sync_fullscreen_control(world: World) -> void:
 	if not OS.has_feature("web"):

@@ -1,0 +1,68 @@
+name: Wave 36 - live Web browser acceptance
+on:
+  push:
+    branches: [feature/web-browser-acceptance-wave36]
+    paths:
+      - '.github/workflows/live-web-browser-qa.yml'
+      - 'midgard-offline/review/run-live-web-qa.py'
+      - 'midgard-offline/tools/prepare-original-web-deploy.py'
+      - 'midgard-offline/tests/test_original_web_deploy.py'
+  workflow_dispatch:
+    inputs:
+      expected_release_sha:
+        description: "Full deployed release SHA; empty uses current release branch HEAD"
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: ragnarok-live-browser-qa
+  cancel-in-progress: true
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate QA script and resolve release commit
+        id: expected
+        env:
+          REQUESTED_SHA: ${{ inputs.expected_release_sha }}
+        run: |
+          python -m py_compile midgard-offline/review/run-live-web-qa.py
+          python midgard-offline/review/run-live-web-qa.py --self-test
+          python -m unittest discover -s midgard-offline/tests -p 'test_original_web_deploy.py'
+          SHA="$REQUESTED_SHA"
+          if [ -z "$SHA" ]; then
+            SHA="$(git ls-remote --exit-code origin refs/heads/release/ragnarok-web | cut -f1)"
+          fi
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+      - name: Verify live Pages manifest and static shell
+        id: http
+        continue-on-error: true
+        run: python midgard-offline/review/run-live-web-qa.py --expected "${{ steps.expected.outputs.sha }}" --output midgard-offline/work/live-web-http-qa.json
+      - name: Install isolated Chromium test runtime
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Exercise real browser startup, direct entry and offline restart
+        run: python midgard-offline/review/run-live-web-qa.py --expected "${{ steps.expected.outputs.sha }}" --browser
+      - name: Enforce independent HTTP acceptance
+        if: always() && steps.http.outcome != 'success'
+        run: exit 1
+      - name: Upload metadata only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-web-qa-report
+          path: |
+            midgard-offline/work/live-web-http-qa.json
+            midgard-offline/work/live-web-qa.json
+          if-no-files-found: ignore
+          retention-days: 7

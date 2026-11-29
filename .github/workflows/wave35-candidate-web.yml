@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +42,14 @@ jobs:
           sudo apt-get install -y xvfb
       - name: Build isolated direct-base candidate with native gameplay acceptance
         run: python midgard-offline/review/run-web-export-probe.py --upstream-candidate --retain-pages midgard-offline/work/cloud/candidate-pages
+      - name: Install compatible Chromium runtime
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Verify candidate in isolated browser with offline restart
+        run: |
+          python midgard-offline/review/run-live-web-qa.py --self-test
+          python midgard-offline/review/run-live-web-qa.py --expected "$GITHUB_SHA" --browser --local-package midgard-offline/work/cloud/candidate-pages/public --output midgard-offline/work/candidate-browser-qa.json
       - name: Preserve metadata and runtime pictures for review
         if: always()
         uses: actions/upload-artifact@v4
@@ -50,6 +58,7 @@ jobs:
           path: |
             midgard-offline/work/world-boss-web-export-probe.json
             midgard-offline/work/controller-ui-report.json
+            midgard-offline/work/candidate-browser-qa.json
             midgard-offline/work/friend-visual-review/*.json
           if-no-files-found: ignore
           retention-days: 7

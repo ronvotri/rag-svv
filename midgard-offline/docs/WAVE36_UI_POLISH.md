@@ -27,3 +27,16 @@ Controller QA now exercises physical-key event synthesis, existing joypad
 path, Back button, hidden town friends and native toolbar geometry. Build
 through the established 0.2.13 direct-base Web candidate workflow, no legacy
 pipeline or automatic production publish.
+
+Web Candidate #8, commit 7e3ae69: native controller/UI, source tests, export
+0.2.13 passed with zero script errors. Browser/device acceptance still pending.
+Integrated the tested staging-marker fix from PR #27 (30d6e69), and added a
+read-only in-engine startup marker (actual class_select/town menu reached).
+New candidate workflow runs isolated Chromium against the exact staged package
+on loopback with canonical HTML redirects, then direct entry and offline restart.
+The old public build's Chromium probe saw 200/SW binary responses but both
+requestfinished events were missing and ERR_ABORTED was observed. Do not infer
+from canvas alone. Only accept an aborted-event observation when the genuine
+engine menu marker, 200/SW responses and complete cache marker are all verified;
+report the aborts explicitly. Any ERR_FAILED or other binary failure remains fatal.
+This tests candidate browser startup only, not physical gamepads or user saves.
