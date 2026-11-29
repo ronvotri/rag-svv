@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 import re
 import time
-from urllib.error import URLError
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 import uuid
@@ -40,7 +40,7 @@ class SameOriginRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def read_public(relative, limit):
+def read_public(relative, limit, *, metadata=False):
     request = Request(ORIGIN + "/" + relative, headers={
         "Accept-Encoding": "identity", "Cache-Control": "no-cache",
         "User-Agent": "Ragnarok-SVV-readonly-QA/1",
@@ -51,8 +51,11 @@ def read_public(relative, limit):
         require(target.scheme == "https" and target.netloc == urlsplit(ORIGIN).netloc,
                 "unexpected response origin")
         data = response.read(limit + 1)
-        require(len(data) <= limit, "response exceeds QA byte limit")
-    return data
+        require(len(data) <= limit, "response exceeds QA byte limit: " + relative)
+        info = {"final_path": target.path, "content_type": response.headers.get("Content-Type", ""),
+                "content_encoding": response.headers.get("Content-Encoding", ""),
+                "content_length": response.headers.get("Content-Length", "")}
+    return (data, info) if metadata else data
 
 
 def validate_map(manifest, expected):
@@ -102,18 +105,28 @@ def verify_http(expected, report):
     manifest = json.loads(raw)
     report["observed_version"] = manifest.get("version") if isinstance(manifest, dict) else None
     validate_map(manifest, expected)
-    verified = []
+    report["manifest_version_verified"] = True
+    verified, mismatches = [], []
     for row in manifest["static_assets"]:
-        payload = read_public(row["name"], row["size"])
-        require(len(payload) == row["size"] and
-                hashlib.sha256(payload).hexdigest() == row["sha256"],
-                "live static file differs from manifest: " + row["name"])
-        verified.append(row["name"])
+        try:
+            # Bound reads by Pages' file cap, not the expected file length.
+            # Collect the actual length/hash and canonical path on mismatch.
+            payload, info = read_public(row["name"], MAX_FILE, metadata=True)
+            actual_hash = hashlib.sha256(payload).hexdigest()
+            if len(payload) != row["size"] or actual_hash != row["sha256"]:
+                mismatches.append({"name": row["name"], "expected_size": row["size"],
+                                   "observed_size": len(payload), "expected_sha256": row["sha256"],
+                                   "observed_sha256": actual_hash, **info})
+            else:
+                verified.append(row["name"])
+        except (OSError, ValueError, HTTPError) as error:
+            mismatches.append({"name": row["name"], "error": str(error)[:180]})
     worker = read_public("godot-split-sw.js", 2 * 1024 * 1024)
-    require(worker.startswith(("// Ragnarok Pages build: " + expected + "\n").encode()),
-            "live service worker build header mismatch")
-    report.update(http_passed=True, static_files_verified=len(verified),
-                  worker_version_verified=True,
+    worker_matches = worker.startswith(("// Ragnarok Pages build: " + expected + "\n").encode())
+    report.update(http_passed=not mismatches and worker_matches,
+                  static_files_verified=len(verified),
+                  static_file_mismatches=mismatches,
+                  worker_version_verified=worker_matches,
                   split_assets={name: {"size": row["size"], "parts": len(row["parts"])}
                                 for name, row in manifest["large_assets"].items()})
     return manifest
@@ -310,8 +323,13 @@ def main():
                 "provide the full release commit SHA")
         verify_http(args.expected, report)
         if args.browser:
+            # Continue independent runtime diagnosis after a static mismatch,
+            # but only when the expected manifest AND SW build are verified.
+            require(report["worker_version_verified"], "live service worker version mismatch")
             report["stage"] = "browser"
             verify_browser(args.expected, report)
+        report["stage"] = "http_acceptance"
+        require(report["http_passed"], "published static file mismatch; see per-file diagnostics")
         report["stage"] = "complete"
     except Exception as error:
         report["error_type"] = type(error).__name__

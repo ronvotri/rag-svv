@@ -36,3 +36,10 @@ Tiếp theo sau QA: sửa lỗi quan sát được trên nhánh riêng; bổ sun
 Save trong hồ sơ trình duyệt cô lập, kiểm tra mobile/tay cầm và co-op thiết bị
 thật. Đối chiếu danh sách chuỗi chưa dịch trên client 0.2.13 thay vì dùng
 thống kê prototype cũ. Không phát hành lại bản hiện tại chỉ để chạy QA.
+
+QA #1: runner confirmed asset-map version 111e824 exactly; HTTP probe stopped
+at a static response larger than expected before identifying its filename.
+Next revision records canonical URL path, observed and expected length/hash,
+and response encoding for each mismatch. The Chromium probe can diagnose the
+same verified deployment even after an HTTP mismatch, but the overall gate
+still fails if any static asset is inconsistent. No production fix assumed.

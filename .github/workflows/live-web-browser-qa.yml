@@ -41,6 +41,8 @@ jobs:
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
       - name: Verify live Pages manifest and static shell
+        id: http
+        continue-on-error: true
         run: python midgard-offline/review/run-live-web-qa.py --expected "${{ steps.expected.outputs.sha }}" --output midgard-offline/work/live-web-http-qa.json
       - name: Install isolated Chromium test runtime
         run: |
@@ -48,6 +50,9 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Exercise real browser startup, direct entry and offline restart
         run: python midgard-offline/review/run-live-web-qa.py --expected "${{ steps.expected.outputs.sha }}" --browser
+      - name: Enforce independent HTTP acceptance
+        if: always() && steps.http.outcome != 'success'
+        run: exit 1
       - name: Upload metadata only
         if: always()
         uses: actions/upload-artifact@v4
