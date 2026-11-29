@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Actual isolated Godot host/guest. Never use a player's existing user folder."""
+import argparse
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import time
+import sys
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main():
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8')
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--project', required=True, type=Path)
+    parser.add_argument('--godot', required=True, type=Path)
+    parser.add_argument('--activity', choices=['adventure', 'festival', 'world_boss'], default='adventure')
+    parser.add_argument('--disconnect', action='store_true', help='Verify host loss during an Emp/boss activity')
+    parser.add_argument('--work', type=Path, default=ROOT / 'work/wave35')
+    args = parser.parse_args()
+    project = args.project.resolve(strict=True)
+    if 'work' not in project.parts or not (project / 'project.godot').is_file():
+        raise ValueError('Co-op runtime QA requires a disposable prepared project under work/')
+    args.work.mkdir(parents=True, exist_ok=True)
+    work = args.work / ('coop-' + args.activity + '-' + uuid.uuid4().hex[:10])
+    work.mkdir()
+    scene = 'svv_local_coop_runtime_qa'
+    shutil.copyfile(ROOT / 'review/local-coop-runtime-qa.gd', project / (scene + '.gd'))
+    (project / (scene + '.tscn')).write_text('[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://' + scene + '.gd" id="1"]\n[node name="CoopRuntimeQA" type="Node"]\nscript = ExtResource("1")\n', encoding='utf-8')
+    processes = []
+    logs = []
+    try:
+        for side in ['host', 'guest']:
+            user = work / side
+            (user / 'VotriValley/MidgardSVVOffline/save_snapshots').mkdir(parents=True)
+            (user / 'VotriValley/MidgardSVVMVPPreview/save_snapshots').mkdir(parents=True)
+            log = (work / (side + '.log')).open('w', encoding='utf-8')
+            logs.append(log)
+            env = dict(os.environ, APPDATA=str(user), XDG_DATA_HOME=str(user))
+            command = [str(args.godot.resolve()), '--headless', '--path', str(project),
+                'res://' + scene + '.tscn', '--', '--offline-test', '--no-native', '--coop-side=' + side,
+                '--coop-files=' + str(work), '--coop-activity=' + args.activity]
+            if args.disconnect:
+                command.append('--coop-disconnect-test')
+            processes.append(subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT))
+        deadline = time.monotonic() + 360
+        while time.monotonic() < deadline and any(p.poll() is None for p in processes):
+            time.sleep(0.25)
+        for p in processes:
+            if p.poll() is None:
+                p.terminate()
+                p.wait(timeout=10)
+        for log in logs:
+            log.close()
+        for suffix in ['.gd', '.tscn']:
+            (project / (scene + suffix)).unlink(missing_ok=True)
+        failed = False
+        for side, p in zip(['host', 'guest'], processes):
+            lines = (work / (side + '.log')).read_text(encoding='utf-8', errors='replace').splitlines()
+            for i, line in enumerate(lines):
+                if 'COOP_RUNTIME_QA' in line or 'SCRIPT ERROR' in line:
+                    print(line.encode('ascii', errors='backslashreplace').decode())
+                    if 'SCRIPT ERROR' in line:
+                        print('\n'.join(lines[i + 1:i + 4]))
+            if p.returncode != 0 or not any('COOP_RUNTIME_QA COMPLETE' in line for line in lines) or any('SCRIPT ERROR' in line or ' FAIL ' in line for line in lines):
+                failed = True
+        print('COOP_QA_LOGS', work)
+        raise SystemExit(1 if failed else 0)
+    finally:
+        for p in processes:
+            if p.poll() is None:
+                p.terminate()
+                p.wait(timeout=10)
+        for log in logs:
+            log.close()
+
+
+if __name__ == '__main__':
+    main()

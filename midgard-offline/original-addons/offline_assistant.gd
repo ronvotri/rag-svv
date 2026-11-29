@@ -112,6 +112,13 @@ func _ready() -> void:
 	status.add_theme_font_size_override("font_size", 14)
 	status.add_theme_color_override("font_color", Color("cbded8"))
 	column.add_child(status)
+	var coop_button := Button.new()
+	coop_button.text = "Co-op cùng Wi-Fi · Mời bạn thật"
+	coop_button.custom_minimum_size.y = 40
+	coop_button.pressed.connect(func():
+		_close()
+		get_node("/root/SVVLocalCoop").open_menu())
+	column.add_child(coop_button)
 	for key in GameData.CLASSES:
 		available_ids.append(str(key))
 	available_ids.sort()
@@ -311,7 +318,7 @@ func _process(delta: float) -> void:
 	# This is a pre-adventure party setup control, not a gameplay HUD item.
 	# Hide it as soon as a battle starts, restore it in town/lobby.
 	open_button.visible = (world == null or not world.running)
-	if world == null or not world.running:
+	if world == null or not world.running or world.net.is_client():
 		support_cooldown_seconds = 0.0
 		support_world_id = 0
 		return
@@ -330,7 +337,7 @@ func _process(delta: float) -> void:
 func _try_support_heal(world: World) -> bool:
 	# Support only NPC party members, not the human Acolyte. No effect when
 	# the Acolyte is downed, the battle is over, or the party is healthy.
-	if world == null or not world.running:
+	if world == null or not world.running or world.net.is_client():
 		return false
 	# The upstream 0.2.0 BotHero's runtime class_id does not reliably
 	# identify its original chosen class. The offline roster remains authoritative.
@@ -341,6 +348,12 @@ func _try_support_heal(world: World) -> bool:
 	if support_slot < 0 or support_slot + 1 >= world.heroes.size():
 		return false
 	var acolyte: Player = world.heroes[support_slot + 1]
+	# The bot roster can be truncated to make room for human peers. Never heal
+	# through a human occupying the old saved Acolyte slot.
+	if not is_instance_valid(acolyte) or not acolyte.input is HeroInput.BotHero:
+		return false
+	if str(acolyte.get_meta("svv_bot_class", "acolyte")) != "acolyte":
+		return false
 	if acolyte == null or not is_instance_valid(acolyte) or acolyte.downed or acolyte.hp <= 0.0:
 		return false
 	var recipient: Player = null

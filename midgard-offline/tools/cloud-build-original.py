@@ -387,6 +387,7 @@ def build(target):
     translation = own_tool("localize_original").localize(project, ROOT / "patches/vi-ui.json", fonts / "NotoSans-Regular.ttf", fonts / "NotoSans-Bold.ttf")
     shutil.copyfile(fonts / "OFL.txt", project / "assets/ro/fonts/NotoSans-OFL.txt")
     own_tool("install-original-assistant").install(project)
+    own_tool("patch-local-coop-activities").apply_menus(project)
     # Enable temporary Cole/Haneul Town visuals only in an explicitly opted-in
     # Web preview export. Never activate this for normal production builds.
     if target == "web" and os.environ.get("SVV_WEB_NPC_QA") == "1":

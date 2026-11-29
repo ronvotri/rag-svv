@@ -1,5 +1,10 @@
 # Tiếp tục bằng ChatGPT web và GitHub
 
+> **Co-op — 29/11/2026:** phần đang làm tiếp nằm trên `feature/offline-wifi-coop`,
+> dựa trên nhánh 0.2.13 bên dưới. Có phiêu lưu, Emp và World Boss riêng;
+> xem [ghép Wi-Fi và bàn giao](OFFLINE_WIFI_COOP.md). Không ghi đè nhánh Cloud
+> cũ hoặc save. Bản công khai chỉ đổi sau nghiệm thu/deploy riêng.
+
 > **Tiếp tục Cloud — 2026-11-29:** nhánh đang nâng nền là `feature/wave35-native-upstream-0213`, draft PR #25 (ghép lên Wave 35). Nền chính thức đã kiểm tra: **0.2.13**. Bản chơi công khai vẫn 0.2.11 cho đến khi bản candidate được nghiệm thu. Dùng workflow **Wave 35 - 0.2.13 Web candidate**; không chạy pipeline nền 0.2.0/chuỗi vá cũ để build nhánh này. Xem [ghi chú UI/tay cầm và bàn giao](CONTROLLER_UI_CLOUD_HANDOFF.md). Hướng dẫn legacy bên dưới được giữ để tra cứu các nhánh cũ.
 
 

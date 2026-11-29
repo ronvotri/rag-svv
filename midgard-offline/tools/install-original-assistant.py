@@ -20,6 +20,18 @@ def install(project):
     pad_patch = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pad_patch)
     pad_patch.apply(project)
+    for own_name in ("local_coop", "local_coop_code", "coop_rewards", "coop_activities"):
+        shutil.copyfile(source.parent / (own_name + ".gd"), destination.parent / (own_name + ".gd"))
+    for tool_name in ("patch-local-coop-party", "patch-local-coop-activities", "install-webrtc-native"):
+        coop_spec = importlib.util.spec_from_file_location(tool_name.replace("-", "_"), Path(__file__).with_name(tool_name + ".py"))
+        coop_tool = importlib.util.module_from_spec(coop_spec)
+        coop_spec.loader.exec_module(coop_tool)
+        if tool_name == "install-webrtc-native":
+            coop_tool.install(project)
+        elif tool_name == "patch-local-coop-activities":
+            coop_tool.apply(project, include_menus=False)
+        else:
+            coop_tool.apply(project)
     # Authored, style-consistent 4x3 headshot atlas (11 party members + crest).
     # Verify source asset bytes before including them in Windows/Web exports.
     portraits = source.parent / "friend_portraits.jpg"
@@ -129,6 +141,8 @@ def install(project):
     block = text[start:end]
     for registration in (
         'SVVAssistant="*res://addons/svv_offline/offline_assistant.gd"',
+        'SVVLocalCoop="*res://addons/svv_offline/local_coop.gd"',
+        'SVVCoopActivities="*res://addons/svv_offline/coop_activities.gd"',
         'SVVMiraTown="*res://addons/svv_offline/mira_town.gd"',
         'SVVCompanionTown="*res://addons/svv_offline/companions_town.gd"',
         'SVVOfflineEvents="*res://addons/svv_offline/offline_events.gd"',

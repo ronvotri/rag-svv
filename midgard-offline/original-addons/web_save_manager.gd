@@ -398,6 +398,11 @@ func _rollback_web_rescue() -> bool:
 func _apply_import(bytes: PackedByteArray) -> void:
 	if import_in_progress:
 		return
+	var coop: Node = get_node_or_null("/root/SVVLocalCoop")
+	var activities: Node = get_node_or_null("/root/SVVCoopActivities")
+	if (is_instance_valid(coop) and coop.get("active") == true) or (is_instance_valid(activities) and (activities.get("active") == true or activities.get("pending") == true or activities.has_pending_reward())):
+		_alert("Hãy rời phòng và chờ ghi xong thưởng trước khi nhập save. Save hiện tại được giữ nguyên.")
+		return
 	var scene := get_tree().current_scene
 	if scene is World and (scene as World).running:
 		_alert("Hãy về Prontera trước khi nhập hoặc khôi phục save.")

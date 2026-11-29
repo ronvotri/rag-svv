@@ -287,7 +287,24 @@ def prepare(source: Path, output: Path, vi_catalog: Path | None = None) -> dict:
         "_ask_notes": "pass",
         "show_login": "show_class_select()",
     })
-    patch("scripts/net/net_sync.gd", {"eos": "return null", "host": "return false", "join": "return false"})
+    # Keep native synchronization behind an injected local WebRTC transport.
+    # Empty-address/default ENet calls and publisher account paths stay closed.
+    patch("scripts/net/net_sync.gd", {
+        "eos": "return null",
+        "host": '\n'.join([
+            'if not peer is WebRTCMultiplayerPeer or world.running or mode != "":',
+            '\treturn false', '_pieces.clear()', 'mode = "host"',
+            '_enet = false', '_epic = false', '_relay = false', '_host_port = 0',
+            'multiplayer.multiplayer_peer = peer', 'roster_changed.emit()', 'return true',
+        ]),
+        "join": '\n'.join([
+            'if not peer is WebRTCMultiplayerPeer or world.running or mode != "" or not GameData.CLASSES.has(class_id) or not Save.class_unlocked(class_id):',
+            '\treturn false', 'my_class = class_id', '_pieces.clear()', 'mode = "client"',
+            '_enet = false', '_epic = false', '_relay = false', '_welcomed = false',
+            '_hello_t = 0.0', '_wait_t = 0.0',
+            'multiplayer.multiplayer_peer = peer', 'return true',
+        ]),
+    })
     patch("scripts/net/town_channel.gd", {"join_enet": "return false"})
     patch("scripts/net/channel_bot.gd", {"connect_now": "pass"})
     # The original test --coop flag resets profiles. Use a permanent, isolated

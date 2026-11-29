@@ -763,6 +763,11 @@ func _bind_native_mvp_card(owner: Node, class_id: String) -> void:
 
 
 func _open_shared_mvp_picker(owner: Node) -> void:
+	# Existing explicit QA retains its old isolated MVP fixture. Players use
+	# the real local raid/reward adapter, including the existing Web namespace.
+	if not OS.get_cmdline_user_args().has("--offline-mvp-menu-preview"):
+		get_node("/root/SVVCoopActivities").open_boss_menu()
+		return
 	if not _shared_mvp_context(owner) or mvp_launching or not is_instance_valid(shared_mvp_button) or not shared_mvp_button.is_visible_in_tree() or str(owner.get("_mode")) != shared_mvp_hub_mode:
 		return
 	if not is_instance_valid(shared_mvp_dialog):

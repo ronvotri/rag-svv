@@ -31,7 +31,7 @@ class NativeGameplayAcceptance(unittest.TestCase):
                        'select.pressed.emit()', 'encounter.call("begin")',
                        'encounter.call("score")', 'festival_sixty_second_timer_not_shortened',
                        'festival_record_and_build_survive_profile_reload',
-                       'activities_preserve_wallet_inventory_cards_and_class_progress'):
+                       'activities_preserve_progress_except_verified_reward'):
             self.assertIn(marker, source)
         self.assertNotIn('Save.data[', source)
         self.assertIsNone(re.search(r'Save\.data\.[A-Za-z_]\w*\s*=', source))

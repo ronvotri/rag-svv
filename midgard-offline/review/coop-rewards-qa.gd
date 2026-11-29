@@ -1,0 +1,144 @@
+extends SceneTree
+## Standalone real-Godot rules + transaction contract probe. Uses a Save double,
+## not an actual player profile; native encrypted Save persistence is separate QA.
+const Rules = preload("res://addons/svv_offline/coop_rewards.gd")
+var failures: Array[String] = []
+
+class SaveDouble extends Node:
+	signal changed
+	var _name := "profile_offline_test"
+	var _dirty := false
+	var fail_flush := false
+	var data: Dictionary = {"zeny": 0, "settings": {}, "stats": {"zeny_earned": 0}, "materials": {}}
+	var stored: Dictionary = {}
+	var flushes := 0
+	func flush() -> void:
+		flushes += 1
+		if _dirty and not fail_flush:
+			stored = data.duplicate(true)
+			_dirty = false
+
+class ImportDouble extends Node:
+	var import_in_progress := true
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(ok: bool, label: String) -> void:
+	print("COOP_REWARDS_QA ", "PASS " if ok else "FAIL ", label)
+	if not ok:
+		failures.append(label)
+
+
+func _token(day: int, nonce: int) -> String:
+	return "%08x%024x" % [day, nonce]
+
+
+func _profile() -> Dictionary:
+	return {"zeny": 1234, "settings": {"music": 0.7}, "stats": {"zeny_earned": 50, "kills": 8}, "materials": {"other": 99}, "classes": {"mage": {"level": 19}}}
+
+
+func _festival() -> Dictionary:
+	return {"completed": true, "seconds": 60.0, "checks": 3, "damage": 9123.0, "humans": 1, "bots": 3}
+
+
+func _boss() -> Dictionary:
+	return {"victory": true, "native_death": true, "boss_id": "baphomet", "boss_hp": 0.0, "player_alive": true, "humans": 2, "bots": 2}
+
+
+func _run() -> void:
+	const DAY := 20000
+	var profile: Dictionary = _profile()
+	var before: Dictionary = profile.duplicate(true)
+	var first: Dictionary = Rules.plan(profile, "festival", _token(DAY, 1), _festival(), DAY)
+	_check(first.get("ok", false) and first.reward.zeny == 15000 and first.profile.materials.oridecon == 3, "festival_first_payout")
+	_check(profile == before, "pure_plan_preserves_input")
+	_check(first.profile.classes == before.classes and first.profile.settings.music == before.settings.music and first.profile.materials.other == 99 and first.profile.stats.kills == 8, "preserve_unrelated_progress")
+	_check(first.profile.stats.zeny_earned == 15050, "native_earned_stat")
+	_check(not Rules.plan(first.profile, "festival", _token(DAY, 1), _festival(), DAY).ok, "same_result_no_double_pay")
+	_check(not Rules.plan(first.profile, "world_boss", _token(DAY, 1), _boss(), DAY).ok, "cross_activity_token_replay_rejected")
+	var current: Dictionary = first.profile
+	for i in range(2, 6):
+		var repeat_result: Dictionary = Rules.plan(current, "festival", _token(DAY, i), _festival(), DAY)
+		_check(repeat_result.get("ok", false) and repeat_result.reward.zeny == 1500, "festival_repeat_" + str(i))
+		current = repeat_result.profile
+	_check(current.zeny == 1234 + 21000 and current.materials.oridecon == 7, "festival_daily_bound")
+	_check(Rules.plan(current, "festival", _token(DAY, 6), _festival(), DAY).reason == "daily_cap", "sixth_run_no_payout")
+	var wb: Dictionary = Rules.plan(current, "world_boss", _token(DAY, 7), _boss(), DAY)
+	_check(wb.get("ok", false) and wb.reward.zeny == 30000 and wb.reward.materials.enriched_oridecon == 1, "boss_first_independent_daily_cap")
+	var boss_alt: Dictionary = _boss()
+	boss_alt.boss_id = "osiris"
+	var alt: Dictionary = Rules.plan(wb.profile, "world_boss", _token(DAY, 8), boss_alt, DAY)
+	_check(alt.get("ok", false) and alt.reward.zeny == 3000 and not alt.reward.materials.has("enriched_oridecon"), "different_boss_not_extra_first_reward")
+	var team: Dictionary = _festival()
+	team.humans = 4
+	team.bots = 0
+	_check(Rules.plan(profile, "festival", _token(DAY, 9), team, DAY).reward == first.reward, "humans_or_bots_do_not_multiply_wallet")
+	for bad in ["cancelled", "seconds", "checks", "damage", "humans", "bots", "completed"]:
+		var invalid: Dictionary = _festival()
+		match bad:
+			"cancelled": invalid.cancelled = true
+			"seconds": invalid.seconds = 59.9
+			"checks": invalid.checks = 0
+			"damage": invalid.damage = NAN
+			"humans": invalid.humans = "1"
+			"bots": invalid.bots = 4
+			"completed": invalid.completed = "true"
+		_check(not Rules.plan(profile, "festival", _token(DAY, 10), invalid, DAY).ok, "invalid_festival_" + bad)
+	for bad in ["cancelled", "native_death", "boss_id", "boss_hp", "player_alive", "victory"]:
+		var invalid: Dictionary = _boss()
+		match bad:
+			"cancelled": invalid.cancelled = true
+			"native_death": invalid.native_death = false
+			"boss_id": invalid.boss_id = "poring"
+			"boss_hp": invalid.boss_hp = 1.0
+			"player_alive": invalid.player_alive = false
+			"victory": invalid.victory = false
+		_check(not Rules.plan(profile, "world_boss", _token(DAY, 11), invalid, DAY).ok, "invalid_boss_" + bad)
+	for token in ["", "x".repeat(32), _token(DAY - 2, 1), _token(DAY + 1, 1)]:
+		_check(not Rules.plan(profile, "festival", token, _festival(), DAY).ok, "invalid_or_expired_token_" + str(token.length()))
+	_check(not Rules.plan(profile, "festival", "", _festival(), 0).ok, "invalid_token_at_epoch")
+	var midnight: Dictionary = Rules.plan(profile, "festival", _token(DAY - 1, 12), _festival(), DAY)
+	_check(midnight.get("ok", false) and midnight.day == DAY - 1, "midnight_run_uses_start_day")
+	_check(not Rules.plan(midnight.profile, "festival", _token(DAY - 1, 13), _festival(), DAY - 1).ok, "clock_back_rejected")
+	var next_day: Dictionary = Rules.plan(current, "festival", _token(DAY + 1, 1), _festival(), DAY + 1)
+	_check(next_day.get("ok", false) and next_day.reward.zeny == 15000, "next_day_first_reward")
+	var third_day: Dictionary = Rules.plan(next_day.profile, "festival", _token(DAY + 2, 1), _festival(), DAY + 2)
+	_check(third_day.get("ok", false) and third_day.profile.settings[Rules.KEY].days.size() <= 2 and not third_day.profile.settings[Rules.KEY].days.has(str(DAY)), "ledger_bounded_to_two_days")
+	var overflow: Dictionary = profile.duplicate(true)
+	overflow.zeny = Rules.MAX_BALANCE
+	_check(not Rules.plan(overflow, "festival", _token(DAY, 14), _festival(), DAY).ok, "wallet_overflow_rejected")
+	overflow = profile.duplicate(true)
+	overflow.materials.oridecon = Rules.MAX_BALANCE
+	_check(not Rules.plan(overflow, "festival", _token(DAY, 14), _festival(), DAY).ok, "material_overflow_rejected")
+	var corrupt: Dictionary = first.profile.duplicate(true)
+	corrupt.settings[Rules.KEY].days[str(DAY)].festival.count = 5
+	_check(not Rules.plan(corrupt, "festival", _token(DAY, 14), _festival(), DAY).ok, "corrupt_ledger_rejected")
+	var generated: String = Rules.new_token(DAY * 86400)
+	_check(generated.length() == 32 and Rules.plan(profile, "festival", generated, _festival(), DAY).ok, "generated_token_accepted")
+	var save := SaveDouble.new()
+	root.add_child(save)
+	save.data = profile.duplicate(true)
+	var settled: Dictionary = Rules.settle(save, "festival", _token(DAY, 15), _festival(), DAY * 86400)
+	_check(settled.get("ok", false) and save.stored.zeny == 16234 and save.stored.settings[Rules.KEY].days[str(DAY)].festival.tokens.has(_token(DAY, 15)), "transaction_wallet_and_receipt_same_flush")
+	_check(not settled.has("profile") and not Rules.settle(save, "festival", _token(DAY, 15), _festival(), DAY * 86400).ok, "settle_replay_no_profile_leak")
+	var stored_before: Dictionary = save.stored.duplicate(true)
+	save.fail_flush = true
+	var failed: Dictionary = Rules.settle(save, "world_boss", _token(DAY, 16), _boss(), DAY * 86400)
+	_check(not failed.ok and failed.reason == "save_failed" and save.data == stored_before and save.stored == stored_before, "failed_flush_rolls_back_all_fields")
+	save.fail_flush = false
+	var retried: Dictionary = Rules.settle(save, "world_boss", _token(DAY, 16), _boss(), DAY * 86400)
+	_check(retried.get("ok", false) and save.stored.zeny == 46234, "failed_transaction_same_token_retry")
+	var importer := ImportDouble.new()
+	importer.name = "SVVSaveManager"
+	root.add_child(importer)
+	_check(Rules.settle(save, "world_boss", _token(DAY, 17), _boss(), DAY * 86400).reason == "import_in_progress", "import_guard")
+	root.remove_child(importer)
+	importer.free()
+	save._name = "profile"
+	_check(Rules.settle(save, "world_boss", _token(DAY, 17), _boss(), DAY * 86400).reason == "wrong_profile", "original_profile_blocked")
+	save.free()
+	print("COOP_REWARDS_QA COMPLETE errors=", failures.size())
+	quit(0 if failures.is_empty() else 1)
