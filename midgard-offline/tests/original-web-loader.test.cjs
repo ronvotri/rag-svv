@@ -84,6 +84,9 @@ async function simulate(assetBytes, assetParts, extra = {}) {
           async put(uri, response) {
             if (extra.failCachePut) throw new Error('Simulated cache quota exhaustion');
             const bytes = await response.arrayBuffer();
+            if (name === 'svv-game-chunks-v1' && extra.chunkCacheDelayMs) {
+              await new Promise(resolve => setTimeout(resolve, extra.chunkCacheDelayMs));
+            }
             memory.set(typeof uri === 'string' ? uri : uri.url, {
               bytes: new Uint8Array(bytes), options: { status: response.status, headers: [...response.headers] },
               redirected: response.redirected
@@ -328,6 +331,30 @@ test('an old cached redirected game response is normalized on offline navigation
     assert.equal(await response.text(), shell['game.html']);
   }
   assert.deepEqual([...stores.keys()].sort(), ['svv-game-chunks-v1', 'svv-game-offline-metadata-v2', 'svv-game-shell-v2-' + app.manifest.version].sort());
+});
+
+test('the complete cache marker exists before a Content-Length consumer can cancel after its final byte', async () => {
+  const bytes = Uint8Array.from({ length: 64 }, (_, i) => i);
+  const app = await simulate(bytes, [bytes.slice(0, 19), bytes.slice(19)], {
+    enableCache: true, staticFiles: completeShell('ready'), chunkCacheDelayMs: 30
+  });
+  await app.lifecycle('install');
+  const response = await app.request('index.wasm');
+  const reader = response.body.getReader();
+  let received = 0;
+  while (received < bytes.length) {
+    const value = await reader.read();
+    assert.equal(value.done, false);
+    received += value.value.byteLength;
+  }
+  assert.equal(received, bytes.length);
+  const metadata = app.cacheStores.get('svv-game-offline-metadata-v2');
+  const ready = metadata.get('https://ragnarok.example/__svv_offline_ready__');
+  assert.ok(ready, 'complete cache marker must exist before last byte is exposed');
+  assert.equal(JSON.parse(Buffer.from(ready.bytes).toString()).version, app.manifest.version);
+  await reader.cancel();
+  app.network.offline = true;
+  assert.deepEqual(Buffer.from(await (await app.request('index.wasm')).arrayBuffer()), Buffer.from(bytes));
 });
 
 test('a restarted worker loads verified manifest, HTML, JS and all binary parts with network offline', async () => {

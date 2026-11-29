@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -94,6 +95,20 @@ def main():
             report["build_stages"] = stages
             report["script_error_count"] = error_count
             report["build_returncode"] = result.returncode
+            if result.returncode or error_count:
+                private_log = log_path.read_text(encoding="utf-8", errors="replace")
+                report["script_diagnostic_locations"] = preflight.diagnostic_locations(private_log)
+                # Only fixed compiler categories and authored add-on paths.
+                # Do not publish raw recovered script, arguments or error logs.
+                diagnostics = []
+                for match in re.finditer(
+                    r"SCRIPT ERROR:\s*(Parse Error|Compile Error|Invalid call|Invalid assignment|Invalid access)[^\r\n]*[\r\n]+[^\r\n]*res://(addons/svv_offline/[A-Za-z0-9_./-]+\.gd):(\d+)",
+                    private_log):
+                    category, path, line = match.groups()
+                    row = {"category": category, "path": path, "line": int(line)}
+                    if ".." not in Path(path).parts and row not in diagnostics:
+                        diagnostics.append(row)
+                report["authored_script_diagnostics"] = diagnostics[:40]
             if result.returncode or error_count:
                 raise ValueError("Web export failed")
             report["stage"] = "verify_export"

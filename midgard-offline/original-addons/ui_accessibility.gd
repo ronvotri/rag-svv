@@ -151,11 +151,11 @@ func _rebind_publisher() -> void:
 # Controls on different CanvasLayers must be compared in the same viewport
 # coordinate space, including canvas translation/scaling (not global_rect).
 func _viewport_bounds(control: Control) -> Rect2:
-	var transform: Transform2D = control.get_global_transform_with_canvas()
-	var bounds := Rect2(transform * Vector2.ZERO, Vector2.ZERO)
-	for corner in [Vector2(control.size.x, 0.0), Vector2(0.0, control.size.y), control.size]:
-		bounds = bounds.expand(transform * corner)
-	return bounds
+	var canvas_xform: Transform2D = control.get_global_transform_with_canvas()
+	var bounds: Rect2 = Rect2(canvas_xform * Vector2.ZERO, Vector2.ZERO)
+	bounds = bounds.expand(canvas_xform * Vector2(control.size.x, 0.0))
+	bounds = bounds.expand(canvas_xform * Vector2(0.0, control.size.y))
+	return bounds.expand(canvas_xform * control.size)
 
 
 func _native_toolbar_rects() -> Array[Rect2]:
@@ -217,7 +217,11 @@ func _layout() -> void:
 	var town: bool = world != null and world.menus != null and str(world.menus.mode()) in ["town", "closed"]
 	var occupied: Array[Rect2] = _native_toolbar_rects()
 	var preferred: int = 2 if screen.x < 850.0 or town else 4
-	var layouts: Array[int] = [preferred, 1] if preferred == 2 else [4, 2, 1]
+	var layouts: Array[int] = []
+	layouts.append(preferred)
+	if preferred == 4:
+		layouts.append(2)
+	layouts.append(1)
 	SVVSaveManager.open_button.text = "Sao lưu"
 	for columns in layouts:
 		toolbar.columns = columns

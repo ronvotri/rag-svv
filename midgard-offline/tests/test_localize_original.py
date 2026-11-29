@@ -794,6 +794,22 @@ class OriginalLocalization(unittest.TestCase):
                 self.assertEqual(output[english], vietnamese)
             self.assertEqual(report["authored_vietnamese_entries"], len(rows))
 
+    def test_0213_focused_update_batch_065(self):
+        patches = MODULE_PATH.parents[1] / "patches"
+        rows = json.loads((patches / "vi-ui-batch-065.json").read_text(encoding="utf-8"))
+        merged = locale.load_translations(patches / "vi-ui.json")
+        self.assertEqual(len(rows), 11)
+        for english, vietnamese in rows.items():
+            with self.subTest(english=english):
+                self.assertEqual(merged[english], vietnamese)
+                self.assertNotEqual(english, vietnamese)
+                self.assertEqual(locale.placeholders(english), locale.placeholders(vietnamese))
+                self.assertEqual(english.count("%%"), vietnamese.count("%%"))
+        for name in ("Fire Wall", "Back Stab", "Sandman", "Star Crumb", "Base Lv"):
+            self.assertNotIn(name, rows)
+            self.assertTrue(any(name in original and name in localized for original, localized in rows.items()))
+        self.assertEqual(rows["Star Transfer"], "Chuyển sao")
+
     def test_literal_percent_is_not_printf_argument(self):
         src = ("The orange bar under your HP is your forge: your hits heat the "
                "weapon and when it fills it goes +1. Past the safe limit it "

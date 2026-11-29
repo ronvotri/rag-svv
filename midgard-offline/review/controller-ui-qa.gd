@@ -36,11 +36,11 @@ func _press_key(code: int) -> void:
 
 func _qa_viewport_bounds(control: Control) -> Rect2:
 	# Independent check using the four corners in viewport coordinates.
-	var transform: Transform2D = control.get_global_transform_with_canvas()
-	var p0: Vector2 = transform * Vector2.ZERO
-	var p1: Vector2 = transform * Vector2(control.size.x, 0.0)
-	var p2: Vector2 = transform * Vector2(0.0, control.size.y)
-	var p3: Vector2 = transform * control.size
+	var canvas_xform: Transform2D = control.get_global_transform_with_canvas()
+	var p0: Vector2 = canvas_xform * Vector2.ZERO
+	var p1: Vector2 = canvas_xform * Vector2(control.size.x, 0.0)
+	var p2: Vector2 = canvas_xform * Vector2(0.0, control.size.y)
+	var p3: Vector2 = canvas_xform * control.size
 	return Rect2(p0, Vector2.ZERO).expand(p1).expand(p2).expand(p3)
 
 

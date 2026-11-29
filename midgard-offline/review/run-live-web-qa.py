@@ -188,6 +188,27 @@ BOOT_READY = """() => {
 }"""
 
 
+def offline_marker(page):
+    return page.evaluate("""async () => {
+        const response = await caches.match(new URL('./__svv_offline_ready__', location.href),
+            {cacheName:'svv-game-offline-metadata-v2'});
+        return response ? (await response.json()).version : null;
+    }""")
+
+
+def wait_offline_marker(page, expected, timeout=60):
+    # Resolve each async JS read explicitly; never mistake a Promise object
+    # returned by an async wait predicate for the marker itself.
+    deadline = time.monotonic() + timeout
+    while True:
+        actual = offline_marker(page)
+        if actual == expected:
+            return actual
+        if time.monotonic() >= deadline:
+            raise ValueError("complete offline cache marker missing or wrong version")
+        page.wait_for_timeout(250)
+
+
 def browser_boot(context, entry, expected, phase):
     page = context.new_page()
     finished = set()
@@ -239,11 +260,7 @@ def browser_boot(context, entry, expected, phase):
             aborted = {x["asset"] for x in failures if x["reason"] == "net::ERR_ABORTED"}
             require(missing_finished <= aborted,
                     "Godot binary requests neither finished nor reported an abort")
-            page.wait_for_function("""async version => {
-                const response = await caches.match(new URL('./__svv_offline_ready__', location.href),
-                    {cacheName:'svv-game-offline-metadata-v2'});
-                return !!response && (await response.json()).version === version;
-            }""", arg=expected, timeout=60_000)
+            phase["verified_offline_marker"] = wait_offline_marker(page, expected)
             phase["engine_and_complete_cache_verified_after_abort"] = True
         phase["binary_requestfinished_verified"] = not missing_finished
         version = page.evaluate("""async () => {
@@ -296,21 +313,13 @@ def verify_browser(expected, report):
             cold = phases["cold_root"] = {}
             page = browser_boot(context, "/", expected, cold)
             # The offline marker is written only after every shell/chunk is cached.
-            marker = page.evaluate("""async () => {
-                const response = await caches.match(new URL('./__svv_offline_ready__', location.href),
-                    {cacheName:'svv-game-offline-metadata-v2'});
-                return response ? (await response.json()).version : null;
-            }""")
+            marker = wait_offline_marker(page, expected)
             report["offline_ready_version"] = marker
             page.close()
 
             warm = phases["warm_direct_entry"] = {}
             page = browser_boot(context, "/game.html", expected, warm)
-            marker = page.evaluate("""async () => {
-                const response = await caches.match(new URL('./__svv_offline_ready__', location.href),
-                    {cacheName:'svv-game-offline-metadata-v2'});
-                return response ? (await response.json()).version : null;
-            }""")
+            marker = wait_offline_marker(page, expected)
             report["offline_ready_version"] = marker
             require(marker == expected, "complete offline cache was not observed")
             context.set_offline(True)

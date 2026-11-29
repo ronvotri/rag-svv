@@ -255,10 +255,12 @@ function createPartStream(asset, start, end, writeCache = true) {
   let delivered = 0;
   let abortController = null;
   let cacheWrite = null;
+  let cancelled = false;
   const expected = end - start + 1;
 
   async function pump(controller) {
       try {
+        if (cancelled) return;
         if (delivered >= expected) {
           controller.close();
           return;
@@ -310,28 +312,35 @@ function createPartStream(asset, start, end, writeCache = true) {
         if (sliceStart <= sliceEnd) {
           const cropped = data.subarray(sliceStart - chunkStart, sliceEnd - chunkStart + 1);
           delivered += cropped.byteLength;
-          controller.enqueue(cropped);
-        }
-        if (delivered >= expected) {
-          // Complete the last part's disk write before closing the stream.
-          // This makes the very next launch reuse this part with no network.
-          if (cacheWrite) await cacheWrite;
-          cacheWrite = null;
-          if (partReader) partReader.cancel().catch(() => {});
-          if (abortController) abortController.abort();
-          partReader = null;
-          if (writeCache) await markOfflineReady();
-          controller.close();
+          if (delivered >= expected) {
+            // A Content-Length consumer may cancel immediately after receiving
+            // the final byte. Finish the clone's cache write and readiness
+            // bookkeeping BEFORE exposing that byte, rather than after enqueue.
+            if (cacheWrite) await cacheWrite;
+            cacheWrite = null;
+            if (cancelled) return;
+            if (partReader) partReader.cancel().catch(() => {});
+            if (abortController) abortController.abort();
+            partReader = null;
+            abortController = null;
+            if (writeCache) await markOfflineReady();
+            if (cancelled) return;
+            controller.enqueue(cropped);
+            controller.close();
+          } else {
+            controller.enqueue(cropped);
+          }
         }
       } catch (error) {
         if (partReader) partReader.cancel().catch(() => {});
         if (abortController) abortController.abort();
-        controller.error(error);
+        if (!cancelled) controller.error(error);
       }
   }
   return new ReadableStream({
     pull: pump,
     cancel() {
+      cancelled = true;
       if (partReader) partReader.cancel().catch(() => {});
       if (abortController) abortController.abort();
     }

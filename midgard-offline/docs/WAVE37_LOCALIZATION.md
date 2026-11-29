@@ -39,3 +39,22 @@ kiểm tra lại sau resize. Không coi thử nghiệm kích thước Xvfb là t
 thật. Chạy đồng thời live Web QA đọc manifest #23 và candidate 0.2.13;
 chưa kết luận pass cho tới khi log thực tế có kết quả. Rà catalog còn chờ
 QA #26 trên nhánh localization, sau đó tiếp tục các khóa thiếu xác minh.
+
+## QA #26 / Candidate #10 / Live #4
+QA #26 verified all five batch 064 entries against recovered 0.2.13 IDs.
+Catalog: 8585 IDs, 5207 authored Vietnamese entries, 877 protected English,
+257 added/changed IDs without translation, 2506 total nonprotected fallback
+or identity entries (not all necessarily translatable prose). Batch 065 adds
+11 exact reported missing keys for Altair, bonus maps, Fire Wall, Rogue and
+Sniper; source recheck pending. Next review bounded prose and short-entry
+counts; do not claim whole catalog complete or translate item names blindly.
+Candidate #10 failed at import/build (18 script errors). Prior probe hid the
+locations; now record sanitized paths/lines and authored error categories,
+simplify viewport bounds and typed layout array construction. The exact
+compiler root cause is not yet established. Live #4 verified published
+b027d2b manifest + all 11 static files and engine menu on cold/warm startup;
+offline cache marker was missing. Hold final stream bytes until cache write
+and readiness bookkeeping settle, preserve quota/early cancellation behavior.
+Browser QA explicitly awaits the marker, not an async predicate. Regression
+covers a delayed cache write and cancellation immediately after all bytes.
+No release ref or save path changed. Re-run candidate and localization QA.
