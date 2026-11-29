@@ -225,3 +225,15 @@ Save tests remain simulated, not actual device IndexedDB tests. Discord
 link is configured as requested but actual invite access could not be
 verified; do not claim otherwise. Review actual phone performance and
 UI after a successful candidate. No public deployment yet.
+
+## Candidate #20 — fix false-negative runtime summary parser
+Candidate #20 stopped at isolated_runtime_fixtures: the encrypted Save
+fixture subprocess returned 0, but the gate reported zero tests because
+the Python raw regexes had doubled backslashes. This was a QA parser bug;
+the activity module and Web export were not reached. Correct the parser,
+extract it as a pure function and add regression tests using actual
+unittest output for pass, skip, failure, zero tests, missing summary and
+nonzero exit. All six cases passed locally with the corrected function.
+The runtime gate is still fail-closed; no Save, gameplay, translation,
+production permission or deployment changes. Localization #35 still
+running at review; require final candidate acceptance before publication.
