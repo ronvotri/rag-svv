@@ -132,3 +132,39 @@ def pickup_route_contract(root: Path) -> dict:
     return {"scope": "metadata-only exact native use_branch callsites and known table keys",
             "native_storage_table_candidates": tables, "method_contracts": contracts[:40],
             "callsite_count": len(routes), "callsites": routes[:40], "binding_verified": False}
+
+
+def raid_phase_contract(root: Path) -> dict:
+    """Metadata only: verify candidate mob IDs and native combat anchors."""
+    candidates = {
+        "baphomet": ("baphomet_jr", "deviruchi", "wraith"),
+        "osiris": ("mummy", "isis", "matyr", "minorous"),
+        "eddga": ("bigfoot", "smokie", "wolf"),
+        "mistress": ("hornet", "mantis", "argiope"),
+        "maya": ("andre", "deniro", "piere", "vitata"),
+        "dark_lord": ("evil_druid", "wraith", "ghoul", "khalitzburg"),
+    }
+    data = (root / "scripts/autoload/game_data.gd").read_text(encoding="utf-8", errors="replace")
+    declarations = list(re.finditer(r"(?m)^const\s+([A-Z_][A-Z_0-9]*)\b", data))
+    tables = []
+    for i, item in enumerate(declarations):
+        end = declarations[i + 1].start() if i + 1 < len(declarations) else len(data)
+        body = data[item.start():end]
+        if not all(re.search(r'["\']' + re.escape(boss) + r'["\']\s*:', body) for boss in candidates):
+            continue
+        hits = {boss: [x for x in ids if re.search(r'["\']' + re.escape(x) + r'["\']\s*:', body)]
+                for boss, ids in candidates.items()}
+        tables.append({"constant": item.group(1), "candidate_ids": hits, "has_all_rosters": all(hits.values())})
+    main = (root / "scripts/core/main.gd").read_text(encoding="utf-8", errors="replace")
+    spawn = re.search(r"(?m)^func\s+spawn_enemy\s*\([^\n]*", main)
+    refs = []
+    if spawn:
+        end = re.search(r"(?m)^func\s+", main[spawn.end():])
+        body = main[spawn.end():spawn.end() + end.start()] if end else main[spawn.end():]
+        refs = sorted(set(re.findall(r"\bGameData\.([A-Z_][A-Z_0-9]*)\b", body)))
+    raid = (root / "scripts/core/mvp_raid.gd").read_text(encoding="utf-8", errors="replace")
+    enemy = (root / "scripts/core/enemy.gd").read_text(encoding="utf-8", errors="replace")
+    return {"scope": "metadata only; not runtime proof", "candidate_tables": tables[:20],
+            "spawn_enemy_constant_refs": refs[:40],
+            "raid_method_names": [m.group(1) for m in FUNCTION.finditer(raid) if re.search(r"tick|phase|summon|spawn|add|enrage|attack|mechanic", m.group(1))][:50],
+            "enemy_hp_subtraction_count": enemy.count("\thp -= amount\n"), "binding_verified": False}

@@ -195,6 +195,7 @@ def preflight(work, report, runtime=False, destinations_only=False, upstream_can
         branch_audit = load("audit-native-branch-pickup")
         report["native_branch_pickup_audit"] = branch_audit.inspect(recovered)
         report["native_branch_pickup_route"] = branch_audit.pickup_route_contract(recovered)
+        report["native_raid_phase_contract"] = branch_audit.raid_phase_contract(recovered)
         report["native_rare_reward_audit"] = branch_audit.rare_reward_contract(recovered)
         # Exercise the authored admission and reward transactions without
         # needing to export a client or access a real player's profile.

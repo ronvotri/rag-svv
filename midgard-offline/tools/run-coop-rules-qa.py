@@ -21,10 +21,10 @@ def main():
         (project / 'project.godot').write_text('config_version=5\n[application]\nconfig/name="SVV isolated co-op rules QA"\n', encoding='utf-8')
         addons = project / 'addons/svv_offline'
         addons.mkdir(parents=True)
-        for name in ['coop_rewards', 'local_coop_code', 'activity_entry']:
+        for name in ['coop_rewards', 'local_coop_code', 'activity_entry', 'raid_phase_rules']:
             shutil.copyfile(ROOT / 'original-addons' / (name + '.gd'), addons / (name + '.gd'))
         env = dict(os.environ, APPDATA=str(project / 'user'), XDG_DATA_HOME=str(project / 'user'))
-        for script in ['coop-rewards-qa', 'local-coop-code-qa', 'activity-entry-qa']:
+        for script in ['coop-rewards-qa', 'local-coop-code-qa', 'activity-entry-qa', 'raid-phase-rules-qa']:
             shutil.copyfile(ROOT / 'review' / (script + '.gd'), project / (script + '.gd'))
             result = subprocess.run([str(args.godot.resolve()), '--headless', '--path', str(project),
                 '-s', 'res://' + script + '.gd'], env=env, text=True, encoding='utf-8', errors='replace',

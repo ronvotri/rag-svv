@@ -6,6 +6,7 @@ signal finished(result: Dictionary)
 const Rewards = preload("res://addons/svv_offline/coop_rewards.gd")
 const BossCards = preload("res://addons/svv_offline/boss_card_picker.gd")
 const Entry = preload("res://addons/svv_offline/activity_entry.gd")
+const RaidPhases = preload("res://addons/svv_offline/raid_phase_encounter.gd")
 const BOSSES := ["baphomet", "osiris", "eddga", "mistress", "maya", "dark_lord"]
 var kind := ""
 var token := ""
@@ -22,6 +23,13 @@ var _expected_peers: Array = []
 var _wait_left := 0.0
 var _fight_left := 240.0
 var _boss: Enemy
+var _raid_phases: RaidPhases
+var _raid_roster: Dictionary = {}
+var _raid_layer: CanvasLayer
+var _raid_banner: PanelContainer
+var _raid_label: Label
+var _raid_notice := ""
+var _raid_notice_clock := 0.0
 var _waiting_dialog: AcceptDialog
 var _wait_label: Label
 var _go_button: Button
@@ -316,9 +324,14 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 	if not temporary and (build_index < 0 or build_index >= builds.size() or not builds[build_index] is Dictionary or not GameData.CLASSES.has(str(builds[build_index].get("class", "")))):
 		_say("Co-op Wi-Fi cần build đã lưu của chính bạn từ một lượt phiêu lưu.")
 		return false
+	var roster: Dictionary = {}
 	if activity == "world_boss":
 		if not BOSSES.has(chosen_boss) or not w.raid.supports(chosen_boss):
 			_say("Boss hoặc bản đồ gốc chưa sẵn sàng.")
+			return false
+		roster = RaidPhases.resolve(chosen_boss)
+		if roster.is_empty():
+			_say("Đội quái hộ vệ của boss chưa sẵn sàng. Chưa tiêu hao Bloody Branch.")
 			return false
 	var denial: String = _entry_denial(activity)
 	if not denial.is_empty():
@@ -331,6 +344,8 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 		if template.is_empty():
 			_say("Chưa có build mẫu cho nghề này. Hãy hoàn thành một lượt Phiêu lưu để lưu build rồi thử lại.")
 			return false
+	_clear_raid_phases()
+	_raid_roster = roster
 	kind = activity
 	boss_id = chosen_boss
 	_temporary_build = template
@@ -432,6 +447,8 @@ func _process(delta: float) -> void:
 			_wait_label.text = "\n".join(lines) + "\nCòn %d giây" % ceili(_wait_left)
 		if is_instance_valid(_go_button):
 			_go_button.disabled = not w.net.tower_ready()
+	if not active or not is_instance_valid(w) or not w.running or kind != "world_boss":
+		_hide_raid_banner()
 	if not active or not is_instance_valid(w) or w.net.is_client():
 		return
 	if _launching:
@@ -457,6 +474,13 @@ func _process(delta: float) -> void:
 		if is_instance_valid(w.raid.boss) and w.raid.state == "fight":
 			_boss = w.raid.boss
 			_boss.set_meta("svv_local_activity_boss", token)
+			if _raid_phases != null:
+				_raid_phases.step(w, minf(delta, 0.05))
+				if _raid_phases.failed:
+					_say("Không tạo được đợt quái World Boss. Trận kết thúc, không cấp thưởng.")
+					w._end_run(false)
+					return
+				_update_raid_banner(w, delta)
 			_fight_left -= minf(delta, 0.05)
 			if _fight_left <= 0.0:
 				active = false
@@ -576,7 +600,7 @@ func _start_boss() -> void:
 	w.raid.data = (GameData.RAIDS[boss_id] as Dictionary).duplicate(true)
 	w.raid.color = w.raid.data.color
 	w.raid._enter()
-	_say("World Boss · Tối đa 240 giây · Boss tăng máu ×3; giữ kỹ năng và cơ chế gốc.")
+	_say("World Boss · 3 giai đoạn · 240 giây · Hạ đệ để phá khiên.")
 
 func network_start_info() -> Dictionary:
 	if not active:
@@ -588,6 +612,7 @@ func client_started(info: Dictionary) -> void:
 	var w: World = _world()
 	if not is_instance_valid(w) or not w.net.is_client() or not marker is Dictionary or not valid_marker(marker):
 		return
+	_clear_raid_phases()
 	kind = str(marker.kind)
 	token = str(marker.token)
 	boss_id = str(marker.boss)
@@ -705,6 +730,12 @@ func intercept_kill(enemy: Enemy) -> bool:
 		return false
 	if enemy.has_meta("killed"):
 		return true
+	if enemy == w.raid.boss and (_raid_phases == null or not _raid_phases.rules.can_finish()):
+		# Unexpected lethal path bypassing the native HP gate is not a win.
+		w._end_run(false)
+		return true
+	if _raid_phases != null:
+		_raid_phases.killed(enemy)
 	enemy.set_meta("killed", true)
 	w.enemies.erase(enemy)
 	w._grid_fresh = false
@@ -741,6 +772,11 @@ func boss_spawned(enemy: Enemy) -> void:
 	enemy.set_meta("svv_raid_health_multiplier", WORLD_BOSS_HEALTH_MULTIPLIER)
 	enemy.max_hp = maxf(1.0, enemy.max_hp * desired_factor / native_factor)
 	enemy.hp = enemy.max_hp
+	_raid_phases = RaidPhases.new()
+	if not _raid_phases.begin(enemy, token, _raid_roster):
+		_raid_phases.failed = true
+	_raid_notice = ""
+	_raid_notice_clock = 1.0
 
 func finish_native_run(victory: bool) -> bool:
 	var w: World = _world()
@@ -758,6 +794,7 @@ func finish_native_run(victory: bool) -> bool:
 	w.get_tree().paused = false
 	w._stop_song()
 	w.raid._clear_mechanics()
+	_clear_raid_phases()
 	w.menus.close()
 	active = false
 	if not victory and not _finished:
@@ -780,6 +817,7 @@ func host_gone() -> bool:
 	w.get_tree().paused = false
 	w._stop_song()
 	w.raid._clear_mechanics()
+	_clear_raid_phases()
 	w.menus.close()
 	active = false
 	pending = false
@@ -908,3 +946,64 @@ func _receipt_closed() -> void:
 		var cid: String = str(w.player.class_id)
 		w.menus.close()
 		w.enter_town(cid)
+
+func _hide_raid_banner() -> void:
+	if is_instance_valid(_raid_banner):
+		_raid_banner.hide()
+
+func _clear_raid_phases() -> void:
+	if _raid_phases != null:
+		_raid_phases.clear()
+	_raid_phases = null
+	_raid_notice = ""
+	_raid_notice_clock = 0.0
+	_hide_raid_banner()
+
+func _display_raid_notice(message: String) -> void:
+	if not is_instance_valid(_raid_layer):
+		_raid_layer = CanvasLayer.new()
+		_raid_layer.layer = 90
+		add_child(_raid_layer)
+		_raid_banner = PanelContainer.new()
+		_raid_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var skin := StyleBoxFlat.new()
+		skin.bg_color = Color(0.09, 0.12, 0.20, 0.90)
+		skin.border_color = Color("d7a64e")
+		skin.set_border_width_all(2)
+		skin.set_corner_radius_all(8)
+		skin.set_content_margin_all(8)
+		_raid_banner.add_theme_stylebox_override("panel", skin)
+		_raid_layer.add_child(_raid_banner)
+		_raid_label = Label.new()
+		_raid_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_raid_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_raid_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_raid_label.add_theme_font_size_override("font_size", 16)
+		_raid_label.add_theme_color_override("font_color", Color("ffe4a0"))
+		_raid_banner.add_child(_raid_label)
+	var screen: Vector2 = get_viewport().get_visible_rect().size
+	var width: float = minf(420.0, maxf(180.0, screen.x - 24.0))
+	_raid_label.custom_minimum_size.x = width - 16.0
+	_raid_label.text = message
+	_raid_banner.position = Vector2((screen.x - width) * 0.5, minf(94.0, screen.y * 0.19))
+	_raid_banner.show()
+
+func _update_raid_banner(w: World, delta: float) -> void:
+	_raid_notice_clock += delta
+	if _raid_notice_clock < 0.25:
+		return
+	_raid_notice_clock = 0.0
+	var message: String = _raid_phases.rules.text() + "\nCòn %d giây" % ceili(_fight_left)
+	_display_raid_notice(message)
+	if message != _raid_notice and w.net.is_host():
+		for id in _expected_peers:
+			if w.net.peers.has(id):
+				_receive_raid_notice.rpc_id(int(id), token, message)
+	_raid_notice = message
+
+@rpc("authority", "call_remote", "reliable")
+func _receive_raid_notice(battle_token: String, message: String) -> void:
+	var w: World = _world()
+	if not is_instance_valid(w) or not w.net.is_client() or multiplayer.get_remote_sender_id() != 1 or not active or kind != "world_boss" or token != battle_token or not w.running or message.length() > 240:
+		return
+	_display_raid_notice(message)

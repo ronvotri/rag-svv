@@ -24,3 +24,10 @@ Owner feedback: fight over in ~10 seconds, Emp unclear, no branch admission.
   Run metadata preflight and existing ledger/reward fixtures only. Actual
   graphical/native/browser acceptance still outstanding. No live Save edits,
   production publisher changes or automatic publish.
+
+## Boss phase prototype
+- 70% HP: shield, 2.5s warning, 3 native adds. Kill all to remove shield.
+- 35% HP: repeat with 4 adds. Final phase adds up to two reinforcements every 15s, no stacking unbounded waves. Keep native attacks and 240s time limit. No forced healing or artificial damage; final "Cuồng nộ" means wave pressure, not unverified attack-stat changes.
+- Damage-floor hook only on the active local boss. Unexpected lethal bypass or disappearance of required adds aborts without victory. No adventure loot from adds. Host-only spawn, token-bound banner for guests; LAN actual replication and UI still unverified.
+- Summon IDs are provisional aliases. Require exactly one native numeric-HP table and valid themed roster before charging a branch; audit the exact keys and native API in preflight. Pure rules QA covers sequencing, not game combat. Need native pickup, all six rosters, real phase transitions and full native/browser acceptance before enabling the candidate or publishing.
+- ×3 HP remains provisional; do not call difficulty balanced until real duration is observed.
