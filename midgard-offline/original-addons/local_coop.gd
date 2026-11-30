@@ -456,6 +456,11 @@ func _refresh_ui() -> void:
 	buttons.back_activities.visible = selecting
 	build_picker.visible = selecting
 	boss_picker.visible = selecting
+	if selecting:
+		for index in range(boss_picker.item_count):
+			var caption: String = SVVCoopActivities.boss_title(index)
+			if boss_picker.get_item_text(index) != caption:
+				boss_picker.set_item_text(index, caption)
 	buttons.adventure.visible = selecting and host
 	buttons.adventure.disabled = not host or not room_ready() or _world_ref.net.ready_peers().is_empty()
 	for key in ["festival", "world_boss"]:
@@ -483,7 +488,7 @@ func _refresh_ui() -> void:
 	elif waiting:
 		_step_note.text = "Đang chuẩn bị kết nối… Giữ game mở. Mỗi lời mời có hiệu lực trong 2 phút."
 	elif selecting:
-		_step_note.text = "Tự ghép NPC và dùng build tạm nếu chưa có build đã lưu." if not active else "Mỗi người chọn build đã lưu của mình."
+		_step_note.text = "Tự ghép NPC. World Boss chỉ mở sau khi hạ MVP tương ứng trong Phiêu lưu." if not active else "Mỗi người chọn build đã lưu; chủ phòng cần mở khóa MVP."
 	elif host:
 		_step_note.text = "Mời từng người hoặc chọn hoạt động khi tổ đội đã sẵn sàng."
 	elif active:

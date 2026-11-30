@@ -28,6 +28,28 @@ class NativeGameplayAcceptance(unittest.TestCase):
         self.assertNotIn('_activity_roster = ', body)
         self.assertLess(body.index('RunSave.exists()'), body.index('_activity_roster.clear()'))
 
+    def test_quick_entry_never_loads_training_to_generate_a_build_in_player_runtime(self):
+        source = (ROOT / 'original-addons/coop_activities.gd').read_text(encoding='utf-8')
+        generator = (ROOT / 'review/quick-activity-template-build.gd').read_text(encoding='utf-8')
+        builder = (ROOT / 'review/build-local-mvp-web-preview.py').read_text(encoding='utf-8')
+        self.assertNotIn('_prepare_quick_build', source)
+        self.assertNotIn('training_levels(', source)
+        self.assertNotIn('RunSave.hero_snapshot(', source)
+        self.assertIn('template = _entry_template(launch_class)', source)
+        self.assertIn('RunSave.hero_snapshot(world)', generator)
+        self.assertIn('GameData.CLASSES.keys()', generator)
+        self.assertIn('fresh_profile_required', generator)
+        self.assertIn('template_scene.unlink(missing_ok=True)', builder)
+
+    def test_mvp_unlock_only_observes_exact_adventure_death_and_gates_all_entry(self):
+        source = (ROOT / 'original-addons/coop_activities.gd').read_text(encoding='utf-8')
+        observe = source[source.index('func _observe_adventure_mvp('):source.index('func _current_class(')]
+        for marker in ('not w.running', 'w.training', 'w.festival_mode', 'w.net.is_client()', 'enemy.dead', 'enemy.hp > 0.0', 'enemy.has_meta("killed")', '_adventure_mvp_id(w, enemy)', 'Save.set_setting(MVP_UNLOCK_KEY, ledger)'):
+            self.assertIn(marker, observe)
+        entry = source[source.index('func start_activity('):source.index('func _show_waiting(')]
+        self.assertLess(entry.index('not boss_unlocked(chosen_boss)'), entry.index('kind = activity'))
+        self.assertIn('WORLD_BOSS_HEALTH_MULTIPLIER := 3.0', source)
+
     def test_acceptance_observes_combat_without_faking_enemy_damage_or_time(self):
         source = (ROOT / 'review/native-activity-gameplay-qa.gd').read_text(encoding='utf-8')
         for pattern in (r'\.hp\s*=', r'\.max_hp\s*=', r'\.left\s*=',
@@ -47,6 +69,12 @@ class NativeGameplayAcceptance(unittest.TestCase):
                        'quick_world_boss_temporary_build_not_persisted',
                        'quick_world_boss_keeps_saved_roster_and_progress',
                        'quick_emp_reuses_current_class_saved_build',
+                       'quick_emp_no_intermediate_training_at_normal_speed',
+                       'quick_world_boss_no_intermediate_training_at_normal_speed',
+                       'quick_world_boss_new_profile_locked',
+                       'quick_world_boss_locked_entry_rejected',
+                       'quick_world_boss_independent_unlock_survives_reload',
+                       'quick_world_boss_native_health_multiplier_applied',
                        'encounter.call("score")', 'festival_sixty_second_timer_not_shortened',
                        'festival_record_and_build_survive_profile_reload',
                        'activities_preserve_progress_except_verified_reward'):

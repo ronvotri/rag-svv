@@ -1,7 +1,7 @@
 name: Wave 35 - 0.2.13 Web candidate
 on:
   push:
-    branches: [feature/wave35-native-upstream-0213, feature/offline-wifi-coop, feature/ui-polish-wave36, feature/town-ui-final-wave37, feature/coop-ui-wave38, feature/quick-party-wave39]
+    branches: [feature/wave35-native-upstream-0213, feature/offline-wifi-coop, feature/ui-polish-wave36, feature/town-ui-final-wave37, feature/coop-ui-wave38, feature/quick-party-wave39, feature/activity-progression-wave40]
     paths:
       - 'midgard-offline/review/**'
       - 'midgard-offline/tools/**'

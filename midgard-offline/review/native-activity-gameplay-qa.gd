@@ -157,11 +157,17 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 	_check(Save.tower_builds().is_empty(), "fresh_qa_has_no_fabricated_builds")
 	var saved_party: Array = Save.setting("svv_offline_party", []).duplicate(true)
 	var empty_progress: Dictionary = _stable_progress()
+	# Test the real entry at normal speed with normal player menu settings.
+	Engine.time_scale = 1.0
+	world.menus.auto_pick = false
 	world.coop_classes.clear()
 	if await _open_card(world, "festival", cid):
-		var fresh_deadline: int = Time.get_ticks_msec() + 65000
+		var fresh_deadline: int = Time.get_ticks_msec() + 25000
+		var training_seen := false
 		while Time.get_ticks_msec() < fresh_deadline and (not world.running or not world.festival_mode or not is_instance_valid(world.festival) or SVVCoopActivities._launching):
+			training_seen = training_seen or (world.running and world.training and not world.festival_mode)
 			await get_tree().process_frame
+		_check(not training_seen, "quick_emp_no_intermediate_training_at_normal_speed")
 		_check(world.running and world.festival_mode and is_instance_valid(world.festival), "quick_emp_without_saved_build_enters_native_arena")
 		_check(world.heroes.size() == 4 and str(world.player.class_id) == cid, "quick_emp_matches_three_native_npcs")
 		_check(Save.tower_builds().is_empty(), "quick_emp_temporary_build_not_persisted")
@@ -171,6 +177,14 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 		_check(not world.running and not SVVCoopActivities.active, "quick_emp_can_return_without_reward")
 	_check(Save.setting("svv_offline_party", []) == saved_party and _stable_progress() == empty_progress, "quick_emp_keeps_saved_roster_and_progress")
 	world.coop_classes.clear()
+	_check(not SVVCoopActivities.boss_unlocked("baphomet"), "quick_world_boss_new_profile_locked")
+	_check(not SVVCoopActivities.start_activity("world_boss", "baphomet", -1) and not world.running, "quick_world_boss_locked_entry_rejected")
+	# Seed a single isolated eligibility fixture; does not prove an adventure
+	# kill was observed. The real kill hook is separately guarded by source QA.
+	Save.set_setting(SVVCoopActivities.MVP_UNLOCK_KEY, {"baphomet": true})
+	Save.flush()
+	Save.load_profile()
+	_check(SVVCoopActivities.boss_unlocked("baphomet") and not SVVCoopActivities.boss_unlocked("osiris"), "quick_world_boss_independent_unlock_survives_reload")
 	if await _open_card(world, "world_boss", cid):
 		await _wait(0.3)
 		var picker: ConfirmationDialog = SVVCoopActivities._quick_boss_dialog
@@ -178,10 +192,14 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 		if is_instance_valid(picker) and picker.visible:
 			picker.confirmed.emit()
 			picker.hide()
-			var boss_deadline: int = Time.get_ticks_msec() + 75000
+			var boss_deadline: int = Time.get_ticks_msec() + 35000
+			var training_seen := false
 			while Time.get_ticks_msec() < boss_deadline and (not world.running or SVVCoopActivities._launching or not is_instance_valid(world.raid.boss) or world.raid.state != "fight"):
+				training_seen = training_seen or (world.running and world.training and not world.festival_mode)
 				await get_tree().process_frame
+			_check(not training_seen, "quick_world_boss_no_intermediate_training_at_normal_speed")
 			_check(world.running and is_instance_valid(world.raid.boss) and world.raid.state == "fight", "quick_world_boss_without_saved_build_spawns_native_mvp")
+			_check(is_instance_valid(world.raid.boss) and float(world.raid.boss.get_meta("svv_raid_health_multiplier", 0.0)) == 3.0, "quick_world_boss_native_health_multiplier_applied")
 			_check(world.heroes.size() == 4 and str(world.player.class_id) == cid, "quick_world_boss_matches_three_native_npcs")
 			_check(Save.tower_builds().is_empty(), "quick_world_boss_temporary_build_not_persisted")
 			if world.running and SVVCoopActivities.is_current("world_boss"):
@@ -192,6 +210,8 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 			_check(not world.running and not SVVCoopActivities.active, "quick_world_boss_can_return_without_reward")
 	_check(Save.setting("svv_offline_party", []) == saved_party and _stable_progress() == empty_progress, "quick_world_boss_keeps_saved_roster_and_progress")
 	world.coop_classes.assign(saved_party)
+	world.menus.auto_pick = true
+	Engine.time_scale = 3.0
 	world.menus.close()
 	if fixture.is_empty():
 		_check(false, "festival_fixture_available")

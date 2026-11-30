@@ -179,6 +179,39 @@ def build(args):
         print("LOCAL_MVP_WEB_STAGE import", flush=True)
         run([godot, "--headless", "--editor", "--path", project, "--import", "--quit"])
         if candidate:
+            # Precompute native entry templates on a fresh runner profile.
+            # Only the snapshots, not a test profile/scene, enter the Web export.
+            template_script = project / "svv_quick_template_build.gd"
+            template_scene = project / "svv_quick_template_build.tscn"
+            template_file = project / "addons/svv_offline/quick_activity_builds.json"
+            shutil.copyfile(ROOT / "review/quick-activity-template-build.gd", template_script)
+            template_scene.write_text(
+                '[gd_scene load_steps=2 format=3]\n'
+                '[ext_resource type="Script" path="res://svv_quick_template_build.gd" id="1"]\n'
+                '[node name="QuickTemplateBuild" type="Node"]\nscript = ExtResource("1")\n',
+                encoding="utf-8")
+            template_env = dict(os.environ)
+            for variable in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+                directory = work / "quick-template-profile" / variable.lower()
+                directory.mkdir(parents=True, exist_ok=True)
+                template_env[variable] = str(directory)
+            try:
+                template_result = subprocess.run([str(godot), "--headless", "--path", str(project),
+                    "res://svv_quick_template_build.tscn", "--", "--offline-test", "--no-native",
+                    "--quick-template-build"], env=template_env, capture_output=True,
+                    text=True, encoding="utf-8", errors="replace", timeout=480)
+                for line in template_result.stdout.splitlines():
+                    if line.startswith("QUICK_TEMPLATE_QA "):
+                        print(line, flush=True)
+                if (template_result.returncode or "SCRIPT ERROR:" in template_result.stdout + template_result.stderr
+                    or "QUICK_TEMPLATE_QA COMPLETE errors=0" not in template_result.stdout or not template_file.is_file()):
+                    raise ValueError("Native quick-entry template generation failed; refusing export")
+                catalog = json.loads(template_file.read_text(encoding="utf-8"))
+                if catalog.get("schema") != 1 or not isinstance(catalog.get("builds"), dict) or not catalog["builds"]:
+                    raise ValueError("Invalid native entry template catalog")
+            finally:
+                template_script.unlink(missing_ok=True)
+                template_scene.unlink(missing_ok=True)
             run([sys.executable, ROOT / "tools/run-coop-rules-qa.py", "--godot", godot])
             for activity in ("adventure", "festival", "world_boss"):
                 run([sys.executable, ROOT / "tools/run-local-coop-qa.py", "--godot", godot,
