@@ -29,3 +29,33 @@ Sáu boss hợp lệ: Baphomet, Osiris, Eddga, Mistress, Maya, Dark Lord. Bộ l
 Ledger riêng trong `settings.svv_coop_rewards_v1`, không đổi schema hồ sơ gốc. Token được ghi cùng thưởng, tối đa 5 token cho mỗi hoạt động trong mỗi ngày. Chỉ giữ ngày hiện tại và hôm trước; token hết hạn không được thanh toán lại. Trận qua nửa đêm vẫn được nhận vào hạn mức của ngày bắt đầu. Đồng hồ lùi trước ngày đã ghi bị từ chối.
 
 Đây là hạn mức kinh tế cục bộ và chống nhận trùng do lỗi/retry, không phải chống sửa save hay chỉnh đồng hồ của game online. Lưu Web vẫn cần xác minh IndexedDB trên thiết bị; flush thành công của engine chưa chứng minh dữ liệu đã đồng bộ sang thiết bị khác.
+
+
+## Wave 41 candidate reward redesign (not released)
+
+Admission: 3 Emp attempts per Vietnam day; one collected Bloody Branch for
+a World Boss attempt. The previous 5-paid-result daily cap (UTC) remains
+for legacy ledger compatibility and Wi-Fi guests. Host entry is blocked
+when its payout limit is reached, before consuming the admission.
+
+Emp first valid completion: 9,000 + 2,000 Zeny per destroyed Emperium
+(up to six), and 1–6 of each native Oridecon/Elunium. Later completions:
+500 Zeny per destroyed objective (max ten), 1–3 of each ore.
+All valid completions earn 10 Emp points per objective (max 100 per run).
+Points are saved atomically with the original reward receipt and never
+expire. The separate Emp exchange button offers 3 Oridecon or 3 Elunium
+for 20 points, and either Enriched ore for 60 points each.
+
+World Boss first valid victory: 30,000 Zeny, 6 of each ordinary ore,
+1 of each Enriched ore. Subsequent valid victories: 15,000 Zeny,
+3 of each ordinary ore and 1 of each Enriched ore.
+Each victory includes an automatic material chest: 70% +2 of each
+ordinary ore, 25% +1 of each Enriched ore, 5% +2 of each Enriched ore.
+The tier is derived deterministically from the unique battle token and
+boss ID; retries cannot reroll it, duplicate results cannot pay twice.
+This chest is a receipt category, not a separate inventory object.
+No MVP Card or named gear is awarded until the native card/item schema
+and acquisition path are verified. No fake card IDs or drop rates.
+
+These provisional economy numbers supersede the table above only for
+the staged Wave 41 candidate. They require gameplay and user balancing.

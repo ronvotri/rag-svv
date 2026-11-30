@@ -53,8 +53,23 @@ func _run() -> void:
 	var profile: Dictionary = _profile()
 	var before: Dictionary = profile.duplicate(true)
 	var first: Dictionary = Rules.plan(profile, "festival", _token(DAY, 1), _festival(), DAY)
-	_check(first.get("ok", false) and first.reward.zeny == 15000 and first.profile.materials.oridecon == 3, "festival_first_payout")
+	_check(first.get("ok", false) and first.reward.zeny == 15000 and first.profile.materials.oridecon == 3 and Rules.emp_points(first.profile) == 30, "festival_first_payout")
 	_check(profile == before, "pure_plan_preserves_input")
+	var low: Dictionary = _festival()
+	low.checks = 1
+	var high: Dictionary = _festival()
+	high.checks = 10
+	var low_reward: Dictionary = Rules.plan(profile, "festival", _token(DAY, 100), low, DAY)
+	var high_reward: Dictionary = Rules.plan(profile, "festival", _token(DAY, 101), high, DAY)
+	_check(low_reward.reward.zeny == 11000 and low_reward.reward.emp_points == 10, "emp_one_objective_reward")
+	_check(high_reward.reward.zeny == 21000 and high_reward.reward.emp_points == 100, "emp_high_score_reward")
+	high.checks = 1000000
+	_check(Rules.plan(profile, "festival", _token(DAY, 102), high, DAY).reward == high_reward.reward, "emp_score_bonus_bounded")
+	_check(Rules.plan_exchange(profile, "oridecon").get("reason", "") == "insufficient_points", "shop_needs_earned_points")
+	var bought: Dictionary = Rules.plan_exchange(first.profile, "oridecon")
+	_check(bought.get("ok", false) and Rules.emp_points(bought.profile) == 10 and bought.profile.materials.oridecon == 6 and Rules.emp_points(first.profile) == 30, "shop_atomic_exchange_plan")
+	_check(not Rules.plan_exchange(bought.profile, "oridecon").ok and not Rules.plan_exchange(first.profile, "fake_card").ok, "shop_no_overspend_or_invented_item")
+	_check(Rules.remaining_payouts(first.profile, "festival", DAY) == 4, "remaining_payout_count")
 	_check(first.profile.classes == before.classes and first.profile.settings.music == before.settings.music and first.profile.materials.other == 99 and first.profile.stats.kills == 8, "preserve_unrelated_progress")
 	_check(first.profile.stats.zeny_earned == 15050, "native_earned_stat")
 	_check(not Rules.plan(first.profile, "festival", _token(DAY, 1), _festival(), DAY).ok, "same_result_no_double_pay")
@@ -64,14 +79,23 @@ func _run() -> void:
 		var repeat_result: Dictionary = Rules.plan(current, "festival", _token(DAY, i), _festival(), DAY)
 		_check(repeat_result.get("ok", false) and repeat_result.reward.zeny == 1500, "festival_repeat_" + str(i))
 		current = repeat_result.profile
-	_check(current.zeny == 1234 + 21000 and current.materials.oridecon == 7, "festival_daily_bound")
+	_check(current.zeny == 1234 + 21000 and current.materials.oridecon == 7 and Rules.emp_points(current) == 150, "festival_daily_bound")
 	_check(Rules.plan(current, "festival", _token(DAY, 6), _festival(), DAY).reason == "daily_cap", "sixth_run_no_payout")
 	var wb: Dictionary = Rules.plan(current, "world_boss", _token(DAY, 7), _boss(), DAY)
-	_check(wb.get("ok", false) and wb.reward.zeny == 30000 and wb.reward.materials.enriched_oridecon == 1, "boss_first_independent_daily_cap")
+	_check(wb.get("ok", false) and wb.reward.zeny == 30000 and int(wb.reward.materials.enriched_oridecon) >= 1 and wb.reward.has("chest"), "boss_first_independent_daily_cap")
 	var boss_alt: Dictionary = _boss()
 	boss_alt.boss_id = "osiris"
 	var alt: Dictionary = Rules.plan(wb.profile, "world_boss", _token(DAY, 8), boss_alt, DAY)
-	_check(alt.get("ok", false) and alt.reward.zeny == 3000 and not alt.reward.materials.has("enriched_oridecon"), "different_boss_not_extra_first_reward")
+	_check(alt.get("ok", false) and alt.reward.zeny == 15000 and int(alt.reward.materials.enriched_oridecon) >= 1, "repeat_boss_has_guaranteed_refined_material")
+	var tiers: Dictionary = {}
+	for i in range(1000):
+		var id: String = _token(DAY, i + 1000)
+		var quote: Dictionary = Rules.reward_for("world_boss", false, _boss(), id)
+		tiers[quote.chest] = true
+		if i < 3:
+			_check(Rules.reward_for("world_boss", false, _boss(), id) == quote, "stable_chest_" + str(i))
+	_check(tiers.size() == 3, "all_three_chest_tiers_reachable")
+	_check(Rules.remaining_payouts(current, "festival", DAY) == 0, "admission_block_when_payout_cap_reached")
 	var team: Dictionary = _festival()
 	team.humans = 4
 	team.bots = 0
@@ -124,6 +148,12 @@ func _run() -> void:
 	var settled: Dictionary = Rules.settle(save, "festival", _token(DAY, 15), _festival(), DAY * 86400)
 	_check(settled.get("ok", false) and save.stored.zeny == 16234 and save.stored.settings[Rules.KEY].days[str(DAY)].festival.tokens.has(_token(DAY, 15)), "transaction_wallet_and_receipt_same_flush")
 	_check(not settled.has("profile") and not Rules.settle(save, "festival", _token(DAY, 15), _festival(), DAY * 86400).ok, "settle_replay_no_profile_leak")
+	var before_shop: Dictionary = save.stored.duplicate(true)
+	save.fail_flush = true
+	_check(not Rules.exchange(save, "oridecon").ok and save.data == before_shop and save.stored == before_shop, "shop_failed_flush_rolls_back_points_and_materials")
+	save.fail_flush = false
+	var exchange: Dictionary = Rules.exchange(save, "oridecon")
+	_check(exchange.get("ok", false) and not exchange.has("profile") and Rules.emp_points(save.stored) == 10 and save.stored.materials.oridecon == 6, "shop_exchange_persists_once")
 	var stored_before: Dictionary = save.stored.duplicate(true)
 	save.fail_flush = true
 	var failed: Dictionary = Rules.settle(save, "world_boss", _token(DAY, 16), _boss(), DAY * 86400)

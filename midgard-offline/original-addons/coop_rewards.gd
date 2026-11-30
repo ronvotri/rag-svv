@@ -6,6 +6,14 @@ const SCHEMA := 1
 const DAY_SECONDS := 86400
 const DAILY_PAID_RUNS := 5
 const MAX_BALANCE := 2147483647
+const EMP_POINTS_KEY := "svv_emp_points_v1"
+# Only existing native material IDs. Exchange prices are provisional.
+const EMP_SHOP := {
+	"oridecon": {"cost": 20, "amount": 3, "name": "Oridecon"},
+	"elunium": {"cost": 20, "amount": 3, "name": "Elunium"},
+	"enriched_oridecon": {"cost": 60, "amount": 1, "name": "Enriched Oridecon"},
+	"enriched_elunium": {"cost": 60, "amount": 1, "name": "Enriched Elunium"},
+}
 const BOSSES := ["baphomet", "osiris", "eddga", "mistress", "maya", "dark_lord"]
 const ACTIVITIES := ["festival", "world_boss"]
 
@@ -84,16 +92,76 @@ static func _valid_ledger(ledger: Dictionary, day: int) -> bool:
 	return true
 
 
-static func reward_for(activity: String, first: bool) -> Dictionary:
-	if not ACTIVITIES.has(activity):
+static func emp_points(profile: Dictionary) -> int:
+	var settings: Variant = profile.get("settings")
+	if not settings is Dictionary:
+		return -1
+	var points: Variant = settings.get(EMP_POINTS_KEY, 0)
+	return int(points) if _whole(points) else -1
+
+
+static func remaining_payouts(profile: Dictionary, activity: String, day: int) -> int:
+	var settings: Variant = profile.get("settings")
+	if not ACTIVITIES.has(activity) or not settings is Dictionary:
+		return 0
+	var ledger: Variant = settings.get(KEY, {})
+	if not ledger is Dictionary or not _valid_ledger(ledger, day):
+		return 0
+	if ledger.is_empty():
+		return DAILY_PAID_RUNS
+	var bucket: Dictionary = ledger.days.get(str(day), {})
+	var row: Dictionary = bucket.get(activity, {})
+	return maxi(0, DAILY_PAID_RUNS - int(row.get("count", 0)))
+
+
+# The same battle token and boss always produce the same auto-open chest.
+# Retrying a failed save or receiving a duplicate result cannot reroll it.
+static func chest_tier(token: String, id: String) -> String:
+	var roll: int = (token + ":" + id).sha256_text().substr(0, 8).hex_to_int() % 100
+	return "mvp" if roll < 5 else ("refined" if roll < 30 else "ore")
+
+
+static func reward_for(activity: String, first: bool, result: Dictionary, token: String) -> Dictionary:
+	if not ACTIVITIES.has(activity) or not _valid_result(activity, result):
 		return {}
-	var zeny: int = (15000 if activity == "festival" else 30000) if first else (1500 if activity == "festival" else 3000)
-	var ores: int = (3 if activity == "festival" else 6) if first else 1
-	var materials: Dictionary = {"oridecon": ores, "elunium": ores}
-	if first and activity == "world_boss":
-		materials["enriched_oridecon"] = 1
-		materials["enriched_elunium"] = 1
-	return {"zeny": zeny, "materials": materials, "kind": "first_daily" if first else "repeat"}
+	var kind: String = "first_daily" if first else "repeat"
+	if activity == "festival":
+		var checks: int = clampi(int(result.checks), 1, 10)
+		var zeny: int = 9000 + 2000 * mini(checks, 6) if first else 500 * checks
+		var ores: int = mini(checks, 6) if first else clampi(ceili(float(checks) / 3.0), 1, 3)
+		return {"zeny": zeny, "materials": {"oridecon": ores, "elunium": ores}, "emp_points": 10 * checks, "kind": kind}
+	var ores: int = 6 if first else 3
+	var materials: Dictionary = {"oridecon": ores, "elunium": ores, "enriched_oridecon": 1, "enriched_elunium": 1}
+	var chest: String = chest_tier(token, str(result.boss_id))
+	if chest == "ore":
+		materials.oridecon += 2
+		materials.elunium += 2
+	elif chest == "refined":
+		materials.enriched_oridecon += 1
+		materials.enriched_elunium += 1
+	else:
+		materials.enriched_oridecon += 2
+		materials.enriched_elunium += 2
+	return {"zeny": 30000 if first else 15000, "materials": materials, "kind": kind, "chest": chest}
+
+
+# Pure exchange planning: no item is granted until points and native material
+# balance are validated and the entire updated profile is flushed.
+static func plan_exchange(profile: Dictionary, item: String) -> Dictionary:
+	if not EMP_SHOP.has(item):
+		return _reject("unknown_item")
+	var points: int = emp_points(profile)
+	var offer: Dictionary = EMP_SHOP[item]
+	var materials: Variant = profile.get("materials", {})
+	if points < int(offer.cost) or not materials is Dictionary:
+		return _reject("insufficient_points")
+	if not _whole(materials.get(item, 0)) or int(materials.get(item, 0)) > MAX_BALANCE - int(offer.amount):
+		return _reject("material_limit")
+	var updated: Dictionary = profile.duplicate(true)
+	updated.settings[EMP_POINTS_KEY] = points - int(offer.cost)
+	updated["materials"] = materials.duplicate(true)
+	updated.materials[item] = int(materials.get(item, 0)) + int(offer.amount)
+	return {"ok": true, "profile": updated, "item": item, "amount": int(offer.amount), "cost": int(offer.cost), "points": points - int(offer.cost)}
 
 
 # Pure transaction planning. No profile or result dictionary supplied by the
@@ -126,7 +194,13 @@ static func plan(profile: Dictionary, activity: String, token: String, result: D
 	var row: Dictionary = bucket.get(activity, {"count": 0, "tokens": []})
 	if int(row.count) >= DAILY_PAID_RUNS:
 		return _reject("daily_cap")
-	var reward: Dictionary = reward_for(activity, int(row.count) == 0)
+	var reward: Dictionary = reward_for(activity, int(row.count) == 0, result, token)
+	if reward.is_empty():
+		return _reject("incomplete_native_result")
+	var points: int = emp_points(profile)
+	var points_earned: int = int(reward.get("emp_points", 0))
+	if points < 0 or points > MAX_BALANCE - points_earned:
+		return _reject("points_limit")
 	var materials: Variant = profile.get("materials", {})
 	var stats: Variant = profile.get("stats", {})
 	if not materials is Dictionary or not stats is Dictionary or not _whole(stats.get("zeny_earned", 0)):
@@ -148,6 +222,8 @@ static func plan(profile: Dictionary, activity: String, token: String, result: D
 	bucket[activity] = row
 	ledger.days[date] = bucket
 	next_profile.settings[KEY] = ledger
+	if points_earned > 0:
+		next_profile.settings[EMP_POINTS_KEY] = points + points_earned
 	return {"ok": true, "profile": next_profile, "reward": reward, "activity": activity, "token": token, "day": issued_day}
 
 
@@ -173,6 +249,32 @@ static func settle(save: Node, activity: String, token: String, result: Dictiona
 	save.call("flush")
 	if save.get("_dirty") == true:
 		# Retry may save the rolled-back profile, never only one half of a reward.
+		save.set("data", previous)
+		return _reject("save_failed")
+	if save.has_signal("changed"):
+		save.emit_signal("changed")
+	transaction.erase("profile")
+	return transaction
+
+
+# Native encrypted Save transaction, same protections as reward settlement.
+static func exchange(save: Node, item: String) -> Dictionary:
+	if not is_instance_valid(save) or save.get("_name") not in ["profile_offline", "profile_offline_test"]:
+		return _reject("wrong_profile")
+	var importer: Node = save.get_node_or_null("/root/SVVSaveManager")
+	if is_instance_valid(importer) and importer.get("import_in_progress") == true:
+		return _reject("import_in_progress")
+	save.call("flush")
+	if save.get("_dirty") == true or not save.get("data") is Dictionary:
+		return _reject("save_not_ready")
+	var previous: Dictionary = save.get("data").duplicate(true)
+	var transaction: Dictionary = plan_exchange(previous, item)
+	if not transaction.get("ok", false):
+		return transaction
+	save.set("data", transaction.profile)
+	save.set("_dirty", true)
+	save.call("flush")
+	if save.get("_dirty") == true:
 		save.set("data", previous)
 		return _reject("save_failed")
 	if save.has_signal("changed"):

@@ -5,6 +5,7 @@ signal finished(result: Dictionary)
 
 const Rewards = preload("res://addons/svv_offline/coop_rewards.gd")
 const BossCards = preload("res://addons/svv_offline/boss_card_picker.gd")
+const Entry = preload("res://addons/svv_offline/activity_entry.gd")
 const BOSSES := ["baphomet", "osiris", "eddga", "mistress", "maya", "dark_lord"]
 var kind := ""
 var token := ""
@@ -39,7 +40,17 @@ var _activity_roster: Array[String] = []
 var _quick_boss_dialog: ConfirmationDialog
 var _quick_boss_picker: BossCards
 var _quick_boss_scroll: ScrollContainer
+var _last_native_result: Dictionary = {}
+var _emp_shop: AcceptDialog
+var _emp_shop_balance: Label
+var _emp_shop_note: Label
+var _emp_shop_buttons: Dictionary = {}
 const MATCHMAKING_CLASSES := ["swordsman", "acolyte", "mage", "archer", "thief", "merchant"]
+const TEMPLATE_PATH := "res://addons/svv_offline/quick_activity_builds.json"
+const ENTRY_KEY := Entry.KEY
+const WORLD_BOSS_HEALTH_MULTIPLIER := 3.0
+var _quick_templates: Dictionary = {}
+var _templates_loaded := false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -50,6 +61,68 @@ func _world() -> World:
 func _say(message: String) -> void:
 	last_summary = message
 	status_changed.emit(message)
+
+# Load immutable native snapshots prepared in the isolated build job.
+# No training session, auto-level-up, additional map or player Save write
+# takes place to obtain an entry build at runtime.
+func _entry_template(cid: String) -> Dictionary:
+	if not _templates_loaded:
+		_templates_loaded = true
+		var file := FileAccess.open(TEMPLATE_PATH, FileAccess.READ)
+		if file != null:
+			var decoded: Variant = JSON.parse_string(file.get_as_text())
+			if decoded is Dictionary and decoded.get("schema") == 1 and decoded.get("builds") is Dictionary:
+				_quick_templates = decoded.builds
+	var row: Variant = _quick_templates.get(cid, {})
+	if row is Dictionary and str(row.get("class", "")) == cid and int(row.get("level", 0)) >= int(GameData.TOWER_BUILD_MIN_LEVEL):
+		return row.duplicate(true)
+	return {}
+
+func entry_balance() -> Dictionary:
+	return Entry.remaining(Save.data, Entry.today())
+
+func boss_unlocked(id: String) -> bool:
+	return BOSSES.has(id) and int(entry_balance().branches) > 0
+
+func boss_title(index: int) -> String:
+	var names := ["Baphomet", "Osiris", "Eddga", "Mistress", "Maya", "Dark Lord"]
+	if index < 0 or index >= BOSSES.size():
+		return ""
+	return names[index] + (" · Có thể vào" if boss_unlocked(BOSSES[index]) else " · Thiếu Bloody Branch")
+
+func _entry_denial(activity: String) -> String:
+	var balance: Dictionary = entry_balance()
+	if activity == "festival" and int(balance.emp) <= 0:
+		return "Đã hết 3 lượt Emp hôm nay. Lượt mới vào 0 giờ (giờ Việt Nam)."
+	if activity == "world_boss" and int(balance.branches) <= 0:
+		return "Cần 1 Bloody Branch nhặt được trong Phiêu lưu để săn World Boss."
+	if Rewards.remaining_payouts(Save.data, activity, Rewards.utc_day()) <= 0:
+		return "Đã hết lượt nhận thưởng của hoạt động hôm nay. Chưa tiêu hao lượt hay Bloody Branch."
+	return ""
+
+func _charge_entry(w: World) -> bool:
+	var message: String = _entry_denial(kind)
+	if message.is_empty() and Entry.commit(Save, kind, token):
+		return true
+	active = false
+	_launching = false
+	pending = false
+	_say(message if not message.is_empty() else "Chưa ghi được lượt vào trận. Hãy thử lại.")
+	if w.net.is_host():
+		w.net.cancel_tower()
+	w.menus.close()
+	w.menus.show_npc_line("nearQ", "npc_teleporter", last_summary)
+	return false
+
+# Intentionally not wired until exact 0.2.13 pickup contract is audited.
+# No kill, drop, Kafra upgrade or summoned entity can grant a branch.
+func credit_bloody_branch_pickup(w: World) -> bool:
+	if not is_instance_valid(w) or not w.running or w.training or w.festival_mode or w.net.is_client():
+		return false
+	if Entry.commit(Save, "", "", true):
+		_say("Đã nhặt Bloody Branch · Có thể dùng 1 nhánh để vào World Boss.")
+		return true
+	return false
 
 func _current_class(w: World) -> String:
 	var cid: String = str(w.get_meta("svv_offline_town_class", "swordsman"))
@@ -77,6 +150,56 @@ func _quick_start(activity: String, chosen_boss: String = "baphomet") -> bool:
 	w.menus.show_npc_line("nearQ", "npc_teleporter", last_summary)
 	return false
 
+func _emp_shop_allowed() -> bool:
+	var w: World = _world()
+	return is_instance_valid(w) and not w.running and not active and not pending and not _launching and _pending_settlement.is_empty()
+
+func open_emp_shop() -> void:
+	if not _emp_shop_allowed():
+		return
+	if not is_instance_valid(_emp_shop):
+		_emp_shop = AcceptDialog.new()
+		_emp_shop.title = "Quầy đổi điểm Emp"
+		_emp_shop.process_mode = Node.PROCESS_MODE_ALWAYS
+		_emp_shop.get_ok_button().text = "Đóng"
+		add_child(_emp_shop)
+		var col := VBoxContainer.new()
+		col.custom_minimum_size = Vector2(300, 0)
+		_emp_shop.add_child(col)
+		_emp_shop_balance = Label.new()
+		col.add_child(_emp_shop_balance)
+		for item in Rewards.EMP_SHOP:
+			var offer: Dictionary = Rewards.EMP_SHOP[item]
+			var buy := Button.new()
+			buy.text = "%s ×%d · %d điểm" % [str(offer.name), int(offer.amount), int(offer.cost)]
+			buy.custom_minimum_size.y = 44
+			buy.pressed.connect(_emp_shop_buy.bind(str(item)))
+			col.add_child(buy)
+			_emp_shop_buttons[item] = buy
+		_emp_shop_note = Label.new()
+		_emp_shop_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_emp_shop_note.custom_minimum_size.y = 44
+		col.add_child(_emp_shop_note)
+	_emp_shop_note.text = "Điểm không hết hạn. Vật phẩm vào kho nguyên liệu."
+	_refresh_emp_shop()
+	_emp_shop.popup_centered(Vector2i(340, 330))
+
+func _refresh_emp_shop() -> void:
+	var points: int = Rewards.emp_points(Save.data)
+	_emp_shop_balance.text = "Điểm Emp đang có: %d" % maxi(0, points)
+	for item in _emp_shop_buttons:
+		(_emp_shop_buttons[item] as Button).disabled = points < int(Rewards.EMP_SHOP[item].cost)
+
+func _emp_shop_buy(item: String) -> void:
+	if not _emp_shop_allowed() or not is_instance_valid(_emp_shop) or not _emp_shop.visible:
+		return
+	var receipt: Dictionary = Rewards.exchange(Save, item)
+	if receipt.get("ok", false):
+		_emp_shop_note.text = "Đã đổi %d điểm lấy %s ×%d." % [int(receipt.cost), str(Rewards.EMP_SHOP[item].name), int(receipt.amount)]
+	else:
+		_emp_shop_note.text = "Chưa đổi được vật phẩm. Kiểm tra điểm hoặc Save rồi thử lại."
+	_refresh_emp_shop()
+
 func open_quick_emp() -> bool:
 	var w: World = _world()
 	if not is_instance_valid(w) or w.net.mode != "":
@@ -95,7 +218,7 @@ func open_boss_menu() -> void:
 	if not is_instance_valid(_quick_boss_dialog):
 		_quick_boss_dialog = ConfirmationDialog.new()
 		_quick_boss_dialog.title = "World Boss · Tìm party"
-		_quick_boss_dialog.dialog_text = "Chọn boss. Tổ đội tự ghép NPC; không cần build đã lưu."
+		_quick_boss_dialog.dialog_text = "Săn World Boss cần 1 Bloody Branch."
 		_quick_boss_dialog.dialog_autowrap = true
 		_quick_boss_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(_quick_boss_dialog)
@@ -108,7 +231,7 @@ func open_boss_menu() -> void:
 		_quick_boss_dialog.get_ok_button().text = "Tìm party và vào trận"
 		_quick_boss_dialog.get_cancel_button().text = "Quay lại"
 		_quick_boss_picker.selection_changed.connect(func(_index: int):
-			_quick_boss_dialog.get_ok_button().disabled = not _quick_boss_picker.has_selection())
+			_refresh_quick_boss_entry())
 		_quick_boss_dialog.confirmed.connect(func():
 			var chosen: String = _quick_boss_picker.selected_id()
 			if not chosen.is_empty():
@@ -119,10 +242,20 @@ func open_boss_menu() -> void:
 	_quick_boss_picker.fit_width(float(width - 44))
 	_quick_boss_picker.configure(w)
 	_quick_boss_scroll.custom_minimum_size = Vector2(maxi(180, width - 36), maxi(100, height - 120))
-	_quick_boss_dialog.get_ok_button().disabled = not _quick_boss_picker.has_selection()
+	_refresh_quick_boss_entry()
 	_quick_boss_dialog.popup_centered(Vector2i(width, height))
 	if _quick_boss_picker.has_selection():
 		_quick_boss_picker.cards[_quick_boss_picker.selected].grab_focus.call_deferred()
+
+
+func _refresh_quick_boss_entry() -> void:
+	var balance: Dictionary = entry_balance()
+	var denial: String = _entry_denial("world_boss")
+	_quick_boss_dialog.dialog_text = "Bloody Branch: %d · Tốn 1 nhánh/trận. NPC tự ghép." % int(balance.branches)
+	if not denial.is_empty():
+		_quick_boss_dialog.dialog_text += "\n" + denial
+	_quick_boss_dialog.get_ok_button().disabled = not _quick_boss_picker.has_selection() or not denial.is_empty()
+	_quick_boss_dialog.get_ok_button().text = "Thiếu Bloody Branch" if int(balance.branches) <= 0 else "Tìm party và vào trận"
 
 
 func _match_roster(selected: Array, player_class: String, slots: int) -> Array[String]:
@@ -183,19 +316,32 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 	if not temporary and (build_index < 0 or build_index >= builds.size() or not builds[build_index] is Dictionary or not GameData.CLASSES.has(str(builds[build_index].get("class", "")))):
 		_say("Co-op Wi-Fi cần build đã lưu của chính bạn từ một lượt phiêu lưu.")
 		return false
-	if activity == "world_boss" and (not BOSSES.has(chosen_boss) or not w.raid.supports(chosen_boss)):
-		_say("Boss hoặc bản đồ gốc chưa sẵn sàng.")
+	if activity == "world_boss":
+		if not BOSSES.has(chosen_boss) or not w.raid.supports(chosen_boss):
+			_say("Boss hoặc bản đồ gốc chưa sẵn sàng.")
+			return false
+	var denial: String = _entry_denial(activity)
+	if not denial.is_empty():
+		_say(denial)
 		return false
+	var launch_class: String = _current_class(w) if temporary else str(builds[build_index].get("class", ""))
+	var template: Dictionary = {}
+	if temporary:
+		template = _entry_template(launch_class)
+		if template.is_empty():
+			_say("Chưa có build mẫu cho nghề này. Hãy hoàn thành một lượt Phiêu lưu để lưu build rồi thử lại.")
+			return false
 	kind = activity
 	boss_id = chosen_boss
-	_temporary_build.clear()
-	_quick_class = _current_class(w) if temporary else str(builds[build_index].get("class", ""))
+	_temporary_build = template
+	_quick_class = launch_class
 	_build_index = -1 if temporary else build_index
 	_build_signature = "" if temporary else var_to_str(builds[build_index])
 	token = Rewards.new_token()
 	_finished = false
 	_aborted = false
 	last_receipt = {}
+	_last_native_result.clear()
 	_expected_peers = w.net.ready_peers().duplicate() if w.net.is_host() else []
 	_expected_peers.sort()
 	if _expected_peers.size() > 3:
@@ -337,10 +483,6 @@ func _launch() -> void:
 	_load_left = 120.0
 	_fight_left = 240.0
 	_boss = null
-	if _build_index == -1 and _temporary_build.is_empty():
-		_say("Đang tìm party và chuẩn bị build tạm…")
-		w.menus.show_loading(_prepare_quick_build, [str(GameData.STAGES[GameData.TRAINING_STAGE].map)])
-		return
 	_show_activity_loading(w)
 
 func _show_activity_loading(w: World) -> void:
@@ -349,59 +491,6 @@ func _show_activity_loading(w: World) -> void:
 		w.menus.show_loading(_start_festival, [str(GameData.FESTIVAL_STAGE.map)])
 	else:
 		w.menus.show_loading(_start_boss, [str(GameData.STAGES[GameData.TRAINING_STAGE].map), str(GameData.RAIDS[boss_id].arena)])
-
-# Build the temporary snapshot with the existing native training engine.
-# The minimum eligible build level is the game's own rule, not saved progress.
-# The entire preparation happens with no network peers or ordinary run save.
-func _prepare_quick_build() -> void:
-	var w: World = _world()
-	if not active or not _launching or not is_instance_valid(w) or w.net.mode != "" or RunSave.exists() or w.running:
-		active = false
-		_launching = false
-		_say("Không thể chuẩn bị build tạm. Tiến trình được giữ nguyên.")
-		return
-	var prior_party: Array[String] = []
-	prior_party.assign(w.coop_classes)
-	var previous_auto_pick: bool = w.menus.auto_pick
-	w.menus.auto_pick = true
-	w.coop_classes.clear()
-	w.training = true
-	w.festival_mode = false
-	w.set_stage(GameData.TRAINING_STAGE)
-	w.start_run(_quick_class)
-	var deadline: int = Time.get_ticks_msec() + 15000
-	while is_instance_valid(w) and active and Time.get_ticks_msec() < deadline and (not w.running or not is_instance_valid(w.player)):
-		await get_tree().process_frame
-	if is_instance_valid(w) and active and w.running and is_instance_valid(w.player):
-		w.training_levels(maxi(0, int(GameData.TOWER_BUILD_MIN_LEVEL) - w.player.level), false)
-		deadline = Time.get_ticks_msec() + 30000
-		while is_instance_valid(w) and active and Time.get_ticks_msec() < deadline and (not is_instance_valid(w.player) or w.player.pending_levels != 0 or int(w._training_auto) != 0):
-			await get_tree().process_frame
-		if is_instance_valid(w) and active and w.running and is_instance_valid(w.player) and w.player.pending_levels == 0 and int(w._training_auto) == 0:
-			var snapshot: Dictionary = RunSave.hero_snapshot(w)
-			if str(snapshot.get("class", "")) == _quick_class and int(snapshot.get("level", 0)) >= int(GameData.TOWER_BUILD_MIN_LEVEL):
-				_temporary_build = snapshot.duplicate(true)
-	if not is_instance_valid(w):
-		active = false
-		_launching = false
-		return
-	w.menus.auto_pick = previous_auto_pick
-	if w.running and w.training and not w.festival_mode:
-		w.leave_training()
-	await get_tree().process_frame
-	if not is_instance_valid(w):
-		active = false
-		_launching = false
-		return
-	w.coop_classes.assign(prior_party)
-	if not active or w.running or RunSave.exists() or _temporary_build.is_empty():
-		active = false
-		_launching = false
-		_say("Chưa tạo được build tạm. Hãy thử lại; không ghi build hoặc thưởng.")
-		w.menus.show_npc_line("nearQ", "npc_teleporter", last_summary)
-		return
-	_load_left = 120.0
-	_show_activity_loading(w)
 
 func _apply_bot_builds(w: World) -> void:
 	var builds: Array = Save.tower_builds()
@@ -416,7 +505,7 @@ func _apply_bot_builds(w: World) -> void:
 func _same_build() -> bool:
 	if _build_index == -1:
 		var w: World = _world()
-		return is_instance_valid(w) and w.net.mode == "" and GameData.CLASSES.has(_quick_class) and (_temporary_build.is_empty() or str(_temporary_build.get("class", "")) == _quick_class)
+		return is_instance_valid(w) and w.net.mode == "" and GameData.CLASSES.has(_quick_class) and not _temporary_build.is_empty() and str(_temporary_build.get("class", "")) == _quick_class
 	var builds: Array = Save.tower_builds()
 	return _build_index >= 0 and _build_index < builds.size() and var_to_str(builds[_build_index]) == _build_signature
 
@@ -426,6 +515,8 @@ func _start_festival() -> void:
 		active = false
 		_launching = false
 		return
+	if not _charge_entry(w):
+		return
 	var original_party: Array[String] = []
 	original_party.assign(w.coop_classes)
 	if w.net.mode == "":
@@ -434,7 +525,7 @@ func _start_festival() -> void:
 	w.coop_classes.assign(original_party)
 	_launching = false
 	_apply_bot_builds(w)
-	_say("Emp · 60 giây · Máu mục tiêu theo sức đội; bot cấp thấp tăng ít máu hơn. Thưởng theo người.")
+	_say("Emp · 60 giây · Phá càng nhiều Emperium càng tốt. Mỗi mục tiêu cho 10 điểm, tối đa 100 điểm/trận.")
 
 func _start_boss() -> void:
 	var w: World = _world()
@@ -449,6 +540,8 @@ func _start_boss() -> void:
 	if build.is_empty():
 		active = false
 		_launching = false
+		return
+	if not _charge_entry(w):
 		return
 	var party: Dictionary = w.net.tower_party.duplicate(true) if w.net.is_host() else {}
 	for id in party:
@@ -483,7 +576,7 @@ func _start_boss() -> void:
 	w.raid.data = (GameData.RAIDS[boss_id] as Dictionary).duplicate(true)
 	w.raid.color = w.raid.data.color
 	w.raid._enter()
-	_say("World Boss riêng · Tối đa 240 giây · Cơ chế gốc; máu theo sức đội, bot cấp thấp tăng ít máu hơn.")
+	_say("World Boss · Tối đa 240 giây · Boss tăng máu ×3; giữ kỹ năng và cơ chế gốc.")
 
 func network_start_info() -> Dictionary:
 	if not active:
@@ -602,7 +695,9 @@ func finish_festival(_res: Dictionary) -> void:
 
 func intercept_kill(enemy: Enemy) -> bool:
 	var w: World = _world()
-	if not is_current("world_boss") or not is_instance_valid(w) or w.net.is_client() or not is_instance_valid(enemy):
+	if not is_current("world_boss"):
+		return false
+	if not is_instance_valid(w) or w.net.is_client() or not is_instance_valid(enemy):
 		return false
 	# This hook executes only after native combat reduced HP to zero and before
 	# native loot/achievement branches. It handles raid adds without extra loot.
@@ -638,9 +733,12 @@ func boss_spawned(enemy: Enemy) -> void:
 	# Replace that factor once, before the first hit; retain native raid HP,
 	# gear, damage and mechanics instead of multiplying the party bonus twice.
 	var native_factor: float = GameData.coop_hp(w.heroes.size(), "mvp")
-	var desired_factor: float = weighted_hp_factor(_party_summaries(w), float(GameData.COOP_HP.mvp))
+	# Keep native mechanics/damage, but give a raid boss enough health to
+	# survive its opening mechanics rather than dying to a single burst.
+	var desired_factor: float = weighted_hp_factor(_party_summaries(w), float(GameData.COOP_HP.mvp)) * WORLD_BOSS_HEALTH_MULTIPLIER
 	enemy.set_meta("svv_party_hp_scaled", token)
 	enemy.set_meta("svv_party_hp_factor", desired_factor)
+	enemy.set_meta("svv_raid_health_multiplier", WORLD_BOSS_HEALTH_MULTIPLIER)
 	enemy.max_hp = maxf(1.0, enemy.max_hp * desired_factor / native_factor)
 	enemy.hp = enemy.max_hp
 
@@ -727,6 +825,7 @@ func _receive_result(result_token: String, activity: String, result: Dictionary)
 	_settle(result)
 
 func _settle(result: Dictionary) -> void:
+	_last_native_result = result.duplicate(true)
 	last_receipt = Rewards.settle(Save, kind, token, result)
 	if not bool(last_receipt.get("ok", false)) and str(last_receipt.get("reason", "")) in ["save_failed", "save_not_ready", "import_in_progress"]:
 		_pending_settlement = {"activity": kind, "token": token, "result": result.duplicate(true)}
@@ -751,14 +850,22 @@ func _show_receipt() -> void:
 		var reward: Dictionary = last_receipt.get("reward", {})
 		var materials: Dictionary = reward.get("materials", {})
 		var parts: Array[String] = ["+%d Zeny" % int(reward.get("zeny", 0))]
+		if int(reward.get("emp_points", 0)) > 0:
+			parts.append("+%d điểm Emp" % int(reward.emp_points))
+		if reward.has("chest"):
+			var chest_names := {"ore": "Nguyên liệu", "refined": "Tinh luyện", "mvp": "MVP hiếm"}
+			parts.append("Rương World Boss đã mở: " + str(chest_names.get(reward.chest, "Nguyên liệu")))
 		for id in materials:
 			var names := {"oridecon": "Orídecon", "elunium": "Elunium", "enriched_oridecon": "Orídecon tinh luyện", "enriched_elunium": "Elunium tinh luyện"}
 			parts.append("+%d %s" % [int(materials[id]), str(names.get(id, id))])
-		_say("Thưởng offline đã lưu\n" + "\n".join(parts))
+		var heading := "Thưởng offline đã lưu"
+		if kind == "festival":
+			heading = "Hết 60 giây · Phá %d Emperium\nĐiểm: %d · Sát thương: %.0f\nCòn %d/3 lượt hôm nay\nThưởng đã lưu" % [int(_last_native_result.get("checks", 0)), int(reward.get("emp_points", 0)), float(_last_native_result.get("damage", 0.0)), int(entry_balance().emp)]
+		_say(heading + "\n" + "\n".join(parts))
 	else:
 		var reason: String = str(last_receipt.get("reason", ""))
 		var friendly := {
-			"daily_cap": "Đã nhận đủ 5 lượt thưởng của hoạt động này hôm nay (UTC). Bạn vẫn có thể chơi tiếp để luyện đội hình.",
+			"daily_cap": "Đã nhận đủ 5 lượt thưởng của hoạt động này hôm nay (UTC). Lượt mới của chủ phòng sẽ bị chặn.",
 			"already_settled": "Thưởng trận này đã được ghi trước đó; không nhận thêm lần nữa.",
 			"incomplete_native_result": "Chưa đạt điều kiện nhận thưởng: Emp cần hết 60 giây và phá ít nhất 1 mục tiêu; săn boss cần thắng và nhân vật còn sống.",
 			"defeat_or_timeout": "Chưa thắng trận hoặc đã hết giờ. Không nhận thưởng chiến thắng; build được giữ nguyên.",

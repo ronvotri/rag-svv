@@ -478,19 +478,23 @@ func _refresh_ui() -> void:
 	buttons.activities.text = "Chọn hoạt động" if active else "Chơi cùng NPC"
 	var choosing_boss: bool = selecting and _boss_form
 	var builds: Array = Save.tower_builds()
+	var balance: Dictionary = SVVCoopActivities.entry_balance()
+	var emp_denial: String = SVVCoopActivities._entry_denial("festival") if selecting else ""
+	var boss_denial: String = SVVCoopActivities._entry_denial("world_boss") if selecting else ""
 	buttons.back_activities.visible = selecting and not choosing_boss
 	build_picker.visible = selecting and active
 	boss_picker.visible = choosing_boss
 	buttons.adventure.visible = selecting and host and not choosing_boss
 	buttons.adventure.disabled = not host or not room_ready() or _world_ref.net.ready_peers().is_empty()
 	buttons.festival.visible = selecting and not choosing_boss
-	buttons.festival.disabled = not can_choose or (active and builds.is_empty())
+	buttons.festival.disabled = not can_choose or (active and builds.is_empty()) or not emp_denial.is_empty()
+	buttons.festival.text = "Emp · %d/3 lượt · 60 giây" % int(balance.emp)
 	buttons.world_boss.visible = selecting and not choosing_boss
 	buttons.world_boss.disabled = not can_choose
 	buttons.back_boss.visible = choosing_boss
 	buttons.confirm_boss.visible = choosing_boss
-	buttons.confirm_boss.disabled = not can_choose or not boss_picker.has_selection() or (active and builds.is_empty())
-	buttons.confirm_boss.text = "Vào trận" if active else "Tìm party và vào trận"
+	buttons.confirm_boss.disabled = not can_choose or not boss_picker.has_selection() or (active and builds.is_empty()) or not boss_denial.is_empty()
+	buttons.confirm_boss.text = "Thiếu Bloody Branch" if int(balance.branches) <= 0 else ("Vào trận" if active else "Tìm party và vào trận")
 	for row in _action_rows:
 		row.visible = row.get_children().any(func(child): return child.visible)
 	var lines: Array[String] = []
@@ -516,9 +520,10 @@ func _refresh_ui() -> void:
 		if active and builds.is_empty():
 			_step_note.text = "Wi-Fi: cần hoàn thành một lượt Phiêu lưu để lưu build. Bạn vẫn có thể chọn Phiêu lưu hoặc chơi cùng NPC khi rời phòng."
 		elif choosing_boss:
-			_step_note.text = "Chọn boss rồi vào trận. NPC tự lấp chỗ trống." if not active else "Chọn boss và build của bạn, rồi mời tổ đội sẵn sàng."
+			_step_note.text = "Bloody Branch: %d · Tốn 1 nhánh/trận. " % int(balance.branches)
+			_step_note.text += boss_denial if not boss_denial.is_empty() else ("Chủ phòng trả nhánh." if active else "NPC tự ghép.")
 		else:
-			_step_note.text = "Chọn hoạt động. Tự ghép NPC và dùng build tạm nếu cần." if not active else "Chọn hoạt động và build đã lưu."
+			_step_note.text = "Emp: %d/3 lượt hôm nay · Phá Emperium trong 60 giây.\nBloody Branch: %d · Dùng 1 nhánh để săn World Boss." % [int(balance.emp), int(balance.branches)]
 	elif host:
 		_step_note.text = "Mời từng người hoặc chọn hoạt động khi tổ đội đã sẵn sàng."
 	elif active:
