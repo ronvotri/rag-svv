@@ -11,6 +11,17 @@ var _controller_menu_was_paused := false
 var _fullscreen_menu_allowed: Variant = null
 var _elapsed := 0.0
 var _web_startup_reported := false
+var _reported_copy_elapsed := 0.0
+# Exact display phrases reported in the owner's Shop screenshot. Do not
+# rewrite item names, payment callbacks, BBCode tags, or the store service.
+const REPORTED_SHOP_COPY := {
+	"Coming soon: artist skins": "Sắp ra mắt: trang phục từ họa sĩ",
+	"Skins hand-drawn by guest artists, no AI.": "Trang phục do họa sĩ cộng tác vẽ tay, không dùng AI.",
+	"Most of what you pay for each skin goes to its artist.": "Phần lớn số tiền bạn trả cho mỗi trang phục sẽ đến tay họa sĩ.",
+	"Are you an artist and want to collaborate? Write to us on Discord.": "Bạn là họa sĩ và muốn hợp tác? Nhắn tụi mình qua Discord nhé.",
+}
+const REPORTED_PARTY_TITLES := ["Party Co-op", "Tổ đội Co-op"]
+const REPORTED_CHANNEL_TITLES := ["Xem các kênh", "View channels", "See channels", "Kênh online (không khả dụng)"]
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -36,6 +47,11 @@ func _process(delta: float) -> void:
 		return
 	_elapsed = 0.0
 	var world: World = SVVAssistant._world()
+	_reported_copy_elapsed += 0.1
+	if _reported_copy_elapsed >= 0.5:
+		_reported_copy_elapsed = 0.0
+		if is_instance_valid(world) and not world.running and is_instance_valid(world.menus) and TranslationServer.get_locale().begins_with("vi"):
+			_translate_reported_menu(world.menus)
 	_sync_fullscreen_control(world)
 	_report_web_startup(world)
 	if not is_instance_valid(toolbar):
@@ -181,6 +197,73 @@ func _viewport_bounds(control: Control) -> Rect2:
 	bounds = bounds.expand(canvas_xform * Vector2(control.size.x, 0.0))
 	bounds = bounds.expand(canvas_xform * Vector2(0.0, control.size.y))
 	return bounds.expand(canvas_xform * control.size)
+
+
+# Only the visible native menu subtree is inspected. In particular, "Free"
+# must never be changed globally: it also describes legitimately free items.
+func _reported_ui_copy(text: String, party: bool) -> String:
+	var result: String = text
+	for english in REPORTED_SHOP_COPY:
+		result = result.replace(english, REPORTED_SHOP_COPY[english])
+	if result == "Shop":
+		return "Cửa hàng"
+	if result == "Artist Skins":
+		return "Trang phục họa sĩ"
+	if result == "Party Co-op":
+		return "Tổ đội Co-op"
+	if party:
+		if result in ["Free", "free", "Miễn phí", "miễn phí", "còn trống"]:
+			return "Ô trống"
+		if result in REPORTED_CHANNEL_TITLES:
+			return "Kênh online (không khả dụng)"
+		if result == "Đi dạo, trò chuyện và giao dịch với người chơi khác":
+			return "Chơi với bạn bè qua Co-op cùng Wi-Fi."
+	return result
+
+
+func _reported_text(control: Control) -> String:
+	if control is Label or control is RichTextLabel or control is Button:
+		return str(control.get("text"))
+	return ""
+
+
+func _translate_reported_menu(menu: Node) -> void:
+	var visible_text: Array[Control] = []
+	var party := false
+	for node in menu.find_children("*", "Control", true, false):
+		var control := node as Control
+		if not is_instance_valid(control) or not control.is_visible_in_tree():
+			continue
+		var raw: String = _reported_text(control)
+		if raw.is_empty():
+			continue
+		visible_text.append(control)
+		if raw in REPORTED_PARTY_TITLES or tr(raw) in REPORTED_PARTY_TITLES:
+			party = true
+	for control in visible_text:
+		var raw: String = _reported_text(control)
+		var rendered: String = tr(raw)
+		var rewritten: String = _reported_ui_copy(raw, party)
+		# Some Godot labels keep the translation ID rather than the rendered
+		# English/Vietnamese text; only replace when an exact rule matches.
+		if rewritten == raw:
+			var translated: String = _reported_ui_copy(rendered, party)
+			if translated != rendered:
+				rewritten = translated
+		if rewritten != raw:
+			control.set("text", rewritten)
+		# Disable the unavailable online channel action only on the observed
+		# Party screen and only when its real BaseButton can be identified.
+		if party and (raw in REPORTED_CHANNEL_TITLES or rendered in REPORTED_CHANNEL_TITLES):
+			var owner: Node = control
+			for level in range(4):
+				if owner == null or owner == menu:
+					break
+				if owner is BaseButton:
+					(owner as BaseButton).disabled = true
+					(owner as BaseButton).tooltip_text = "Kênh online không dùng trong bản offline."
+					break
+				owner = owner.get_parent()
 
 
 func _native_toolbar_rects() -> Array[Rect2]:

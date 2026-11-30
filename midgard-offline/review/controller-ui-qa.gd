@@ -87,6 +87,37 @@ func _shot(name: String) -> void:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(folder.path_join(name + ".png"))
 
+func _check_reported_menu_copy() -> void:
+	# Authored UI fixture for the exact screenshot strings. It is not a
+	# claim that the publisher's native Shop purchase flow was exercised.
+	var fixture := VBoxContainer.new()
+	add_child(fixture)
+	var shop := Label.new()
+	shop.text = "Shop"
+	fixture.add_child(shop)
+	var promo := RichTextLabel.new()
+	promo.bbcode_enabled = true
+	promo.text = "[b]Coming soon: artist skins[/b]\nSkins hand-drawn by guest artists, no AI.\nMost of what you pay for each skin goes to its artist.\nAre you an artist and want to collaborate? Write to us on Discord."
+	fixture.add_child(promo)
+	var slot := Label.new()
+	slot.text = "Miễn phí"
+	fixture.add_child(slot)
+	SVVUIAccess._translate_reported_menu(fixture)
+	_check(shop.text == "Cửa hàng" and promo.text.begins_with("[b]Sắp ra mắt: trang phục từ họa sĩ[/b]"), "reported_copy_shop_title_markup")
+	_check(promo.text.contains("không dùng AI.") and promo.text.contains("đến tay họa sĩ.") and promo.text.contains("qua Discord nhé."), "reported_copy_four_artist_lines")
+	_check(slot.text == "Miễn phí", "reported_copy_free_item_untouched")
+	var party := Label.new()
+	party.text = "Party Co-op"
+	fixture.add_child(party)
+	var channel := Button.new()
+	channel.text = "Xem các kênh"
+	fixture.add_child(channel)
+	SVVUIAccess._translate_reported_menu(fixture)
+	_check(party.text == "Tổ đội Co-op" and slot.text == "Ô trống", "reported_copy_party_title_and_slot")
+	_check(channel.disabled and channel.text == "Kênh online (không khả dụng)", "reported_copy_online_channel_disabled_in_party")
+	fixture.queue_free()
+
+
 func _ready() -> void:
 	_run.call_deferred()
 
@@ -115,6 +146,8 @@ func _run() -> void:
 	_check(SVVUIAccess.discord_button.icon != null and SVVUIAccess.discord_button.icon_alignment == HORIZONTAL_ALIGNMENT_CENTER and SVVUIAccess.discord_button.vertical_icon_alignment == VERTICAL_ALIGNMENT_CENTER, "discord_icon_centered")
 	var discord_style: StyleBoxFlat = SVVUIAccess.discord_button.get_theme_stylebox("normal") as StyleBoxFlat
 	_check(discord_style != null and discord_style.bg_color == Color("3746a4") and SVVUIAccess.discord_button.get_theme_color("icon_normal_color") == Color.WHITE, "discord_high_contrast_surface")
+	_check_reported_menu_copy()
+	await get_tree().process_frame
 	# Pure geometry fixture: simulate the visible Shop in the top-right row.
 	var occupied: Array[Rect2] = [Rect2(1100, 8, 110, 38)]
 	var slot: Vector2 = SVVUIAccess._toolbar_slot(Vector2(1280, 720), Vector2(500, 38), occupied, true)
@@ -272,6 +305,20 @@ func _run() -> void:
 		await _shot("coop-controller")
 		await _press(JOY_BUTTON_B)
 		_check(not SVVLocalCoop.dialog.visible, "controller_B_closes_coop")
+	# The older preview flag below intentionally exercises the legacy QA
+	# path. Check the actual player-facing quick picker separately.
+	SVVCoopActivities.open_boss_menu()
+	await _wait(0.3)
+	var quick_dialog: ConfirmationDialog = SVVCoopActivities._quick_boss_dialog
+	var quick_cards = SVVCoopActivities._quick_boss_picker
+	_check(is_instance_valid(quick_dialog) and quick_dialog.visible and quick_cards.cards.size() == 6, "boss_cards_quick_dialog_six")
+	_check(quick_cards.cards.all(func(card): return card.icon != null and quick_cards.sprite_keys.has(str(card.get_meta("svv_boss_id")))), "boss_cards_quick_six_native_textures")
+	quick_cards.cards[2].grab_focus()
+	await _press(JOY_BUTTON_A)
+	_check(quick_cards.selected_id() == "eddga" and not world.running, "boss_cards_quick_select_eddga_without_launch")
+	await _shot("quick-boss-cards")
+	await _press(JOY_BUTTON_B)
+	_check(not quick_dialog.visible and not world.running, "boss_cards_quick_back_no_launch")
 	await _press(JOY_BUTTON_LEFT_STICK)
 	targets = pad.call("_targets")
 	var quick_save: Array = targets.filter(func(c): return str(c.get_meta("svv_controller_action", "")) == "save")

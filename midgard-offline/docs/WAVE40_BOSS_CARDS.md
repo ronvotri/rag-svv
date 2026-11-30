@@ -26,3 +26,23 @@ protocol. No public deploy until actual candidate passes.
   Discord styling and staged Co-op. Full Shop prose and actual visual review
   remain pending; this patch specifically delivers the boss-card workflow.
   No claim of actual rendered screenshots or mobile validation until CI.
+
+## Follow-up: Candidate #29 and reported menu copy
+Candidate #29 on 2deb138 succeeded. Engine: native activities 56, class
+navigation 29, controller UI 243 markers; zero script errors. Runtime Save
+fixture 1/1 and activity adapter 4/4 passed. Offline restart and independent
+cold Chromium profile passed on the exact commit. Six boss-card texture and
+controller-selection checks were required by the successful controller suite.
+Add the exact screenshot's four artist-skin sentences and Shop/Party title
+corrections via scoped, visible-menu presentation-only fallback, including
+BBCode-preserving replacement. Only change Free/Miễn phí inside the observed
+Party screen; leave ordinary free items unchanged. Disable the unavailable
+online channel action only if its actual BaseButton is identified. Never
+rewrite saved names, prices, purchases, other callbacks or connection logic.
+Fixture verifies the text and contextual behavior; it is not a native Shop
+playtest. Add separate actual player-facing quick boss dialog QA for all six
+native textures, Eddga selection and cancel without launch; preserve the
+explicit legacy MVP preview QA. Export bounded Wave 40 marker names. Wrap
+quick dialog description for narrow windows. No new public deploy, save schema
+or network changes; actual player device/layout and native Shop remain to
+be visually verified.

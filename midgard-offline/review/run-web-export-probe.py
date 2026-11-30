@@ -136,6 +136,8 @@ def main():
                 report["quick_party_acceptance_markers"] = [marker for marker in acceptance_markers["native_activity"]
                     if marker.startswith(("NATIVE_ACTIVITY_GAMEPLAY_QA PASS quick_", "NATIVE_ACTIVITY_GAMEPLAY_QA FAIL quick_"))][:40]
                 controller = acceptance_markers["controller_ui"]
+                report["wave40_ui_acceptance_markers"] = [marker for marker in controller
+                    if any(key in marker for key in ("boss_cards_", "controller_opens_six_boss_cards", "controller_selects_osiris_card", "offline_boss_confirm_", "coop_offline_activity_choices_", "reported_copy_", "discord_high_contrast_surface"))][:60]
                 report["town_ui_acceptance_markers"] = [marker for marker in controller
                     if "town_" in marker or "friend_town_" in marker or "friend_sprites" in marker][:200]
             report["friend_visual_capture_completed"] = (work / "friend-visual-review/portrait-sprite-review.png").is_file() and (work / "friend-visual-review/prontera-npcs.png").is_file()

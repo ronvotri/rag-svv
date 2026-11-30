@@ -96,6 +96,7 @@ func open_boss_menu() -> void:
 		_quick_boss_dialog = ConfirmationDialog.new()
 		_quick_boss_dialog.title = "World Boss · Tìm party"
 		_quick_boss_dialog.dialog_text = "Chọn boss. Tổ đội tự ghép NPC; không cần build đã lưu."
+		_quick_boss_dialog.dialog_autowrap = true
 		_quick_boss_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(_quick_boss_dialog)
 		_quick_boss_scroll = ScrollContainer.new()
