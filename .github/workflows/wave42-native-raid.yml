@@ -6,6 +6,9 @@ on:
       - '.github/workflows/wave42-native-raid.yml'
       - 'midgard-offline/original-addons/raid_phase_*.gd'
       - 'midgard-offline/tools/patch-bloody-branch-pickup.py'
+      - 'midgard-offline/tools/patch-raid-phases.py'
+      - 'midgard-offline/review/run-web-export-probe.py'
+      - 'midgard-offline/review/build-local-mvp-web-preview.py'
       - 'midgard-offline/review/native-activity-gameplay-qa.gd'
   workflow_dispatch:
 permissions:

@@ -201,6 +201,10 @@ def preflight(work, report, runtime=False, destinations_only=False, upstream_can
             report["native_branch_hook_review"] = {**binding, "source_bound": True, "runtime_verified": False}
         except ValueError as exc:
             report["native_branch_hook_review"] = {"source_bound": False, "runtime_verified": False, "reason": str(exc)}
+        if (ROOT / "tools/patch-raid-phases.py").is_file():
+            raid_patch = load("patch-raid-phases")
+            _reviewed, stats_review = raid_patch.review_stats((recovered / "scripts/autoload/save.gd").read_text(encoding="utf-8"))
+            report["native_raid_stats_review"] = stats_review
         report["native_rare_reward_audit"] = branch_audit.rare_reward_contract(recovered)
         # Exercise the authored admission and reward transactions without
         # needing to export a client or access a real player's profile.

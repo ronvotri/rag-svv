@@ -115,11 +115,14 @@ def build(args):
         run([args.gdre, "--headless", "--recover=" + str(args.pck),
              "--output=" + str(recovered), "--exclude=res://eos/credentials.cfg"])
         print("LOCAL_MVP_WEB_STAGE prepare", flush=True)
+        print("LOCAL_MVP_PREPARE_STEP offline_prepare", flush=True)
         load("prepare-original-offline").prepare(recovered, project)
+        print("LOCAL_MVP_PREPARE_STEP addon_install", flush=True)
         load("install-original-assistant").install(project)
         if candidate:
             load("prepare-upstream-candidate").enforce_web_fallback(project)
             load("prepare-upstream-candidate").disable_optional_online(project)
+            print("LOCAL_MVP_PREPARE_STEP native_activities", flush=True)
             load("patch-offline-native-activities").apply(project)
             patcher = load("patch-native-destination-review")
             patch_file(project / "scripts/ui/menus.gd", patcher.inject)
@@ -132,12 +135,15 @@ def build(args):
             config_path.write_text(load("prepare-original-offline").set_setting(
                 config_path.read_text(encoding="utf-8"), "application", "config/version",
                 '"0.2.13-offline-beta"'), encoding="utf-8")
+        print("LOCAL_MVP_PREPARE_STEP assets", flush=True)
         load("install-start-background").install(project)
         cloud.configure_android_texture_import(project)
         cloud.seed_cache(recovered, project)
+        print("LOCAL_MVP_PREPARE_STEP localization", flush=True)
         load("localize_original").localize(project, ROOT / "patches/vi-ui.json",
                                            args.fonts / "NotoSans-Regular.ttf", args.fonts / "NotoSans-Bold.ttf")
         shutil.copyfile(args.fonts / "OFL.txt", project / "assets/ro/fonts/NotoSans-OFL.txt")
+        print("LOCAL_MVP_PREPARE_STEP preview_config", flush=True)
         configure_preview(project, native_destinations=candidate)
         if candidate:
             qa_folder = project / "addons/svv_offline/qa"
@@ -155,6 +161,7 @@ def build(args):
         godot = work / args.godot.name
         shutil.copy2(args.godot, godot)
         (work / "_sc_").touch()
+        print("LOCAL_MVP_PREPARE_STEP export_presets", flush=True)
         cloud.install_web_templates(godot, args.templates, config["godot_version"])
         (project / "export_presets.cfg").unlink(missing_ok=True)
         run([sys.executable, TOOLS / "create-original-presets.py", project, args.templates])

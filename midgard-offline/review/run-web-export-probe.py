@@ -115,11 +115,31 @@ def main():
             stages = []
             acceptance_markers = {"native_activity": [], "class_navigation": [], "controller_ui": []}
             error_count = 0
+            prepare_steps = []
             with log_path.open(encoding="utf-8", errors="replace") as log:
                 for line in log:
                     if line.strip() in ("LOCAL_MVP_WEB_STAGE recover", "LOCAL_MVP_WEB_STAGE prepare",
                                         "LOCAL_MVP_WEB_STAGE import", "LOCAL_MVP_WEB_STAGE export"):
                         stages.append(line.strip().split()[-1])
+                    if line.strip() in ("LOCAL_MVP_PREPARE_STEP offline_prepare", "LOCAL_MVP_PREPARE_STEP addon_install",
+                                        "LOCAL_MVP_PREPARE_STEP native_activities", "LOCAL_MVP_PREPARE_STEP assets",
+                                        "LOCAL_MVP_PREPARE_STEP localization", "LOCAL_MVP_PREPARE_STEP preview_config",
+                                        "LOCAL_MVP_PREPARE_STEP export_presets"):
+                        prepare_steps.append(line.strip().split()[-1])
+                    if line.startswith("SVV_RAID_STATS_CONTRACT "):
+                        try:
+                            contract = json.loads(line.split(" ", 1)[1])
+                            if isinstance(contract, dict):
+                                report["raid_stats_contract"] = {
+                                    "method_count": contract.get("method_count"),
+                                    "return_type": contract.get("return_type"),
+                                    "static": contract.get("static"),
+                                    "guard_installed": contract.get("guard_installed"),
+                                    "reason": contract.get("reason"),
+                                    "runtime_verified": False,
+                                }
+                        except (ValueError, TypeError):
+                            report["raid_stats_contract"] = {"report_invalid": True}
                     for key, prefix in (("native_activity", "NATIVE_ACTIVITY_GAMEPLAY_QA "),
                                         ("class_navigation", "CLASS_NAV_QA "),
                                         ("controller_ui", "CONTROLLER_UI_QA ")):
@@ -147,11 +167,33 @@ def main():
             if visual_report.is_file():
                 report["friend_visual_review"] = json.loads(visual_report.read_text(encoding="utf-8"))
             report["build_stages"] = stages
+            report["prepare_steps"] = prepare_steps
             report["script_error_count"] = error_count
             report["build_returncode"] = result.returncode
             if result.returncode or error_count:
                 private_log = log_path.read_text(encoding="utf-8", errors="replace")
                 report["script_diagnostic_locations"] = preflight.diagnostic_locations(private_log)
+                # Preserve authored Python traceback locations, not private
+                # native code, raw exception text, local paths or credentials.
+                frames = []
+                for match in re.finditer(r'File "[^"\r\n]*[/\\]midgard-offline[/\\]((?:tools|review)[/\\][A-Za-z0-9_.-]+\.py)", line (\d+), in ([A-Za-z_][A-Za-z_0-9]*|<module>)', private_log):
+                    path, number, method = match.groups()
+                    row = {"path": path.replace("\\", "/"), "line": int(number), "method": method}
+                    if row not in frames:
+                        frames.append(row)
+                report["authored_python_failure_frames"] = frames[-12:]
+                allowed_reasons = (
+                    "Native Save.add_stat void contract drift",
+                    "Native Save.add_stat returns a value",
+                    "Partial raid stats guard",
+                    "Native Enemy.hurt HP subtraction drift",
+                    "Partial local raid phase damage gate",
+                    "Candidate native gameplay/save acceptance failed; refusing export",
+                    "Candidate controller/modal/toolbar acceptance failed; refusing export",
+                    "Native quick-entry template generation failed; refusing export",
+                )
+                report["known_failure_reasons"] = [reason for reason in allowed_reasons
+                                                   if "ValueError: " + reason in private_log]
                 # Only fixed compiler categories and authored add-on paths.
                 # Do not publish raw recovered script, arguments or error logs.
                 diagnostics = []
