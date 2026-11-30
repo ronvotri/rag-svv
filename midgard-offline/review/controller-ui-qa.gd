@@ -113,6 +113,8 @@ func _run() -> void:
 	_check(is_instance_valid(SVVUIAccess.toolbar), "unified_toolbar_exists")
 	_check(SVVSocialCleanup.DISCORD_INVITE_URL == "https://discord.gg/z36Hb9775K", "owner_discord_invite")
 	_check(SVVUIAccess.discord_button.icon != null and SVVUIAccess.discord_button.icon_alignment == HORIZONTAL_ALIGNMENT_CENTER and SVVUIAccess.discord_button.vertical_icon_alignment == VERTICAL_ALIGNMENT_CENTER, "discord_icon_centered")
+	var discord_style: StyleBoxFlat = SVVUIAccess.discord_button.get_theme_stylebox("normal") as StyleBoxFlat
+	_check(discord_style != null and discord_style.bg_color == Color("3746a4") and SVVUIAccess.discord_button.get_theme_color("icon_normal_color") == Color.WHITE, "discord_high_contrast_surface")
 	# Pure geometry fixture: simulate the visible Shop in the top-right row.
 	var occupied: Array[Rect2] = [Rect2(1100, 8, 110, 38)]
 	var slot: Vector2 = SVVUIAccess._toolbar_slot(Vector2(1280, 720), Vector2(500, 38), occupied, true)
@@ -241,6 +243,16 @@ func _run() -> void:
 		for step in range(3):
 			await _press(JOY_BUTTON_DPAD_DOWN)
 		_check(not SVVLocalCoop.input_box.has_focus() and not SVVLocalCoop.output_box.has_focus(), "coop_dpad_does_not_get_trapped_in_code_editors")
+		_check(not SVVLocalCoop.input_box.visible and not SVVLocalCoop.output_box.visible and not SVVLocalCoop.boss_picker.visible, "coop_initial_menu_hides_advanced_controls")
+		SVVLocalCoop.buttons.choose_join.grab_focus()
+		await _press(JOY_BUTTON_A)
+		_check(SVVLocalCoop.input_box.visible and SVVLocalCoop.buttons.join.visible and not SVVLocalCoop.output_box.visible, "coop_join_step_shows_only_input")
+		SVVLocalCoop.buttons.back_join.grab_focus()
+		await _press(JOY_BUTTON_A)
+		_check(not SVVLocalCoop.input_box.visible and SVVLocalCoop.buttons.host.visible, "coop_back_to_room_choices")
+		SVVLocalCoop.buttons.activities.grab_focus()
+		await _press(JOY_BUTTON_A)
+		_check(SVVLocalCoop.boss_picker.visible and SVVLocalCoop.build_picker.visible and not SVVLocalCoop.input_box.visible, "coop_activities_show_only_activity_controls")
 		var coop_boss_before: int = SVVLocalCoop.boss_picker.selected
 		SVVLocalCoop.boss_picker.grab_focus()
 		await _press(JOY_BUTTON_A)

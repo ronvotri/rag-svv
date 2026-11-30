@@ -22,6 +22,10 @@ var roster_label: Label
 var build_picker: OptionButton
 var boss_picker: OptionButton
 var buttons: Dictionary = {}
+var _join_form := false
+var _activity_form := false
+var _action_rows: Array[Container] = []
+var _step_note: Label
 var _clock := 0.0
 var _file: FileDialog
 var _file_save := false
@@ -301,7 +305,29 @@ func open_menu() -> void:
 	var size: Vector2 = get_viewport().get_visible_rect().size
 	dialog.popup_centered(Vector2i(mini(760, int(size.x - 20)), mini(640, int(size.y - 30))))
 	_refresh_ui()
-	(buttons["host"] as Button).grab_focus.call_deferred()
+
+func _set_join_form(open: bool) -> void:
+	_join_form = open
+	_activity_form = false
+	if open:
+		input_box.clear()
+	_refresh_ui()
+
+func _set_activity_form(open: bool) -> void:
+	_activity_form = open
+	_join_form = false
+	_refresh_ui()
+
+func _focus_visible_action() -> void:
+	var focus: Control = dialog.gui_get_focus_owner()
+	if is_instance_valid(focus) and focus.is_visible_in_tree() and (not focus is BaseButton or not (focus as BaseButton).disabled):
+		return
+	for key in ["host", "choose_join", "join", "invite", "copy", "answer", "activities", "adventure", "festival", "world_boss", "cancel", "leave", "back_join", "back_activities"]:
+		var button: Button = buttons[key]
+		if button.is_visible_in_tree() and not button.disabled:
+			button.grab_focus.call_deferred()
+			return
+	dialog.get_ok_button().grab_focus.call_deferred()
 
 func _build_ui() -> void:
 	dialog = AcceptDialog.new()
@@ -324,14 +350,19 @@ func _build_ui() -> void:
 	col.add_child(status_label)
 	var row := HFlowContainer.new()
 	col.add_child(row)
+	_action_rows.append(row)
 	_button(row, "host", "Tạo phòng", func(): create_room())
-	_button(row, "invite", "Mời một bạn", func(): invite())
+	_button(row, "choose_join", "Vào phòng bạn bè", _set_join_form.bind(true))
+	_button(row, "back_join", "Quay lại", _set_join_form.bind(false))
+	_button(row, "invite", "Mời thêm bạn", func(): invite())
 	_button(row, "cancel", "Hủy lời mời", func():
 		if role == "client":
 			leave_room()
 		else:
 			_cancel_pending())
-	_button(row, "leave", "Rời / Đóng phòng", leave_room)
+	_button(row, "leave", "Rời / Đóng phòng", func():
+		_activity_form = false
+		leave_room())
 	input_box = TextEdit.new()
 	# D-pad navigation skips the code editor; paste/file buttons remain usable
 	# with a controller. Mouse/touch can still edit the invitation directly.
@@ -342,7 +373,8 @@ func _build_ui() -> void:
 	col.add_child(input_box)
 	row = HFlowContainer.new()
 	col.add_child(row)
-	_button(row, "join", "Nhận lời mời", func(): join_offer(input_box.text))
+	_action_rows.append(row)
+	_button(row, "join", "Xác nhận lời mời", func(): join_offer(input_box.text))
 	_button(row, "answer", "Nhận phản hồi", func(): accept_answer(input_box.text))
 	_button(row, "paste", "Dán", _paste)
 	_button(row, "load", "Đọc tệp .txt", func(): _open_file(false))
@@ -355,12 +387,20 @@ func _build_ui() -> void:
 	col.add_child(output_box)
 	row = HFlowContainer.new()
 	col.add_child(row)
+	_action_rows.append(row)
 	_button(row, "copy", "Chép mã gửi bạn", func(): DisplayServer.clipboard_set(output_code))
 	_button(row, "save", "Lưu tệp .txt", func(): _open_file(true))
 	roster_label = Label.new()
 	roster_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(roster_label)
+	row = HFlowContainer.new()
+	col.add_child(row)
+	_action_rows.append(row)
+	_button(row, "activities", "Chọn hoạt động", _set_activity_form.bind(true))
+	_button(row, "back_activities", "Quay lại tổ đội", _set_activity_form.bind(false))
 	build_picker = OptionButton.new()
+	build_picker.fit_to_longest_item = false
+	build_picker.clip_text = true
 	col.add_child(build_picker)
 	boss_picker = OptionButton.new()
 	for boss in ["Baphomet", "Osiris", "Eddga", "Mistress", "Maya", "Dark Lord"]:
@@ -368,13 +408,13 @@ func _build_ui() -> void:
 	col.add_child(boss_picker)
 	row = HFlowContainer.new()
 	col.add_child(row)
+	_action_rows.append(row)
 	_button(row, "adventure", "Phiêu lưu", _start.bind("adventure"))
 	_button(row, "festival", "Emp · 60 giây", _start.bind("festival"))
 	_button(row, "world_boss", "World Boss riêng", _start.bind("world_boss"))
-	var note := Label.new()
-	note.text = "1. Chủ phòng tạo lời mời → 2. Bạn nhận và gửi phản hồi → 3. Chủ phòng nhận phản hồi.\nMỗi bạn dùng lời mời riêng, hết hạn sau 2 phút. Chủ phòng cần giữ game mở.\nSave cá nhân trên từng máy; không dùng bảng hạng hoặc thưởng dịch vụ gốc."
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(note)
+	_step_note = Label.new()
+	_step_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_step_note)
 
 func _refresh_ui() -> void:
 	if not is_instance_valid(dialog) or not dialog.visible:
@@ -384,23 +424,72 @@ func _refresh_ui() -> void:
 		output_box.text = output_code
 	var host: bool = active and role == "host"
 	var running: bool = is_instance_valid(_world_ref) and _world_ref.running
-	buttons.host.disabled = active
-	buttons.invite.disabled = not host or running or not pending.is_empty()
-	buttons.cancel.disabled = pending.is_empty()
-	buttons.join.disabled = active
-	buttons.answer.disabled = not host or pending.is_empty()
-	buttons.leave.disabled = not active or running
-	buttons.copy.disabled = output_code.is_empty()
-	buttons.save.disabled = output_code.is_empty()
-	buttons.adventure.disabled = not host or running or not pending.is_empty()
+	var waiting: bool = not pending.is_empty()
+	if active:
+		_join_form = false
+	if waiting or (active and not host):
+		_activity_form = false
+	var joining: bool = not active and _join_form
+	var answering: bool = host and waiting and not pending.get("accepted", false) and not output_code.is_empty()
+	var sharing: bool = waiting and not output_code.is_empty()
+	var can_choose: bool = not joining and not waiting and not running and (not active or (host and room_ready()))
+	var selecting: bool = can_choose and _activity_form
+	var idle: bool = not active and not joining and not selecting
+	buttons.host.visible = idle
+	buttons.choose_join.visible = idle
+	buttons.back_join.visible = joining
+	buttons.invite.visible = host and not waiting and not running and not selecting
+	buttons.invite.disabled = connections.size() >= 3
+	buttons.cancel.visible = waiting and not running
+	buttons.leave.visible = active and not waiting and not running and not selecting
+	input_box.visible = joining or answering
+	input_box.placeholder_text = "Dán phản hồi của bạn vào đây" if answering else "Dán lời mời của chủ phòng vào đây"
+	buttons.join.visible = joining
+	buttons.answer.visible = answering
+	buttons.paste.visible = input_box.visible
+	buttons.load.visible = input_box.visible
+	output_box.visible = sharing
+	buttons.copy.visible = sharing
+	buttons.save.visible = sharing
+	buttons.activities.visible = can_choose and not selecting
+	buttons.activities.text = "Chọn hoạt động" if active else "Chơi cùng NPC"
+	buttons.back_activities.visible = selecting
+	build_picker.visible = selecting
+	boss_picker.visible = selecting
+	buttons.adventure.visible = selecting and host
+	buttons.adventure.disabled = not host or not room_ready() or _world_ref.net.ready_peers().is_empty()
 	for key in ["festival", "world_boss"]:
-		buttons[key].disabled = (active and not host) or running or not pending.is_empty()
+		buttons[key].visible = selecting
+		buttons[key].disabled = not can_choose
+	for row in _action_rows:
+		row.visible = row.get_children().any(func(child): return child.visible)
 	var lines: Array[String] = []
 	if active and is_instance_valid(_world_ref):
 		for member in _world_ref.net.roster:
 			if member is Dictionary:
-				lines.append(str(member.get("name", "Bạn")) + " · " + str(member.get("class", "")))
-	roster_label.text = "Tổ đội: " + (" / ".join(lines) if not lines.is_empty() else ("đang ghép…" if active else "Chưa vào phòng · Emp/Boss có thể chơi cùng AI"))
+				var job: String = str(member.get("class", ""))
+				var member_name: String = str(member.get("name", "Bạn"))
+				lines.append(member_name + (" · " + SVVAssistant._job_name(job) if not job.is_empty() else ""))
+	roster_label.visible = active
+	roster_label.text = "Tổ đội • " + ("%d/4 người chơi\n" % lines.size() + "\n".join(lines) if not lines.is_empty() else "Đang ghép phòng…")
+	if host and not waiting:
+		roster_label.text += "\nNPC đã chọn sẽ lấp chỗ trống khi vào trận."
+	if joining:
+		_step_note.text = "Bước 1: Nhận mã hoặc tệp .txt từ chủ phòng rồi xác nhận."
+	elif sharing and host:
+		_step_note.text = "Bước 2: Gửi lời mời cho bạn. Dán phản hồi của bạn vào ô trên để kết nối."
+	elif sharing:
+		_step_note.text = "Bước 2: Gửi phản hồi này cho chủ phòng và giữ game mở."
+	elif waiting:
+		_step_note.text = "Đang chuẩn bị kết nối… Giữ game mở. Mỗi lời mời có hiệu lực trong 2 phút."
+	elif selecting:
+		_step_note.text = "Chọn hoạt động. Emp/World Boss cần build từ lượt phiêu lưu đã kết thúc."
+	elif host:
+		_step_note.text = "Mời từng người hoặc chọn hoạt động khi tổ đội đã sẵn sàng."
+	elif active:
+		_step_note.text = "Đã vào phòng. Chờ chủ phòng chọn hoạt động."
+	else:
+		_step_note.text = "Cùng Wi-Fi • Tối đa 4 người. Chủ phòng giữ game mở; Save vẫn nằm trên từng máy."
 	var builds: Array = Save.tower_builds()
 	if build_picker.item_count != maxi(1, builds.size()):
 		build_picker.clear()
@@ -408,6 +497,7 @@ func _refresh_ui() -> void:
 			build_picker.add_item("Emp/Boss: cần build từ lượt phiêu lưu đã kết thúc")
 		for build in builds:
 			build_picker.add_item(str(build.get("name", build.get("class", "Build"))) + " · Lv " + str(build.get("level", 1)))
+	_focus_visible_action()
 
 func _open_file(saving: bool) -> void:
 	if OS.has_feature("web"):

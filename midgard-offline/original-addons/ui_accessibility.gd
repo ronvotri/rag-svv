@@ -109,7 +109,7 @@ func _install_toolbar() -> void:
 	discord_button.tooltip_text = "Tham gia Discord của cộng đồng"
 	_discord_source = discord
 	discord_button.pressed.connect(_open_discord)
-	SVVAssistant._style_toolbar_button(discord_button)
+	_style_discord_button(discord_button)
 	for button in buttons:
 		button.set_meta("svv_shared_toolbar", true)
 		button.tooltip_text += "\nTay cầm: nhấn L3 để mở menu Bạn bè / Sao lưu / Điểm đến / Tùy chọn."
@@ -125,6 +125,31 @@ func _install_toolbar() -> void:
 	# over Save/Discord/fullscreen. Existing attribution elsewhere stays intact.
 	_hide_legacy_strip(backup)
 	_layout()
+
+# The original icon can be nearly white on the shared pale-blue toolbar.
+# Give Discord its own high-contrast surface; keep the source texture and action.
+func _style_discord_button(button: Button) -> void:
+	SVVAssistant._style_toolbar_button(button)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color("3746a4")
+	normal.border_color = Color("243174")
+	normal.set_border_width_all(2)
+	normal.set_corner_radius_all(10)
+	normal.set_content_margin_all(5)
+	button.add_theme_stylebox_override("normal", normal)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color("4354b7")
+	button.add_theme_stylebox_override("hover", hover)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color("293783")
+	button.add_theme_stylebox_override("pressed", pressed)
+	for state in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
+		button.add_theme_color_override("icon_" + state + "_color", Color.WHITE)
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(key, Color.WHITE)
+	if button.icon == null:
+		button.text = "Discord"
+
 
 func _open_discord() -> void:
 	SVVSocialCleanup._open_discord()
@@ -172,6 +197,9 @@ func _native_toolbar_rects() -> Array[Rect2]:
 		# Exact observed labels, presentation only: preserve Shop's callback.
 		if button is Button and (button.text == "Shop" or tr(button.text) == "Shop"):
 			button.text = "Cửa hàng"
+		# Exact reported display label only; never translate cosmetic/item names.
+		if button is Button and (button.text == "Artist Skins" or tr(button.text) == "Artist Skins"):
+			button.text = "Trang phục họa sĩ"
 		if button.tooltip_text == "Skins made by artists, no AI" or tr(button.tooltip_text) == "Skins made by artists, no AI":
 			button.tooltip_text = "Trang phục do họa sĩ thiết kế, không dùng AI"
 		var rect: Rect2 = _viewport_bounds(button)
