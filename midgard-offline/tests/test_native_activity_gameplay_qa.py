@@ -19,6 +19,15 @@ class NativeGameplayAcceptance(unittest.TestCase):
         self.assertIn('fresh_isolated_profile', run)
         self.assertNotIn('Save.reset_profile(', source)
 
+    def test_matchmaking_uses_typed_roster_on_both_offline_and_lan_paths(self):
+        source = (ROOT / 'original-addons/coop_activities.gd').read_text(encoding='utf-8')
+        body = source[source.index('func start_activity('):source.index('func _show_waiting(')]
+        self.assertIn('var _activity_roster: Array[String] = []', source)
+        self.assertIn('_activity_roster.clear()', body)
+        self.assertIn('_activity_roster.assign(_match_roster(w.coop_classes, _quick_class, 3))', body)
+        self.assertNotIn('_activity_roster = ', body)
+        self.assertLess(body.index('RunSave.exists()'), body.index('_activity_roster.clear()'))
+
     def test_acceptance_observes_combat_without_faking_enemy_damage_or_time(self):
         source = (ROOT / 'review/native-activity-gameplay-qa.gd').read_text(encoding='utf-8')
         for pattern in (r'\.hp\s*=', r'\.max_hp\s*=', r'\.left\s*=',

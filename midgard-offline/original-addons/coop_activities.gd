@@ -186,7 +186,11 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 	if _expected_peers.size() > 3:
 		return false
 	_humans = 1 + _expected_peers.size()
-	_activity_roster = _match_roster(w.coop_classes, _quick_class, 3) if offline else []
+	# Keep the roster typed on both paths. A plain [] in a ternary has a
+	# different element type from Array[String] in Godot.
+	_activity_roster.clear()
+	if offline:
+		_activity_roster.assign(_match_roster(w.coop_classes, _quick_class, 3))
 	_bots = _activity_roster.size() if offline else mini(w.coop_classes.size(), 4 - _humans)
 	if offline and _bots != 3:
 		_say("Chưa đủ nghề NPC hợp lệ để ghép tổ đội. Hãy thử lại.")

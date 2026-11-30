@@ -133,6 +133,8 @@ def main():
                           "marker_count": len(markers)}
                     for key, markers in acceptance_markers.items()
                 }
+                report["quick_party_acceptance_markers"] = [marker for marker in acceptance_markers["native_activity"]
+                    if marker.startswith(("NATIVE_ACTIVITY_GAMEPLAY_QA PASS quick_", "NATIVE_ACTIVITY_GAMEPLAY_QA FAIL quick_"))][:40]
                 controller = acceptance_markers["controller_ui"]
                 report["town_ui_acceptance_markers"] = [marker for marker in controller
                     if "town_" in marker or "friend_town_" in marker or "friend_sprites" in marker][:200]
@@ -149,8 +151,12 @@ def main():
                 # Only fixed compiler categories and authored add-on paths.
                 # Do not publish raw recovered script, arguments or error logs.
                 diagnostics = []
+                # Godot can print "at: GDScript::reload" or "at: function"
+                # on a separate line, and sometimes omits the res:// prefix.
+                # Retain only allowlisted categories, authored paths and line
+                # numbers. Never expose the diagnostic's original message.
                 for match in re.finditer(
-                    r"SCRIPT ERROR:\s*(Parse Error|Compile Error|Invalid call|Invalid assignment|Invalid access)[^\r\n]*[\r\n]+[^\r\n]*res://(addons/svv_offline/[A-Za-z0-9_./-]+\.gd):(\d+)",
+                    r"SCRIPT ERROR:\s*(Parse Error|Compile Error|Invalid call|Invalid assignment|Invalid access|Invalid type|Trying to assign|Cannot assign|Cannot convert|Type mismatch|Assertion failed)[^\r\n]*(?:\r?\n[^\r\n]*){0,2}?\r?\n[^\r\n]*(?:res://)?(addons/svv_offline/[A-Za-z0-9_./-]+\.gd):(\d+)",
                     private_log):
                     category, path, line = match.groups()
                     row = {"category": category, "path": path, "line": int(line)}
