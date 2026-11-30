@@ -171,6 +171,7 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 		_check(world.running and world.festival_mode and is_instance_valid(world.festival), "quick_emp_without_saved_build_enters_native_arena")
 		_check(world.heroes.size() == 4 and str(world.player.class_id) == cid, "quick_emp_matches_three_native_npcs")
 		_check(Save.tower_builds().is_empty(), "quick_emp_temporary_build_not_persisted")
+		_check(int(SVVCoopActivities.entry_balance().emp) == 2, "quick_emp_one_attempt_consumed")
 		if world.running:
 			world.leave_training()
 		await _wait(0.5)
@@ -179,12 +180,12 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 	world.coop_classes.clear()
 	_check(not SVVCoopActivities.boss_unlocked("baphomet"), "quick_world_boss_new_profile_locked")
 	_check(not SVVCoopActivities.start_activity("world_boss", "baphomet", -1) and not world.running, "quick_world_boss_locked_entry_rejected")
-	# Seed a single isolated eligibility fixture; does not prove an adventure
-	# kill was observed. The real kill hook is separately guarded by source QA.
-	Save.set_setting(SVVCoopActivities.MVP_UNLOCK_KEY, {"baphomet": true})
+	# Isolated eligibility fixture ONLY; actual pickup integration must be
+	# verified independently before candidate approval.
+	Save.set_setting(SVVCoopActivities.ENTRY_KEY, {"day": SVVCoopActivities.Entry.today(), "emp": 1, "branches": 1, "last_token": ""})
 	Save.flush()
 	Save.load_profile()
-	_check(SVVCoopActivities.boss_unlocked("baphomet") and not SVVCoopActivities.boss_unlocked("osiris"), "quick_world_boss_independent_unlock_survives_reload")
+	_check(SVVCoopActivities.boss_unlocked("baphomet") and SVVCoopActivities.boss_unlocked("osiris"), "quick_world_boss_branch_survives_reload")
 	if await _open_card(world, "world_boss", cid):
 		await _wait(0.3)
 		var picker: ConfirmationDialog = SVVCoopActivities._quick_boss_dialog
@@ -202,6 +203,7 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 			_check(is_instance_valid(world.raid.boss) and float(world.raid.boss.get_meta("svv_raid_health_multiplier", 0.0)) == 3.0, "quick_world_boss_native_health_multiplier_applied")
 			_check(world.heroes.size() == 4 and str(world.player.class_id) == cid, "quick_world_boss_matches_three_native_npcs")
 			_check(Save.tower_builds().is_empty(), "quick_world_boss_temporary_build_not_persisted")
+			_check(int(SVVCoopActivities.entry_balance().branches) == 0, "quick_world_boss_one_branch_consumed")
 			if world.running and SVVCoopActivities.is_current("world_boss"):
 				world._end_run(false)
 				await _wait(0.5)

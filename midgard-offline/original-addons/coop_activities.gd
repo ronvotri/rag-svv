@@ -4,6 +4,7 @@ signal status_changed(message: String)
 signal finished(result: Dictionary)
 
 const Rewards = preload("res://addons/svv_offline/coop_rewards.gd")
+const Entry = preload("res://addons/svv_offline/activity_entry.gd")
 const BOSSES := ["baphomet", "osiris", "eddga", "mistress", "maya", "dark_lord"]
 var kind := ""
 var token := ""
@@ -39,7 +40,7 @@ var _quick_boss_dialog: ConfirmationDialog
 var _quick_boss_picker: OptionButton
 const MATCHMAKING_CLASSES := ["swordsman", "acolyte", "mage", "archer", "thief", "merchant"]
 const TEMPLATE_PATH := "res://addons/svv_offline/quick_activity_builds.json"
-const MVP_UNLOCK_KEY := "svv_adventure_mvp_unlocks_v1"
+const ENTRY_KEY := Entry.KEY
 const WORLD_BOSS_HEALTH_MULTIPLIER := 3.0
 var _quick_templates: Dictionary = {}
 var _templates_loaded := false
@@ -70,42 +71,49 @@ func _entry_template(cid: String) -> Dictionary:
 		return row.duplicate(true)
 	return {}
 
+func entry_balance() -> Dictionary:
+	return Entry.remaining(Save.data, Entry.today())
+
 func boss_unlocked(id: String) -> bool:
-	var ledger: Variant = Save.setting(MVP_UNLOCK_KEY, {})
-	return BOSSES.has(id) and ledger is Dictionary and ledger.get(id, false) == true
+	return BOSSES.has(id) and int(entry_balance().branches) > 0
 
 func boss_title(index: int) -> String:
 	var names := ["Baphomet", "Osiris", "Eddga", "Mistress", "Maya", "Dark Lord"]
 	if index < 0 or index >= BOSSES.size():
 		return ""
-	return names[index] + (" · Đã mở" if boss_unlocked(BOSSES[index]) else " · Khóa")
+	return names[index] + (" · Có thể vào" if boss_unlocked(BOSSES[index]) else " · Thiếu Bloody Branch")
 
-func _adventure_mvp_id(w: World, enemy: Enemy) -> String:
-	# Use the native raid identity first, then the exact enemy identifiers
-	# already used by the native MVP encounter probe. Never infer from name,
-	# HP, animation, map, or an enemy merely disappearing.
-	if is_instance_valid(w.raid.boss) and w.raid.boss == enemy and BOSSES.has(str(w.raid.mvp)):
-		return str(w.raid.mvp)
-	for property in enemy.get_property_list():
-		var key: String = str(property.get("name", ""))
-		if key in ["mob_id", "enemy_id", "monster_id", "id", "mob", "kind", "key"]:
-			var value: Variant = enemy.get(key)
-			if (value is String or value is StringName) and BOSSES.has(str(value)):
-				return str(value)
+func _entry_denial(activity: String) -> String:
+	var balance: Dictionary = entry_balance()
+	if activity == "festival" and int(balance.emp) <= 0:
+		return "Đã hết 3 lượt Emp hôm nay. Lượt mới vào 0 giờ (giờ Việt Nam)."
+	if activity == "world_boss" and int(balance.branches) <= 0:
+		return "Cần 1 Bloody Branch nhặt được trong Phiêu lưu để săn World Boss."
 	return ""
 
-func _observe_adventure_mvp(w: World, enemy: Enemy) -> void:
-	if not is_instance_valid(w) or not is_instance_valid(enemy) or not w.running or w.training or w.festival_mode or w.net.is_client() or enemy.dead or enemy.hp > 0.0 or enemy.has_meta("killed"):
-		return
-	var id: String = _adventure_mvp_id(w, enemy)
-	if id.is_empty() or boss_unlocked(id):
-		return
-	var previous: Variant = Save.setting(MVP_UNLOCK_KEY, {})
-	var ledger: Dictionary = previous.duplicate(true) if previous is Dictionary else {}
-	ledger[id] = true
-	Save.set_setting(MVP_UNLOCK_KEY, ledger)
-	Save.flush()
-	_say("Đã mở khóa World Boss " + id.capitalize() + " · Kiểm tra ở Prontera.")
+func _charge_entry(w: World) -> bool:
+	var message: String = _entry_denial(kind)
+	if message.is_empty() and Entry.commit(Save, kind, token):
+		return true
+	active = false
+	_launching = false
+	pending = false
+	_say(message if not message.is_empty() else "Chưa ghi được lượt vào trận. Hãy thử lại.")
+	if w.net.is_host():
+		w.net.cancel_tower()
+	w.menus.close()
+	w.menus.show_npc_line("nearQ", "npc_teleporter", last_summary)
+	return false
+
+# Intentionally not wired until exact 0.2.13 pickup contract is audited.
+# No kill, drop, Kafra upgrade or summoned entity can grant a branch.
+func credit_bloody_branch_pickup(w: World) -> bool:
+	if not is_instance_valid(w) or not w.running or w.training or w.festival_mode or w.net.is_client():
+		return false
+	if Entry.commit(Save, "", "", true):
+		_say("Đã nhặt Bloody Branch · Có thể dùng 1 nhánh để vào World Boss.")
+		return true
+	return false
 
 func _current_class(w: World) -> String:
 	var cid: String = str(w.get_meta("svv_offline_town_class", "swordsman"))
@@ -151,7 +159,7 @@ func open_boss_menu() -> void:
 	if not is_instance_valid(_quick_boss_dialog):
 		_quick_boss_dialog = ConfirmationDialog.new()
 		_quick_boss_dialog.title = "World Boss · Tìm party"
-		_quick_boss_dialog.dialog_text = "Hạ MVP tương ứng trong Phiêu lưu để mở khóa. Tổ đội tự ghép đủ 4 người với NPC."
+		_quick_boss_dialog.dialog_text = "Mỗi trận dùng 1 Bloody Branch. Tổ đội tự ghép đủ 4 người với NPC."
 		_quick_boss_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(_quick_boss_dialog)
 		_quick_boss_picker = OptionButton.new()
@@ -167,6 +175,7 @@ func open_boss_menu() -> void:
 				_quick_start("world_boss", BOSSES[selected]))
 	for index in range(BOSSES.size()):
 		_quick_boss_picker.set_item_text(index, boss_title(index))
+	_quick_boss_dialog.dialog_text = "Bloody Branch: %d · Mỗi trận dùng 1 nhánh. Tự ghép NPC." % int(entry_balance().branches)
 	_quick_boss_dialog.popup_centered(Vector2i(340, 220))
 	_quick_boss_picker.grab_focus.call_deferred()
 
@@ -232,9 +241,10 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 		if not BOSSES.has(chosen_boss) or not w.raid.supports(chosen_boss):
 			_say("Boss hoặc bản đồ gốc chưa sẵn sàng.")
 			return false
-		if not boss_unlocked(chosen_boss):
-			_say("Hãy hạ " + chosen_boss.capitalize() + " trong Phiêu lưu trước để mở khóa World Boss này.")
-			return false
+	var denial: String = _entry_denial(activity)
+	if not denial.is_empty():
+		_say(denial)
+		return false
 	var launch_class: String = _current_class(w) if temporary else str(builds[build_index].get("class", ""))
 	var template: Dictionary = {}
 	if temporary:
@@ -425,6 +435,8 @@ func _start_festival() -> void:
 		active = false
 		_launching = false
 		return
+	if not _charge_entry(w):
+		return
 	var original_party: Array[String] = []
 	original_party.assign(w.coop_classes)
 	if w.net.mode == "":
@@ -448,6 +460,8 @@ func _start_boss() -> void:
 	if build.is_empty():
 		active = false
 		_launching = false
+		return
+	if not _charge_entry(w):
 		return
 	var party: Dictionary = w.net.tower_party.duplicate(true) if w.net.is_host() else {}
 	for id in party:
@@ -602,7 +616,6 @@ func finish_festival(_res: Dictionary) -> void:
 func intercept_kill(enemy: Enemy) -> bool:
 	var w: World = _world()
 	if not is_current("world_boss"):
-		_observe_adventure_mvp(w, enemy)
 		return false
 	if not is_instance_valid(w) or w.net.is_client() or not is_instance_valid(enemy):
 		return false

@@ -22,8 +22,8 @@ def inject(source):
     stop = at + end.start() if end else len(source)
     body = source[at:stop]
     descriptions = {
-        "fest": "Tự tìm party NPC để phá Emperium trong 60 giây tại Comodo. Dùng build đã lưu hoặc build tạm theo nghề hiện tại. Kỷ lục riêng trên thiết bị.",
-        "wb": "Hạ MVP tương ứng trong Phiêu lưu để mở khóa World Boss. Sau đó chọn MVP và tự tìm party NPC. Boss mạnh hơn, thưởng riêng trên thiết bị.",
+        "fest": "Tự tìm party NPC để phá Emperium trong 60 giây tại Comodo. Tối đa 3 lượt mỗi ngày. Dùng build đã lưu hoặc build tạm.",
+        "wb": "Dùng 1 Bloody Branch nhặt trong Phiêu lưu cho mỗi lần săn World Boss. Tự tìm party NPC. Boss mạnh hơn, thưởng riêng trên thiết bị.",
     }
     for variable, description in descriptions.items():
         pattern = r'(\tvar ' + variable + r':\s*=\s*_teleport_card\([^\n]+\n\t\t)tr\("[^"\n]*"\)'

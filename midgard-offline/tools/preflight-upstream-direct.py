@@ -192,6 +192,7 @@ def preflight(work, report, runtime=False, destinations_only=False, upstream_can
             raise ValueError("Localization review requires verified 0.2.13")
         report["stage"] = "localization_source_review"
         report["localization_0213"] = localization_review(recovered, old_entries)
+        report["native_branch_pickup_audit"] = load("audit-native-branch-pickup").inspect(recovered)
         if not report["localization_0213"]["observed_source_verified"]:
             raise ValueError("Screenshot strings not all matched to the actual catalog")
         for number in ("065", "066", "067", "068", "069", "070", "071", "072", "073"):

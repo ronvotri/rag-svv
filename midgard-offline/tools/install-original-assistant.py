@@ -20,7 +20,7 @@ def install(project):
     pad_patch = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pad_patch)
     pad_patch.apply(project)
-    for own_name in ("local_coop", "local_coop_code", "coop_rewards", "coop_activities"):
+    for own_name in ("local_coop", "local_coop_code", "coop_rewards", "activity_entry", "coop_activities"):
         shutil.copyfile(source.parent / (own_name + ".gd"), destination.parent / (own_name + ".gd"))
     for tool_name in ("patch-local-coop-party", "patch-local-coop-activities", "install-webrtc-native"):
         coop_spec = importlib.util.spec_from_file_location(tool_name.replace("-", "_"), Path(__file__).with_name(tool_name + ".py"))

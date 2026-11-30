@@ -488,7 +488,8 @@ func _refresh_ui() -> void:
 	elif waiting:
 		_step_note.text = "Đang chuẩn bị kết nối… Giữ game mở. Mỗi lời mời có hiệu lực trong 2 phút."
 	elif selecting:
-		_step_note.text = "Tự ghép NPC. World Boss chỉ mở sau khi hạ MVP tương ứng trong Phiêu lưu." if not active else "Mỗi người chọn build đã lưu; chủ phòng cần mở khóa MVP."
+		var balance: Dictionary = SVVCoopActivities.entry_balance()
+		_step_note.text = "Emp: %d/3 lượt · Bloody Branch: %d%s" % [int(balance.emp), int(balance.branches), " · Chủ phòng chi lượt/nhánh." if active else " · Tự ghép NPC."]
 	elif host:
 		_step_note.text = "Mời từng người hoặc chọn hoạt động khi tổ đội đã sẵn sàng."
 	elif active:

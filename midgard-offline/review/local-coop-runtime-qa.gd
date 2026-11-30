@@ -72,10 +72,9 @@ func _run() -> void:
 		check(Save.tower_builds().size() == 1, "native_build_fixture")
 	if side == "host":
 		if activity == "world_boss":
-			# Eligibility fixture in isolated QA only. The new game rule
-			# requires a host's actual adventure MVP kill.
+			# Isolated eligibility fixture only, not proof of real pickup.
 			check(not SVVCoopActivities.start_activity("world_boss", "baphomet", 0), "locked_mvp_rejected")
-			Save.set_setting(SVVCoopActivities.MVP_UNLOCK_KEY, {"baphomet": true})
+			Save.set_setting(SVVCoopActivities.ENTRY_KEY, {"day": SVVCoopActivities.Entry.today(), "emp": 0, "branches": 1, "last_token": ""})
 			Save.flush()
 		check(SVVLocalCoop.create_room(), "create_room")
 		check(SVVLocalCoop.invite(), "create_invitation")
