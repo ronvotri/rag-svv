@@ -228,7 +228,7 @@ def build(args):
             result = subprocess.run([str(godot), "--headless", "--path", str(project),
                 "res://addons/svv_offline/qa/native_activity_gameplay_qa.tscn", "--", "--offline-test",
                 "--offline-native-destinations", "--native-activity-gameplay-qa", "--no-native"],
-                env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
+                env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=540)
             for line in result.stdout.splitlines():
                 if line.startswith("NATIVE_ACTIVITY_GAMEPLAY_QA "):
                     print(line, flush=True)

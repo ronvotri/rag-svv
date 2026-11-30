@@ -322,6 +322,81 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 		print("NATIVE_ACTIVITY_GAMEPLAY_QA RECORD_DIFF ", JSON.stringify({"before": expected, "after": stored_after}))
 
 
+# Native acceptance is deliberately separate from the seeded admission/UI
+# fixtures. Observe a real fight, never alter HP, damage, timer or phase.
+func _raid_phase_playtest(world: World, cid: String) -> void:
+	for id in SVVCoopActivities.BOSSES:
+		var roster: Dictionary = SVVCoopActivities.RaidPhases.resolve(id)
+		_check(not roster.is_empty(), "raid_roster_resolved_" + id)
+		if not roster.is_empty():
+			print("NATIVE_ACTIVITY_GAMEPLAY_QA RAID_ROSTER ", JSON.stringify({"boss": id, "table": roster.name, "ids": roster.ids}))
+	if not errors.is_empty():
+		return
+	var previous_party: Array[String] = []
+	previous_party.assign(world.coop_classes)
+	world.coop_classes.assign(["swordsman", "acolyte", "archer"])
+	world.menus.close()
+	Engine.time_scale = 1.0
+	# Explicit isolated admission fixture; NOT proof of real branch pickup.
+	var balance: Dictionary = SVVCoopActivities.entry_balance()
+	Save.set_setting(SVVCoopActivities.ENTRY_KEY, {"day": SVVCoopActivities.Entry.today(), "emp": 3 - int(balance.emp), "branches": 1, "last_token": ""})
+	Save.flush()
+	var started: bool = SVVCoopActivities.start_activity("world_boss", "baphomet", SVVCoopActivities._quick_build_index(world))
+	_check(started, "raid_phase_native_entry")
+	if not started:
+		world.coop_classes.assign(previous_party)
+		return
+	var deadline: int = Time.get_ticks_msec() + 35000
+	while Time.get_ticks_msec() < deadline and (not world.running or not is_instance_valid(world.raid.boss) or world.raid.state != "fight" or SVVCoopActivities._raid_phases == null):
+		await get_tree().process_frame
+	var encounter = SVVCoopActivities._raid_phases
+	var ready: bool = world.running and is_instance_valid(world.raid.boss) and encounter != null
+	_check(ready, "raid_phase_controller_attached_to_native_boss")
+	if not ready:
+		world.coop_classes.assign(previous_party)
+		return
+	var before_hp: float = world.raid.boss.hp
+	var min_hp: float = before_hp
+	var min_player_hp: float = world.player.hp
+	var previous_auto: bool = world.autopilot
+	world.autopilot = true
+	var start_ms: int = Time.get_ticks_msec()
+	var floor_respected := true
+	var observed_shield := false
+	while Time.get_ticks_msec() - start_ms < 265000 and world.running and not encounter.failed:
+		if is_instance_valid(world.raid.boss):
+			var enemy: Enemy = world.raid.boss
+			min_hp = minf(min_hp, enemy.hp)
+			var floor_hp: float = float(enemy.get_meta("svv_raid_hp_floor", 0.0))
+			if floor_hp > 0.0 and enemy.hp + 0.1 < floor_hp:
+				floor_respected = false
+			if encounter.rules.state == "shield" and encounter.summons.size() > 0:
+				observed_shield = true
+		if is_instance_valid(world.player):
+			min_player_hp = minf(min_player_hp, world.player.hp)
+		await get_tree().process_frame
+	var elapsed: float = float(Time.get_ticks_msec() - start_ms) / 1000.0
+	var ended: bool = not world.running
+	var final_result: Dictionary = SVVCoopActivities._last_native_result.duplicate(true)
+	var receipt: Dictionary = SVVCoopActivities.last_receipt.duplicate(true)
+	_check(ended and not encounter.failed, "raid_native_terminal_without_adapter_failure")
+	_check(elapsed >= 15.0 and min_hp < before_hp, "raid_real_combat_not_instant")
+	_check(observed_shield and floor_respected, "raid_native_shield_damage_floor")
+	_check(encounter.total_spawned >= 7 and encounter.total_defeated >= 7 and encounter.rules.can_finish(), "raid_both_mandatory_waves_defeated")
+	if bool(final_result.get("victory", false)):
+		_check(bool(receipt.get("ok", false)), "raid_native_victory_settled")
+	else:
+		_check(not bool(receipt.get("ok", false)), "raid_defeat_no_reward")
+	print("NATIVE_ACTIVITY_GAMEPLAY_QA RAID_BALANCE ", JSON.stringify({"boss": "baphomet", "elapsed_seconds": elapsed, "min_boss_hp": min_hp, "initial_boss_hp": before_hp, "min_player_hp": min_player_hp, "phase": encounter.rules.phase, "spawned": encounter.total_spawned, "defeated": encounter.total_defeated, "victory": bool(final_result.get("victory", false)), "receipt_ok": bool(receipt.get("ok", false))}))
+	world.autopilot = previous_auto
+	if world.running and SVVCoopActivities.is_current("world_boss"):
+		world._end_run(false)
+		await _wait(0.5)
+	SVVCoopActivities._receipt_closed()
+	await _wait(0.5)
+	world.coop_classes.assign(previous_party)
+
+
 func _run() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if Save._name != "profile_offline_test" or not args.has("--offline-test") or not args.has("--offline-native-destinations") or not args.has("--native-activity-gameplay-qa"):
@@ -386,6 +461,7 @@ func _run() -> void:
 	for key in expected:
 		if expected[key] != after[key]:
 			print("NATIVE_ACTIVITY_GAMEPLAY_QA PROGRESS_DIFF ", JSON.stringify({"field": key, "expected": expected[key], "after": after[key]}))
+	await _raid_phase_playtest(world, "mage")
 	_check(world.net.mode == "" and world.net.eos() == null and not world.cloud._enabled() and not Leaderboard.enabled(), "all_activities_remain_offline")
 	print("NATIVE_ACTIVITY_GAMEPLAY_QA COMPLETE errors=", errors.size())
 	get_tree().quit(0 if errors.is_empty() else 1)

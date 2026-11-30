@@ -1,0 +1,50 @@
+name: Wave 42 - isolated raid rules
+on:
+  push:
+    branches: [feature/activity-balance-wave42]
+    paths:
+      - '.github/workflows/wave42-raid-rules.yml'
+      - 'midgard-offline/original-addons/raid_phase_*.gd'
+      - 'midgard-offline/review/raid-phase-*.py'
+      - 'midgard-offline/review/raid-phase-*.gd'
+      - 'midgard-offline/tools/patch-raid-phases.py'
+      - 'midgard-offline/tests/test_raid_phase_gate.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wave42-raid-rules-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  authored:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify authored damage patch and static contracts
+        run: |
+          python -m unittest discover -s midgard-offline/tests -p 'test_raid_phase_gate.py'
+          python -m unittest discover -s midgard-offline/tests -p 'test_native_activity_gameplay_qa.py'
+      - name: Download only the pinned public Godot engine and test isolated authored rules
+        shell: bash
+        run: |
+          python - <<'PY'
+          import importlib.util, json, pathlib, subprocess, sys, tempfile
+          root = pathlib.Path("midgard-offline").resolve()
+          spec = importlib.util.spec_from_file_location("cloud_tools", root / "tools/cloud-build-original.py")
+          cloud = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(cloud)
+          config = json.loads((root / "config/cloud-tools.json").read_text(encoding="utf-8"))
+          with tempfile.TemporaryDirectory(prefix="raid-rules-") as folder:
+              work = pathlib.Path(folder)
+              archive = cloud.download(config["godot_linux"], work / "godot.zip")
+              cloud.extract_safe(archive, work / "engine")
+              godot = cloud.executable(work / "engine", "godot")
+              for script in ("tools/run-coop-rules-qa.py", "review/raid-phase-adapter-qa.py"):
+                  subprocess.run([sys.executable, str(root / script), "--godot", str(godot)], check=True, timeout=300)
+          PY
