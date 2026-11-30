@@ -1,0 +1,47 @@
+name: Wave 42 - native raid acceptance
+on:
+  push:
+    branches: [feature/activity-balance-wave42]
+    paths:
+      - '.github/workflows/wave42-native-raid.yml'
+      - 'midgard-offline/original-addons/raid_phase_*.gd'
+      - 'midgard-offline/tools/patch-bloody-branch-pickup.py'
+      - 'midgard-offline/review/native-activity-gameplay-qa.gd'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wave42-native-raid-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  private-native-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate authored contracts
+        run: |
+          python -m unittest discover -s midgard-offline/tests -p 'test_raid_phase_gate.py'
+          python -m unittest discover -s midgard-offline/tests -p 'test_bloody_branch_hook.py'
+          python -m unittest discover -s midgard-offline/tests -p 'test_native_activity_gameplay_qa.py'
+      - name: Install isolated virtual display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb
+      - name: Recover pinned private client and exercise native combat
+        run: python midgard-offline/review/run-web-export-probe.py --upstream-candidate
+      - name: Upload only bounded metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wave42-native-raid-review
+          path: |
+            midgard-offline/work/world-boss-web-export-probe.json
+            midgard-offline/work/controller-ui-report.json
+          if-no-files-found: ignore
+          retention-days: 7

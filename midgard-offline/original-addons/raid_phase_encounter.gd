@@ -1,11 +1,11 @@
 extends RefCounted
-## Host only; native spawn and kill are mandatory. Alias list is provisional.
+## Host only; exact native monster IDs verified in 0.2.13 preflight #46.
 const Rules = preload("res://addons/svv_offline/raid_phase_rules.gd")
 const CANDIDATES := {
-	"baphomet": ["baphomet_jr", "deviruchi", "wraith"],
+	"baphomet": ["baphomet_jr", "wraith"],
 	"osiris": ["mummy", "isis", "matyr", "minorous"],
 	"eddga": ["bigfoot", "smokie", "wolf"],
-	"mistress": ["hornet", "mantis", "argiope"],
+	"mistress": ["hornet", "argiope"],
 	"maya": ["andre", "deniro", "piere", "vitata"],
 	"dark_lord": ["evil_druid", "wraith", "ghoul", "khalitzburg"],
 }
@@ -19,6 +19,7 @@ var token := ""
 var total_spawned := 0
 var total_defeated := 0
 var failed := false
+var encounter_id := ""
 
 static func _monster_row(row: Variant) -> bool:
 	if not row is Dictionary:
@@ -32,27 +33,20 @@ static func resolve(id: String) -> Dictionary:
 	var script: Script = load("res://scripts/autoload/game_data.gd") as Script
 	if script == null:
 		return {}
-	var constants: Dictionary = script.get_script_constant_map()
-	var found: Array[Dictionary] = []
-	for key in constants:
-		var table: Variant = constants[key]
-		if not table is Dictionary:
-			continue
-		var all_bosses := true
-		for native_boss in CANDIDATES:
-			if not _monster_row(table.get(native_boss)):
-				all_bosses = false
-				break
-		if all_bosses:
-			found.append({"name": str(key), "table": table})
-	if found.size() != 1:
+	# Preflight #46 verified spawn_enemy reads MONSTERS. Other dictionaries
+	# (PETS, LOOT, MONSTER_ELEMENTS) are not valid combat definitions.
+	var selected: Variant = script.get_script_constant_map().get("MONSTERS")
+	if not selected is Dictionary:
 		return {}
-	var selected: Dictionary = found[0].table
+	if not _monster_row(selected.get(id)):
+		return {}
 	var ids: Array[String] = []
 	for candidate in CANDIDATES[id]:
-		if not CANDIDATES.has(candidate) and _monster_row(selected.get(candidate)):
-			ids.append(str(candidate))
-	return {"name": found[0].name, "ids": ids} if not ids.is_empty() else {}
+		if not _monster_row(selected.get(candidate)):
+			return {}
+		ids.append(str(candidate))
+	return {"name": "MONSTERS", "ids": ids, "boss": id}
+
 
 func begin(enemy: Enemy, battle_token: String, resolved: Dictionary) -> bool:
 	if not is_instance_valid(enemy) or resolved.is_empty():
@@ -60,6 +54,7 @@ func begin(enemy: Enemy, battle_token: String, resolved: Dictionary) -> bool:
 	boss = enemy
 	token = battle_token
 	summon_ids.assign(resolved.ids)
+	encounter_id = str(resolved.get("boss", ""))
 	_set_floor()
 	return not summon_ids.is_empty()
 
@@ -88,6 +83,26 @@ func step(w: World, delta: float) -> void:
 			return
 	_set_floor()
 
+# Authored placement patterns, not new native attacks. All positions stay
+# close to the boss and use the actual map height.
+static func formation_offset(id: String, index: int, count: int) -> Vector3:
+	var angle: float = TAU * float(index) / float(maxi(1, count))
+	match id:
+		"baphomet":
+			return Vector3(cos(angle) * 3.5, 0.0, sin(angle) * 3.5)
+		"osiris":
+			return Vector3(-3.0 if index % 2 == 0 else 3.0, 0.0, -2.0 if index < 2 else 2.0)
+		"eddga":
+			return Vector3((float(index) - float(count - 1) * 0.5) * 1.6, 0.0, 3.5)
+		"mistress":
+			return Vector3(cos(angle) * 4.5, 0.0, sin(angle) * 4.5)
+		"maya":
+			return Vector3(-2.5 if index < 2 else 2.5, 0.0, -1.2 if index % 2 == 0 else 1.2)
+		"dark_lord":
+			var radius: float = 2.5 if index % 2 == 0 else 4.0
+			return Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
+	return Vector3(cos(angle) * 3.5, 0.0, sin(angle) * 3.5)
+
 func _spawn_wave(w: World, count: int) -> int:
 	if count <= 0 or count > 4 or not summons.is_empty() or summon_ids.is_empty() or w.map == null:
 		return 0
@@ -95,8 +110,8 @@ func _spawn_wave(w: World, count: int) -> int:
 	for i in range(count):
 		var before: Array = w.enemies.duplicate()
 		var id: String = summon_ids[(total_spawned + i) % summon_ids.size()]
-		var angle: float = TAU * float(i) / float(count)
-		var point: Vector3 = boss.position + Vector3(cos(angle) * 3.5, 0.0, sin(angle) * 3.5)
+		var offset: Vector3 = formation_offset(encounter_id, i, count)
+		var point: Vector3 = boss.position + offset
 		point.y = w.map.height_at(point)
 		if not point.is_finite():
 			break

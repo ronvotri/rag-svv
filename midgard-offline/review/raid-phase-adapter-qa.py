@@ -40,14 +40,16 @@ func spawn_enemy(_id: String, point: Vector3, _boss: bool) -> void:
 '''
 
 GAME_DATA = '''extends RefCounted
-const MOBS = {
+const MONSTERS = {
 	"baphomet": {"hp": 1000}, "osiris": {"hp": 1000},
 	"eddga": {"hp": 1000}, "mistress": {"hp": 1000},
 	"maya": {"hp": 1000}, "dark_lord": {"hp": 1000},
-	"baphomet_jr": {"hp": 100}, "deviruchi": {"hp": 100},
-	"mummy": {"hp": 100}, "bigfoot": {"hp": 100},
-	"hornet": {"hp": 100}, "andre": {"hp": 100},
-	"evil_druid": {"hp": 100}
+	"baphomet_jr": {"hp": 100}, "wraith": {"hp": 100},
+	"mummy": {"hp": 100}, "isis": {"hp": 100}, "matyr": {"hp": 100}, "minorous": {"hp": 100},
+	"bigfoot": {"hp": 100}, "smokie": {"hp": 100}, "wolf": {"hp": 100},
+	"hornet": {"hp": 100}, "argiope": {"hp": 100},
+	"andre": {"hp": 100}, "deniro": {"hp": 100}, "piere": {"hp": 100}, "vitata": {"hp": 100},
+	"evil_druid": {"hp": 100}, "ghoul": {"hp": 100}, "khalitzburg": {"hp": 100}
 }
 '''
 
@@ -72,8 +74,15 @@ func defeat(w: World, encounter, enemy: Enemy) -> void:
 func run() -> void:
 	for id in Phase.CANDIDATES:
 		var roster: Dictionary = Phase.resolve(id)
-		check(not roster.is_empty() and roster.get("name") == "MOBS", "fixture_roster_" + id)
+		check(not roster.is_empty() and roster.get("name") == "MONSTERS", "fixture_roster_" + id)
 	check(Phase.resolve("unknown").is_empty(), "invalid_boss_rejected")
+	for id in Phase.CANDIDATES:
+		var distinct := {}
+		for index in range(4):
+			var offset: Vector3 = Phase.formation_offset(id, index, 4)
+			distinct[offset] = true
+			check(offset.is_finite() and offset.length() >= 1.0 and offset.length() <= 6.0, "bounded_formation_%s_%d" % [id, index])
+		check(distinct.size() == 4, "formation_positions_distinct_" + id)
 	var w := World.new()
 	root.add_child(w)
 	w.spawn_enemy("baphomet", Vector3.ZERO, true)
