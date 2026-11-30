@@ -4,6 +4,7 @@ signal status_changed(message: String)
 signal finished(result: Dictionary)
 
 const Rewards = preload("res://addons/svv_offline/coop_rewards.gd")
+const BossCards = preload("res://addons/svv_offline/boss_card_picker.gd")
 const BOSSES := ["baphomet", "osiris", "eddga", "mistress", "maya", "dark_lord"]
 var kind := ""
 var token := ""
@@ -36,7 +37,8 @@ var _quick_class := ""
 var _temporary_build: Dictionary = {}
 var _activity_roster: Array[String] = []
 var _quick_boss_dialog: ConfirmationDialog
-var _quick_boss_picker: OptionButton
+var _quick_boss_picker: BossCards
+var _quick_boss_scroll: ScrollContainer
 const MATCHMAKING_CLASSES := ["swordsman", "acolyte", "mage", "archer", "thief", "merchant"]
 
 func _ready() -> void:
@@ -93,22 +95,34 @@ func open_boss_menu() -> void:
 	if not is_instance_valid(_quick_boss_dialog):
 		_quick_boss_dialog = ConfirmationDialog.new()
 		_quick_boss_dialog.title = "World Boss · Tìm party"
-		_quick_boss_dialog.dialog_text = "Chọn MVP. Tổ đội sẽ tự ghép đủ 4 người với NPC."
+		_quick_boss_dialog.dialog_text = "Chọn boss. Tổ đội tự ghép NPC; không cần build đã lưu."
 		_quick_boss_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(_quick_boss_dialog)
-		_quick_boss_picker = OptionButton.new()
-		_quick_boss_picker.custom_minimum_size = Vector2(220, 42)
-		for name in ["Baphomet", "Osiris", "Eddga", "Mistress", "Maya", "Dark Lord"]:
-			_quick_boss_picker.add_item(name)
-		_quick_boss_dialog.add_child(_quick_boss_picker)
+		_quick_boss_scroll = ScrollContainer.new()
+		_quick_boss_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_quick_boss_scroll.follow_focus = true
+		_quick_boss_dialog.add_child(_quick_boss_scroll)
+		_quick_boss_picker = BossCards.new()
+		_quick_boss_scroll.add_child(_quick_boss_picker)
 		_quick_boss_dialog.get_ok_button().text = "Tìm party và vào trận"
 		_quick_boss_dialog.get_cancel_button().text = "Quay lại"
+		_quick_boss_picker.selection_changed.connect(func(_index: int):
+			_quick_boss_dialog.get_ok_button().disabled = not _quick_boss_picker.has_selection())
 		_quick_boss_dialog.confirmed.connect(func():
-			var selected: int = _quick_boss_picker.selected
-			if selected >= 0 and selected < BOSSES.size():
-				_quick_start("world_boss", BOSSES[selected]))
-	_quick_boss_dialog.popup_centered(Vector2i(340, 200))
-	_quick_boss_picker.grab_focus.call_deferred()
+			var chosen: String = _quick_boss_picker.selected_id()
+			if not chosen.is_empty():
+				_quick_start("world_boss", chosen))
+	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
+	var width: int = mini(480, int(viewport_size.x - 24))
+	var height: int = mini(440, int(viewport_size.y - 48))
+	_quick_boss_picker.fit_width(float(width - 44))
+	_quick_boss_picker.configure(w)
+	_quick_boss_scroll.custom_minimum_size = Vector2(maxi(180, width - 36), maxi(100, height - 120))
+	_quick_boss_dialog.get_ok_button().disabled = not _quick_boss_picker.has_selection()
+	_quick_boss_dialog.popup_centered(Vector2i(width, height))
+	if _quick_boss_picker.has_selection():
+		_quick_boss_picker.cards[_quick_boss_picker.selected].grab_focus.call_deferred()
+
 
 func _match_roster(selected: Array, player_class: String, slots: int) -> Array[String]:
 	var result: Array[String] = []

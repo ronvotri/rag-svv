@@ -2,6 +2,7 @@ extends Node
 ## PKMSVV-style two-way Wi-Fi pairing, native Godot multiplayer gameplay.
 ## Host must remain open. No automatic LAN discovery, STUN/TURN or account.
 const Code = preload("res://addons/svv_offline/local_coop_code.gd")
+const BossCards = preload("res://addons/svv_offline/boss_card_picker.gd")
 signal status_changed
 var active := false
 var role := ""
@@ -10,7 +11,7 @@ var rtc: WebRTCMultiplayerPeer
 var connections: Dictionary = {}
 var pending: Dictionary = {}
 var output_code := ""
-var status := "Cùng Wi-Fi · tối đa 4 người · bot lấp chỗ trống."
+var status := "Cùng Wi-Fi · tối đa 4 người · NPC lấp chỗ trống."
 var _world_ref: World
 var _client_attached := false
 var _joining_class := ""
@@ -20,7 +21,9 @@ var output_box: TextEdit
 var status_label: Label
 var roster_label: Label
 var build_picker: OptionButton
-var boss_picker: OptionButton
+var boss_picker: BossCards
+var _boss_form := false
+var _build_labels: Array[String] = []
 var buttons: Dictionary = {}
 var _join_form := false
 var _activity_form := false
@@ -286,9 +289,14 @@ func _start(kind: String) -> void:
 		if activities == null:
 			_say("Bản cài thiếu bộ hoạt động co-op.")
 			return
-		var bosses: Array[String] = ["baphomet", "osiris", "eddga", "mistress", "maya", "dark_lord"]
-		if activities.start_activity(kind, bosses[maxi(0, boss_picker.selected)], maxi(0, build_picker.selected)):
+		var chosen: String = boss_picker.selected_id() if kind == "world_boss" else "baphomet"
+		if chosen.is_empty():
+			_say("Hãy chọn boss trước.")
+			return
+		var index: int = build_picker.selected if active else activities._quick_build_index(world)
+		if activities.start_activity(kind, chosen, index):
 			dialog.hide()
+			_boss_form = false
 
 func _button(row: Container, key: String, text: String, callback: Callable) -> void:
 	var b := Button.new()
@@ -309,6 +317,7 @@ func open_menu() -> void:
 func _set_join_form(open: bool) -> void:
 	_join_form = open
 	_activity_form = false
+	_boss_form = false
 	if open:
 		input_box.clear()
 	_refresh_ui()
@@ -316,13 +325,24 @@ func _set_join_form(open: bool) -> void:
 func _set_activity_form(open: bool) -> void:
 	_activity_form = open
 	_join_form = false
+	_boss_form = false
 	_refresh_ui()
+
+func _set_boss_form(open: bool) -> void:
+	_boss_form = open
+	if open:
+		var world: World = _world()
+		boss_picker.fit_width(float(dialog.size.x - 48))
+		boss_picker.configure(world)
+	_refresh_ui()
+	if open and boss_picker.has_selection():
+		boss_picker.cards[boss_picker.selected].grab_focus.call_deferred()
 
 func _focus_visible_action() -> void:
 	var focus: Control = dialog.gui_get_focus_owner()
 	if is_instance_valid(focus) and focus.is_visible_in_tree() and (not focus is BaseButton or not (focus as BaseButton).disabled):
 		return
-	for key in ["host", "choose_join", "join", "invite", "copy", "answer", "activities", "adventure", "festival", "world_boss", "cancel", "leave", "back_join", "back_activities"]:
+	for key in ["host", "choose_join", "join", "invite", "copy", "answer", "activities", "adventure", "festival", "world_boss", "cancel", "leave", "back_join", "back_activities", "back_boss", "confirm_boss"]:
 		var button: Button = buttons[key]
 		if button.is_visible_in_tree() and not button.disabled:
 			button.grab_focus.call_deferred()
@@ -402,16 +422,18 @@ func _build_ui() -> void:
 	build_picker.fit_to_longest_item = false
 	build_picker.clip_text = true
 	col.add_child(build_picker)
-	boss_picker = OptionButton.new()
-	for boss in ["Baphomet", "Osiris", "Eddga", "Mistress", "Maya", "Dark Lord"]:
-		boss_picker.add_item(boss)
+	boss_picker = BossCards.new()
+	boss_picker.hide()
 	col.add_child(boss_picker)
+	boss_picker.selection_changed.connect(func(_index: int): _refresh_ui())
 	row = HFlowContainer.new()
 	col.add_child(row)
 	_action_rows.append(row)
 	_button(row, "adventure", "Phiêu lưu", _start.bind("adventure"))
 	_button(row, "festival", "Emp · 60 giây", _start.bind("festival"))
-	_button(row, "world_boss", "World Boss riêng", _start.bind("world_boss"))
+	_button(row, "world_boss", "Săn World Boss", _set_boss_form.bind(true))
+	_button(row, "back_boss", "Chọn hoạt động khác", _set_boss_form.bind(false))
+	_button(row, "confirm_boss", "Vào trận", _start.bind("world_boss"))
 	_step_note = Label.new()
 	_step_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_step_note)
@@ -429,6 +451,7 @@ func _refresh_ui() -> void:
 		_join_form = false
 	if waiting or (active and not host):
 		_activity_form = false
+		_boss_form = false
 	var joining: bool = not active and _join_form
 	var answering: bool = host and waiting and not pending.get("accepted", false) and not output_code.is_empty()
 	var sharing: bool = waiting and not output_code.is_empty()
@@ -453,14 +476,21 @@ func _refresh_ui() -> void:
 	buttons.save.visible = sharing
 	buttons.activities.visible = can_choose and not selecting
 	buttons.activities.text = "Chọn hoạt động" if active else "Chơi cùng NPC"
-	buttons.back_activities.visible = selecting
-	build_picker.visible = selecting
-	boss_picker.visible = selecting
-	buttons.adventure.visible = selecting and host
+	var choosing_boss: bool = selecting and _boss_form
+	var builds: Array = Save.tower_builds()
+	buttons.back_activities.visible = selecting and not choosing_boss
+	build_picker.visible = selecting and active
+	boss_picker.visible = choosing_boss
+	buttons.adventure.visible = selecting and host and not choosing_boss
 	buttons.adventure.disabled = not host or not room_ready() or _world_ref.net.ready_peers().is_empty()
-	for key in ["festival", "world_boss"]:
-		buttons[key].visible = selecting
-		buttons[key].disabled = not can_choose
+	buttons.festival.visible = selecting and not choosing_boss
+	buttons.festival.disabled = not can_choose or (active and builds.is_empty())
+	buttons.world_boss.visible = selecting and not choosing_boss
+	buttons.world_boss.disabled = not can_choose
+	buttons.back_boss.visible = choosing_boss
+	buttons.confirm_boss.visible = choosing_boss
+	buttons.confirm_boss.disabled = not can_choose or not boss_picker.has_selection() or (active and builds.is_empty())
+	buttons.confirm_boss.text = "Vào trận" if active else "Tìm party và vào trận"
 	for row in _action_rows:
 		row.visible = row.get_children().any(func(child): return child.visible)
 	var lines: Array[String] = []
@@ -483,20 +513,30 @@ func _refresh_ui() -> void:
 	elif waiting:
 		_step_note.text = "Đang chuẩn bị kết nối… Giữ game mở. Mỗi lời mời có hiệu lực trong 2 phút."
 	elif selecting:
-		_step_note.text = "Tự ghép NPC và dùng build tạm nếu chưa có build đã lưu." if not active else "Mỗi người chọn build đã lưu của mình."
+		if active and builds.is_empty():
+			_step_note.text = "Wi-Fi: cần hoàn thành một lượt Phiêu lưu để lưu build. Bạn vẫn có thể chọn Phiêu lưu hoặc chơi cùng NPC khi rời phòng."
+		elif choosing_boss:
+			_step_note.text = "Chọn boss rồi vào trận. NPC tự lấp chỗ trống." if not active else "Chọn boss và build của bạn, rồi mời tổ đội sẵn sàng."
+		else:
+			_step_note.text = "Chọn hoạt động. Tự ghép NPC và dùng build tạm nếu cần." if not active else "Chọn hoạt động và build đã lưu."
 	elif host:
 		_step_note.text = "Mời từng người hoặc chọn hoạt động khi tổ đội đã sẵn sàng."
 	elif active:
 		_step_note.text = "Đã vào phòng. Chờ chủ phòng chọn hoạt động."
 	else:
 		_step_note.text = "Cùng Wi-Fi • Tối đa 4 người. Chủ phòng giữ game mở; Save vẫn nằm trên từng máy."
-	var builds: Array = Save.tower_builds()
-	if build_picker.item_count != maxi(1, builds.size()):
+	var labels: Array[String] = []
+	if builds.is_empty():
+		labels.append("Chưa có build đã lưu" if active else "Dùng build theo nghề hiện tại")
+	for build in builds:
+		labels.append(str(build.get("name", build.get("class", "Build"))) + " · Lv " + str(build.get("level", 1)))
+	if labels != _build_labels:
+		var old_index: int = build_picker.selected
 		build_picker.clear()
-		if builds.is_empty():
-			build_picker.add_item("Dùng build tạm theo nghề hiện tại" if not active else "Wi-Fi: cần build đã lưu")
-		for build in builds:
-			build_picker.add_item(str(build.get("name", build.get("class", "Build"))) + " · Lv " + str(build.get("level", 1)))
+		for label in labels:
+			build_picker.add_item(label)
+		_build_labels.assign(labels)
+		build_picker.select(clampi(old_index, 0, labels.size() - 1))
 	_focus_visible_action()
 
 func _open_file(saving: bool) -> void:
