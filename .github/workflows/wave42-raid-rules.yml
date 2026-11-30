@@ -5,6 +5,10 @@ on:
     paths:
       - '.github/workflows/wave42-raid-rules.yml'
       - 'midgard-offline/original-addons/raid_phase_*.gd'
+      - 'midgard-offline/original-addons/branch_pickup_rules.gd'
+      - 'midgard-offline/review/branch-pickup-rules-qa.gd'
+      - 'midgard-offline/tools/patch-bloody-branch-pickup.py'
+      - 'midgard-offline/tests/test_bloody_branch_hook.py'
       - 'midgard-offline/review/raid-phase-*.py'
       - 'midgard-offline/review/raid-phase-*.gd'
       - 'midgard-offline/tools/patch-raid-phases.py'
@@ -29,6 +33,7 @@ jobs:
       - name: Verify authored damage patch and static contracts
         run: |
           python -m unittest discover -s midgard-offline/tests -p 'test_raid_phase_gate.py'
+          python -m unittest discover -s midgard-offline/tests -p 'test_bloody_branch_hook.py'
           python -m unittest discover -s midgard-offline/tests -p 'test_native_activity_gameplay_qa.py'
       - name: Download only the pinned public Godot engine and test isolated authored rules
         shell: bash

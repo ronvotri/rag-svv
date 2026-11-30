@@ -6,6 +6,7 @@ signal finished(result: Dictionary)
 const Rewards = preload("res://addons/svv_offline/coop_rewards.gd")
 const BossCards = preload("res://addons/svv_offline/boss_card_picker.gd")
 const Entry = preload("res://addons/svv_offline/activity_entry.gd")
+const BranchPickup = preload("res://addons/svv_offline/branch_pickup_rules.gd")
 const RaidPhases = preload("res://addons/svv_offline/raid_phase_encounter.gd")
 const BOSSES := ["baphomet", "osiris", "eddga", "mistress", "maya", "dark_lord"]
 var kind := ""
@@ -49,6 +50,8 @@ var _quick_boss_dialog: ConfirmationDialog
 var _quick_boss_picker: BossCards
 var _quick_boss_scroll: ScrollContainer
 var _last_native_result: Dictionary = {}
+var _branch_pickups = BranchPickup.new()
+var _branch_world_id := 0
 var _emp_shop: AcceptDialog
 var _emp_shop_balance: Label
 var _emp_shop_note: Label
@@ -122,15 +125,30 @@ func _charge_entry(w: World) -> bool:
 	w.menus.show_npc_line("nearQ", "npc_teleporter", last_summary)
 	return false
 
-# Intentionally not wired until exact 0.2.13 pickup contract is audited.
-# No kill, drop, Kafra upgrade or summoned entity can grant a branch.
-func credit_bloody_branch_pickup(w: World) -> bool:
-	if not is_instance_valid(w) or not w.running or w.training or w.festival_mode or w.net.is_client():
+# Called exclusively by the patched native _collect -> use_branch call.
+# Keep the original branch summon. Credit a ticket only for host/local NPC
+# collections in a genuine adventure; never from drop generation or kills.
+func credit_bloody_branch_pickup(w: World, pickup: Variant, branch_kind: String, by: Player) -> bool:
+	if not is_instance_valid(w):
 		return false
-	if Entry.commit(Save, "", "", true):
-		_say("Đã nhặt Bloody Branch · Có thể dùng 1 nhánh để vào World Boss.")
-		return true
-	return false
+	var collector: bool = by == w.player and is_instance_valid(w.player)
+	if by == null:
+		collector = w.net.mode == ""
+	elif is_instance_valid(by) and by.input is HeroInput.BotHero and w.heroes.has(by):
+		collector = true
+	if not BranchPickup.eligible(branch_kind, w.running, w.training, w.festival_mode, w.net.is_client(), collector, active or pending or _launching):
+		return false
+	if _branch_world_id != w.get_instance_id():
+		_branch_pickups.clear()
+		_branch_world_id = w.get_instance_id()
+	if not _branch_pickups.available(pickup):
+		return false
+	if not Entry.commit(Save, "", "", true):
+		_say("Bloody Branch đã kích hoạt hiệu ứng gốc, nhưng chưa lưu được lượt săn boss.")
+		return false
+	_branch_pickups.remember(pickup)
+	_say("Đã nhặt Bloody Branch · Đang có %d lượt săn World Boss." % int(entry_balance().branches))
+	return true
 
 func _current_class(w: World) -> String:
 	var cid: String = str(w.get_meta("svv_offline_town_class", "swordsman"))
@@ -422,6 +440,9 @@ func has_pending_reward() -> bool:
 
 func _process(delta: float) -> void:
 	var w: World = _world()
+	if not is_instance_valid(w) or not w.running:
+		_branch_pickups.clear()
+		_branch_world_id = 0
 	if not _pending_settlement.is_empty():
 		_settlement_retry -= delta
 		if _settlement_retry <= 0.0:
