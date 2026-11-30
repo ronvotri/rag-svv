@@ -192,7 +192,16 @@ def preflight(work, report, runtime=False, destinations_only=False, upstream_can
             raise ValueError("Localization review requires verified 0.2.13")
         report["stage"] = "localization_source_review"
         report["localization_0213"] = localization_review(recovered, old_entries)
-        report["native_branch_pickup_audit"] = load("audit-native-branch-pickup").inspect(recovered)
+        branch_audit = load("audit-native-branch-pickup")
+        report["native_branch_pickup_audit"] = branch_audit.inspect(recovered)
+        report["native_rare_reward_audit"] = branch_audit.rare_reward_contract(recovered)
+        # Exercise the authored admission and reward transactions without
+        # needing to export a client or access a real player's profile.
+        if (ROOT / "original-addons/activity_entry.gd").is_file():
+            subprocess.run([sys.executable, str(TOOLS / "run-coop-rules-qa.py"),
+                            "--godot", str(godot), "--work", str(work / "rule-fixtures")],
+                           check=True, timeout=180)
+            report["authored_activity_rule_fixtures_passed"] = True
         if not report["localization_0213"]["observed_source_verified"]:
             raise ValueError("Screenshot strings not all matched to the actual catalog")
         for number in ("065", "066", "067", "068", "069", "070", "071", "072", "073"):

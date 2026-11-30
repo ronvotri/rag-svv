@@ -38,6 +38,10 @@ var _temporary_build: Dictionary = {}
 var _activity_roster: Array[String] = []
 var _quick_boss_dialog: ConfirmationDialog
 var _quick_boss_picker: OptionButton
+var _emp_shop: AcceptDialog
+var _emp_shop_balance: Label
+var _emp_shop_note: Label
+var _emp_shop_buttons: Dictionary = {}
 const MATCHMAKING_CLASSES := ["swordsman", "acolyte", "mage", "archer", "thief", "merchant"]
 const TEMPLATE_PATH := "res://addons/svv_offline/quick_activity_builds.json"
 const ENTRY_KEY := Entry.KEY
@@ -89,6 +93,8 @@ func _entry_denial(activity: String) -> String:
 		return "Đã hết 3 lượt Emp hôm nay. Lượt mới vào 0 giờ (giờ Việt Nam)."
 	if activity == "world_boss" and int(balance.branches) <= 0:
 		return "Cần 1 Bloody Branch nhặt được trong Phiêu lưu để săn World Boss."
+	if Rewards.remaining_payouts(Save.data, activity, Rewards.utc_day()) <= 0:
+		return "Đã hết lượt nhận thưởng của hoạt động hôm nay. Chưa tiêu hao lượt hay Bloody Branch."
 	return ""
 
 func _charge_entry(w: World) -> bool:
@@ -140,6 +146,56 @@ func _quick_start(activity: String, chosen_boss: String = "baphomet") -> bool:
 	# emit a status to a hidden Wi-Fi dialog.
 	w.menus.show_npc_line("nearQ", "npc_teleporter", last_summary)
 	return false
+
+func _emp_shop_allowed() -> bool:
+	var w: World = _world()
+	return is_instance_valid(w) and not w.running and not active and not pending and not _launching and _pending_settlement.is_empty()
+
+func open_emp_shop() -> void:
+	if not _emp_shop_allowed():
+		return
+	if not is_instance_valid(_emp_shop):
+		_emp_shop = AcceptDialog.new()
+		_emp_shop.title = "Quầy đổi điểm Emp"
+		_emp_shop.process_mode = Node.PROCESS_MODE_ALWAYS
+		_emp_shop.get_ok_button().text = "Đóng"
+		add_child(_emp_shop)
+		var col := VBoxContainer.new()
+		col.custom_minimum_size = Vector2(300, 0)
+		_emp_shop.add_child(col)
+		_emp_shop_balance = Label.new()
+		col.add_child(_emp_shop_balance)
+		for item in Rewards.EMP_SHOP:
+			var offer: Dictionary = Rewards.EMP_SHOP[item]
+			var buy := Button.new()
+			buy.text = "%s ×%d · %d điểm" % [str(offer.name), int(offer.amount), int(offer.cost)]
+			buy.custom_minimum_size.y = 44
+			buy.pressed.connect(_emp_shop_buy.bind(str(item)))
+			col.add_child(buy)
+			_emp_shop_buttons[item] = buy
+		_emp_shop_note = Label.new()
+		_emp_shop_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_emp_shop_note.custom_minimum_size.y = 44
+		col.add_child(_emp_shop_note)
+	_emp_shop_note.text = "Điểm không hết hạn. Vật phẩm vào kho nguyên liệu."
+	_refresh_emp_shop()
+	_emp_shop.popup_centered(Vector2i(340, 330))
+
+func _refresh_emp_shop() -> void:
+	var points: int = Rewards.emp_points(Save.data)
+	_emp_shop_balance.text = "Điểm Emp đang có: %d" % maxi(0, points)
+	for item in _emp_shop_buttons:
+		(_emp_shop_buttons[item] as Button).disabled = points < int(Rewards.EMP_SHOP[item].cost)
+
+func _emp_shop_buy(item: String) -> void:
+	if not _emp_shop_allowed() or not is_instance_valid(_emp_shop) or not _emp_shop.visible:
+		return
+	var receipt: Dictionary = Rewards.exchange(Save, item)
+	if receipt.get("ok", false):
+		_emp_shop_note.text = "Đã đổi %d điểm lấy %s ×%d." % [int(receipt.cost), str(Rewards.EMP_SHOP[item].name), int(receipt.amount)]
+	else:
+		_emp_shop_note.text = "Chưa đổi được vật phẩm. Kiểm tra điểm hoặc Save rồi thử lại."
+	_refresh_emp_shop()
 
 func open_quick_emp() -> bool:
 	var w: World = _world()
@@ -769,6 +825,11 @@ func _show_receipt() -> void:
 		var reward: Dictionary = last_receipt.get("reward", {})
 		var materials: Dictionary = reward.get("materials", {})
 		var parts: Array[String] = ["+%d Zeny" % int(reward.get("zeny", 0))]
+		if int(reward.get("emp_points", 0)) > 0:
+			parts.append("+%d điểm Emp" % int(reward.emp_points))
+		if reward.has("chest"):
+			var chest_names := {"ore": "Nguyên liệu", "refined": "Tinh luyện", "mvp": "MVP hiếm"}
+			parts.append("Rương World Boss đã mở: " + str(chest_names.get(reward.chest, "Nguyên liệu")))
 		for id in materials:
 			var names := {"oridecon": "Orídecon", "elunium": "Elunium", "enriched_oridecon": "Orídecon tinh luyện", "enriched_elunium": "Elunium tinh luyện"}
 			parts.append("+%d %s" % [int(materials[id]), str(names.get(id, id))])
@@ -776,7 +837,7 @@ func _show_receipt() -> void:
 	else:
 		var reason: String = str(last_receipt.get("reason", ""))
 		var friendly := {
-			"daily_cap": "Đã nhận đủ 5 lượt thưởng của hoạt động này hôm nay (UTC). Bạn vẫn có thể chơi tiếp để luyện đội hình.",
+			"daily_cap": "Đã nhận đủ 5 lượt thưởng của hoạt động này hôm nay (UTC). Lượt mới của chủ phòng sẽ bị chặn.",
 			"already_settled": "Thưởng trận này đã được ghi trước đó; không nhận thêm lần nữa.",
 			"incomplete_native_result": "Chưa đạt điều kiện nhận thưởng: Emp cần hết 60 giây và phá ít nhất 1 mục tiêu; săn boss cần thắng và nhân vật còn sống.",
 			"defeat_or_timeout": "Chưa thắng trận hoặc đã hết giờ. Không nhận thưởng chiến thắng; build được giữ nguyên.",

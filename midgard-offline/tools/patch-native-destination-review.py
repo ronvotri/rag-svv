@@ -22,8 +22,8 @@ def inject(source):
     stop = at + end.start() if end else len(source)
     body = source[at:stop]
     descriptions = {
-        "fest": "Tự tìm party NPC để phá Emperium trong 60 giây tại Comodo. Tối đa 3 lượt mỗi ngày. Dùng build đã lưu hoặc build tạm.",
-        "wb": "Dùng 1 Bloody Branch nhặt trong Phiêu lưu cho mỗi lần săn World Boss. Tự tìm party NPC. Boss mạnh hơn, thưởng riêng trên thiết bị.",
+        "fest": "Tự tìm party NPC để phá Emperium trong 60 giây tại Comodo. 3 lượt/ngày. Thưởng theo số mục tiêu phá được; tích điểm đổi nguyên liệu.",
+        "wb": "Dùng 1 Bloody Branch mỗi lần săn World Boss. Tự ghép NPC, săn Boss mạnh hơn và nhận rương nguyên liệu khi thắng.",
     }
     for variable, description in descriptions.items():
         pattern = r'(\tvar ' + variable + r':\s*=\s*_teleport_card\([^\n]+\n\t\t)tr\("[^"\n]*"\)'
@@ -35,6 +35,15 @@ def inject(source):
         if body.count(anchor) != 1:
             raise ValueError("Native destination card anchor changed: " + activity)
         body = body.replace(anchor, anchor + '\t%s.card.set_meta("svv_destination", "%s")\n\t%s.button.set_meta("svv_destination", "%s")\n' % (variable, activity, variable, activity))
+    shop_anchor = '\tbody.add_child(fest.card)\n'
+    shop_button = ('\tvar svv_emp_shop := Button.new()\n'
+                   '\tsvv_emp_shop.text = "Quầy đổi điểm Emp"\n'
+                   '\tsvv_emp_shop.custom_minimum_size.y = 42\n'
+                   '\tsvv_emp_shop.pressed.connect(SVVCoopActivities.open_emp_shop)\n'
+                   '\tbody.add_child(svv_emp_shop)\n')
+    if body.count(shop_anchor) != 1:
+        raise ValueError("Emp shop anchor changed")
+    body = body.replace(shop_anchor, shop_anchor + shop_button, 1)
     return source[:at] + HOOK + body + source[stop:]
 
 def inject_town_class(source):
@@ -53,6 +62,7 @@ def self_test():
                 '\nfunc other():\n\tpass\n')
     changed = inject(original)
     assert changed.count('set_meta("svv_destination"') == 6
+    assert changed.count('svv_emp_shop.pressed.connect(SVVCoopActivities.open_emp_shop)') == 1
     assert '\tbuild_cards()' in changed and '\nfunc other():' in changed
     town = 'func enter_town(class_id: String, place := "prontera") -> void:\n' + TOWN_ANCHOR + '\tpass\n'
     stamped = inject_town_class(town)

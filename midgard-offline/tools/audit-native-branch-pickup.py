@@ -33,3 +33,31 @@ def inspect(root: Path) -> dict:
     return {"scope": "private recovered source, identifiers and line numbers only",
             "method_count": len(matches), "methods": matches[:100],
             "binding_verified": False}
+
+
+def rare_reward_contract(root: Path) -> dict:
+    """Only allowlisted method/field names; never publish recovered source."""
+    cue = re.compile(r"\b(?:[A-Za-z_]\w*(?:card|loot|reward|equip|storage|inventory|material|drop|bank)[A-Za-z_0-9]*|cards?|loot|rewards?|storage|inventory|materials?|drops?)\b", re.I)
+    match_name = re.compile(r"card|loot|reward|equip|storage|inventory|material|drop|bank", re.I)
+    rows = []
+    for path in sorted((root / "scripts").rglob("*.gd")):
+        if path.stat().st_size > 2_000_000:
+            continue
+        relative = path.relative_to(root).as_posix()
+        if not re.fullmatch(r"scripts/[A-Za-z0-9_./-]+\.gd", relative):
+            continue
+        if not any(word in relative for word in ("save", "hero", "main", "raid", "drop", "loot", "data")):
+            continue
+        source = path.read_text(encoding="utf-8", errors="replace")
+        methods = list(FUNCTION.finditer(source))
+        for i, method in enumerate(methods):
+            name = method.group(1)
+            if not match_name.search(name):
+                continue
+            stop = methods[i + 1].start() if i + 1 < len(methods) else len(source)
+            identifiers = sorted(set(m.group(0) for m in cue.finditer(source[method.start():stop]) if len(m.group(0)) <= 70))[:35]
+            rows.append({"path": relative, "method": name,
+                         "line": source.count("\n", 0, method.start()) + 1,
+                         "identifiers": identifiers})
+    return {"scope": "metadata only; rare item binding not verified",
+            "method_count": len(rows), "methods": rows[:80]}

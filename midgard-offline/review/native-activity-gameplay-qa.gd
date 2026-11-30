@@ -353,10 +353,14 @@ func _run() -> void:
 	var expected: Dictionary = before.duplicate(true)
 	if festival_checks > 0:
 		_check(SVVCoopActivities.last_receipt.get("ok", false), "festival_verified_completion_receives_reward")
-		expected.zeny = int(expected.zeny) + 15000
+		var score: int = clampi(festival_checks, 1, 10)
+		var quoted_zeny: int = 9000 + 2000 * mini(score, 6)
+		var quoted_ores: int = mini(score, 6)
+		expected.zeny = int(expected.zeny) + quoted_zeny
 		for material in ["oridecon", "elunium"]:
-			expected.materials[material] = int(expected.materials.get(material, 0)) + 3
-		expected.stats["zeny_earned"] = int(expected.stats.get("zeny_earned", 0)) + 15000
+			expected.materials[material] = int(expected.materials.get(material, 0)) + quoted_ores
+		expected.stats["zeny_earned"] = int(expected.stats.get("zeny_earned", 0)) + quoted_zeny
+		_check(SVVCoopActivities.Rewards.emp_points(Save.data) == 10 * score, "quick_emp_score_points_survive_reload")
 	else:
 		_check(not SVVCoopActivities.last_receipt.get("ok", false), "festival_no_objective_no_reward")
 	# JSON round-trip matches the native profile reader's numeric types, including

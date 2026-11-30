@@ -24,3 +24,15 @@ training/raid/guest/drop-only events. If native item is already storable,
 prefer the native inventory instead of a shadow balance. Candidate workflow
 is intentionally not added to this branch until the pickup hook is verified.
 Native entry costs are provisional and need real Web/phone playtesting.
+
+
+## Reward expansion
+
+Added score-based Emp points, a native material exchange UI in the
+teleporter, stronger repeat World Boss material rewards, deterministic
+auto-open material chest tiers, and pre-admission host payout-cap check.
+All amounts and exchange prices are provisional. The reward plan,
+exchange, replay and rollback fixture runs in the metadata preflight;
+full native and browser candidate acceptance still blocked by pickup
+integration. Rare native cards/equipment need separate inventory audit;
+no new card or equipment IDs guessed.
