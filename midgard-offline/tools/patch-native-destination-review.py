@@ -22,8 +22,8 @@ def inject(source):
     stop = at + end.start() if end else len(source)
     body = source[at:stop]
     descriptions = {
-        "fest": "Luyện solo hoặc cùng tổ đội AI trên đấu trường Comodo: dùng build đã lưu, phá Emperium trong 60 giây. Kỷ lục riêng trên thiết bị; không gửi điểm hay nhận thưởng online.",
-        "wb": "Săn MVP offline cùng đội hình đã kết bạn. Máu Boss, thành tích và huy hiệu riêng trên thiết bị; không dùng máu chung cộng đồng.",
+        "fest": "Tự tìm party NPC để phá Emperium trong 60 giây tại Comodo. Dùng build đã lưu hoặc build tạm theo nghề hiện tại. Kỷ lục riêng trên thiết bị.",
+        "wb": "Chọn MVP, tự tìm party NPC rồi vào trận. Thành tích và thưởng riêng trên thiết bị; không dùng máu chung cộng đồng.",
     }
     for variable, description in descriptions.items():
         pattern = r'(\tvar ' + variable + r':\s*=\s*_teleport_card\([^\n]+\n\t\t)tr\("[^"\n]*"\)'

@@ -30,6 +30,14 @@ var _receipt_dialog: AcceptDialog
 var _launching := false
 var _load_left := 0.0
 var _aborted := false
+# Quick offline activities borrow a native training snapshot only in RAM.
+# They never append a Tower build or persist the randomly matched party.
+var _quick_class := ""
+var _temporary_build: Dictionary = {}
+var _activity_roster: Array[String] = []
+var _quick_boss_dialog: ConfirmationDialog
+var _quick_boss_picker: OptionButton
+const MATCHMAKING_CLASSES := ["swordsman", "acolyte", "mage", "archer", "thief", "merchant"]
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -41,18 +49,99 @@ func _say(message: String) -> void:
 	last_summary = message
 	status_changed.emit(message)
 
+func _current_class(w: World) -> String:
+	var cid: String = str(w.get_meta("svv_offline_town_class", "swordsman"))
+	return cid if GameData.CLASSES.has(cid) and Save.class_unlocked(cid) else "swordsman"
+
+func _quick_build_index(w: World) -> int:
+	var builds: Array = Save.tower_builds()
+	var cid: String = _current_class(w)
+	var best := -1
+	var best_level := -1
+	for i in range(builds.size()):
+		if builds[i] is Dictionary and str(builds[i].get("class", "")) == cid and int(builds[i].get("level", 0)) > best_level:
+			best = i
+			best_level = int(builds[i].get("level", 0))
+	return best
+
+func _quick_start(activity: String, chosen_boss: String = "baphomet") -> bool:
+	var w: World = _world()
+	if not is_instance_valid(w):
+		return false
+	if start_activity(activity, chosen_boss, _quick_build_index(w)):
+		return true
+	# A rejected start must explain why in the native town UI, not just
+	# emit a status to a hidden Wi-Fi dialog.
+	w.menus.show_npc_line("nearQ", "npc_teleporter", last_summary)
+	return false
+
+func open_quick_emp() -> bool:
+	var w: World = _world()
+	if not is_instance_valid(w) or w.net.mode != "":
+		return false
+	_quick_start("festival")
+	return true
+
 func open_boss_menu() -> void:
-	SVVLocalCoop.open_menu()
-	if SVVLocalCoop.buttons.has("world_boss"):
-		(SVVLocalCoop.buttons["world_boss"] as Button).call_deferred("grab_focus")
+	var w: World = _world()
+	if not is_instance_valid(w):
+		return
+	if w.net.mode != "":
+		SVVLocalCoop.open_menu()
+		SVVLocalCoop._set_activity_form(true)
+		return
+	if not is_instance_valid(_quick_boss_dialog):
+		_quick_boss_dialog = ConfirmationDialog.new()
+		_quick_boss_dialog.title = "World Boss · Tìm party"
+		_quick_boss_dialog.dialog_text = "Chọn MVP. Tổ đội sẽ tự ghép đủ 4 người với NPC."
+		_quick_boss_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(_quick_boss_dialog)
+		_quick_boss_picker = OptionButton.new()
+		_quick_boss_picker.custom_minimum_size = Vector2(220, 42)
+		for name in ["Baphomet", "Osiris", "Eddga", "Mistress", "Maya", "Dark Lord"]:
+			_quick_boss_picker.add_item(name)
+		_quick_boss_dialog.add_child(_quick_boss_picker)
+		_quick_boss_dialog.get_ok_button().text = "Tìm party và vào trận"
+		_quick_boss_dialog.get_cancel_button().text = "Quay lại"
+		_quick_boss_dialog.confirmed.connect(func():
+			var selected: int = _quick_boss_picker.selected
+			if selected >= 0 and selected < BOSSES.size():
+				_quick_start("world_boss", BOSSES[selected]))
+	_quick_boss_dialog.popup_centered(Vector2i(340, 200))
+	_quick_boss_picker.grab_focus.call_deferred()
+
+func _match_roster(selected: Array, player_class: String, slots: int) -> Array[String]:
+	var result: Array[String] = []
+	for value in selected:
+		var cid: String = str(value)
+		if result.size() < slots and GameData.CLASSES.has(cid) and not result.has(cid):
+			result.append(cid)
+	var pool: Array[String] = []
+	for cid in MATCHMAKING_CLASSES:
+		if GameData.CLASSES.has(cid) and cid != player_class and not result.has(cid):
+			pool.append(cid)
+	pool.shuffle()
+	for cid in pool:
+		if result.size() >= slots:
+			break
+		result.append(cid)
+	return result
+
+# Only the native Festival launch/result lookup is patched to call this.
+# No change to Save.tower_builds(), Save.add_tower_build() or profile schema.
+func festival_builds() -> Array:
+	if kind == "festival" and _build_index == -1 and not _temporary_build.is_empty() and (active or is_current("festival")):
+		return [_temporary_build.duplicate(true)]
+	return Save.tower_builds()
 
 func retry_festival(index: int) -> void:
 	var w: World = _world()
 	if not is_current("festival") or not _finished or not is_instance_valid(w) or w.net.is_client():
 		return
+	var retry_index: int = -1 if _build_index == -1 else index
 	w.leave_training()
 	await get_tree().process_frame
-	start_activity("festival", "baphomet", index)
+	start_activity("festival", "baphomet", retry_index)
 
 func _local_transport(w: World) -> bool:
 	return w.net.mode == "" or ((w.net.is_host() or w.net.is_client()) and w.net.multiplayer.multiplayer_peer is WebRTCMultiplayerPeer)
@@ -72,16 +161,22 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 		_say("Chờ mọi người hoàn tất vào phòng trước khi chốt đội hình.")
 		return false
 	var builds: Array = Save.tower_builds()
-	if build_index < 0 or build_index >= builds.size() or not builds[build_index] is Dictionary or not GameData.CLASSES.has(str(builds[build_index].get("class", ""))):
-		_say("Cần chọn build đã lưu của chính bạn từ một lượt phiêu lưu.")
+	var offline: bool = w.net.mode == "" and not SVVLocalCoop.active
+	# The existing LAN invitation protocol still requires each person's own
+	# saved build. Instant matchmaking is for the entirely local route.
+	var temporary: bool = offline and (build_index == -1 or builds.is_empty())
+	if not temporary and (build_index < 0 or build_index >= builds.size() or not builds[build_index] is Dictionary or not GameData.CLASSES.has(str(builds[build_index].get("class", "")))):
+		_say("Co-op Wi-Fi cần build đã lưu của chính bạn từ một lượt phiêu lưu.")
 		return false
 	if activity == "world_boss" and (not BOSSES.has(chosen_boss) or not w.raid.supports(chosen_boss)):
 		_say("Boss hoặc bản đồ gốc chưa sẵn sàng.")
 		return false
 	kind = activity
 	boss_id = chosen_boss
-	_build_index = build_index
-	_build_signature = var_to_str(builds[build_index])
+	_temporary_build.clear()
+	_quick_class = _current_class(w) if temporary else str(builds[build_index].get("class", ""))
+	_build_index = -1 if temporary else build_index
+	_build_signature = "" if temporary else var_to_str(builds[build_index])
 	token = Rewards.new_token()
 	_finished = false
 	_aborted = false
@@ -91,7 +186,11 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 	if _expected_peers.size() > 3:
 		return false
 	_humans = 1 + _expected_peers.size()
-	_bots = mini(w.coop_classes.size(), 4 - _humans)
+	_activity_roster = _match_roster(w.coop_classes, _quick_class, 3) if offline else []
+	_bots = _activity_roster.size() if offline else mini(w.coop_classes.size(), 4 - _humans)
+	if offline and _bots != 3:
+		_say("Chưa đủ nghề NPC hợp lệ để ghép tổ đội. Hãy thử lại.")
+		return false
 	if not _expected_peers.is_empty():
 		pending = true
 		_wait_left = 120.0
@@ -219,11 +318,71 @@ func _launch() -> void:
 	_load_left = 120.0
 	_fight_left = 240.0
 	_boss = null
+	if _build_index == -1 and _temporary_build.is_empty():
+		_say("Đang tìm party và chuẩn bị build tạm…")
+		w.menus.show_loading(_prepare_quick_build, [str(GameData.STAGES[GameData.TRAINING_STAGE].map)])
+		return
+	_show_activity_loading(w)
+
+func _show_activity_loading(w: World) -> void:
 	w.set_meta("svv_coop_activity", network_start_info())
 	if kind == "festival":
 		w.menus.show_loading(_start_festival, [str(GameData.FESTIVAL_STAGE.map)])
 	else:
 		w.menus.show_loading(_start_boss, [str(GameData.STAGES[GameData.TRAINING_STAGE].map), str(GameData.RAIDS[boss_id].arena)])
+
+# Build the temporary snapshot with the existing native training engine.
+# The minimum eligible build level is the game's own rule, not saved progress.
+# The entire preparation happens with no network peers or ordinary run save.
+func _prepare_quick_build() -> void:
+	var w: World = _world()
+	if not active or not _launching or not is_instance_valid(w) or w.net.mode != "" or RunSave.exists() or w.running:
+		active = false
+		_launching = false
+		_say("Không thể chuẩn bị build tạm. Tiến trình được giữ nguyên.")
+		return
+	var prior_party: Array[String] = []
+	prior_party.assign(w.coop_classes)
+	var previous_auto_pick: bool = w.menus.auto_pick
+	w.menus.auto_pick = true
+	w.coop_classes.clear()
+	w.training = true
+	w.festival_mode = false
+	w.set_stage(GameData.TRAINING_STAGE)
+	w.start_run(_quick_class)
+	var deadline: int = Time.get_ticks_msec() + 15000
+	while is_instance_valid(w) and active and Time.get_ticks_msec() < deadline and (not w.running or not is_instance_valid(w.player)):
+		await get_tree().process_frame
+	if is_instance_valid(w) and active and w.running and is_instance_valid(w.player):
+		w.training_levels(maxi(0, int(GameData.TOWER_BUILD_MIN_LEVEL) - w.player.level), false)
+		deadline = Time.get_ticks_msec() + 30000
+		while is_instance_valid(w) and active and Time.get_ticks_msec() < deadline and (not is_instance_valid(w.player) or w.player.pending_levels != 0 or int(w._training_auto) != 0):
+			await get_tree().process_frame
+		if is_instance_valid(w) and active and w.running and is_instance_valid(w.player) and w.player.pending_levels == 0 and int(w._training_auto) == 0:
+			var snapshot: Dictionary = RunSave.hero_snapshot(w)
+			if str(snapshot.get("class", "")) == _quick_class and int(snapshot.get("level", 0)) >= int(GameData.TOWER_BUILD_MIN_LEVEL):
+				_temporary_build = snapshot.duplicate(true)
+	if not is_instance_valid(w):
+		active = false
+		_launching = false
+		return
+	w.menus.auto_pick = previous_auto_pick
+	if w.running and w.training and not w.festival_mode:
+		w.leave_training()
+	await get_tree().process_frame
+	if not is_instance_valid(w):
+		active = false
+		_launching = false
+		return
+	w.coop_classes.assign(prior_party)
+	if not active or w.running or RunSave.exists() or _temporary_build.is_empty():
+		active = false
+		_launching = false
+		_say("Chưa tạo được build tạm. Hãy thử lại; không ghi build hoặc thưởng.")
+		w.menus.show_npc_line("nearQ", "npc_teleporter", last_summary)
+		return
+	_load_left = 120.0
+	_show_activity_loading(w)
 
 func _apply_bot_builds(w: World) -> void:
 	var builds: Array = Save.tower_builds()
@@ -236,6 +395,9 @@ func _apply_bot_builds(w: World) -> void:
 				break
 
 func _same_build() -> bool:
+	if _build_index == -1:
+		var w: World = _world()
+		return is_instance_valid(w) and w.net.mode == "" and GameData.CLASSES.has(_quick_class) and (_temporary_build.is_empty() or str(_temporary_build.get("class", "")) == _quick_class)
 	var builds: Array = Save.tower_builds()
 	return _build_index >= 0 and _build_index < builds.size() and var_to_str(builds[_build_index]) == _build_signature
 
@@ -245,7 +407,12 @@ func _start_festival() -> void:
 		active = false
 		_launching = false
 		return
-	w.start_festival(_build_index)
+	var original_party: Array[String] = []
+	original_party.assign(w.coop_classes)
+	if w.net.mode == "":
+		w.coop_classes.assign(_activity_roster)
+	w.start_festival(0 if _build_index == -1 else _build_index)
+	w.coop_classes.assign(original_party)
 	_launching = false
 	_apply_bot_builds(w)
 	_say("Emp · 60 giây · Máu mục tiêu theo sức đội; bot cấp thấp tăng ít máu hơn. Thưởng theo người.")
@@ -257,11 +424,13 @@ func _start_boss() -> void:
 		_launching = false
 		return
 	var builds: Array = Save.tower_builds()
-	if _build_index < 0 or _build_index >= builds.size():
+	var build: Dictionary = _temporary_build.duplicate(true) if _build_index == -1 else {}
+	if _build_index >= 0 and _build_index < builds.size():
+		build = builds[_build_index].duplicate(true)
+	if build.is_empty():
 		active = false
 		_launching = false
 		return
-	var build: Dictionary = builds[_build_index].duplicate(true)
 	var party: Dictionary = w.net.tower_party.duplicate(true) if w.net.is_host() else {}
 	for id in party:
 		if w.net.peers.has(id):
@@ -270,7 +439,12 @@ func _start_boss() -> void:
 	w.set_stage(GameData.TRAINING_STAGE)
 	w.training = true
 	w.festival_mode = true
+	var original_party: Array[String] = []
+	original_party.assign(w.coop_classes)
+	if w.net.mode == "":
+		w.coop_classes.assign(_activity_roster)
 	w.start_run(str(build.get("class", "swordsman")))
+	w.coop_classes.assign(original_party)
 	_launching = false
 	# Training prevents ordinary run progression/loot. Festival mode makes
 	# heroes mortal; no immortal practice dummy shortcut is used for a victory.

@@ -173,6 +173,27 @@ def transform(source: str) -> str:
     return result
 
 
+def quick_activity_hooks(main: str, menus: str) -> tuple[str, str]:
+    """Expose the ephemeral snapshot only to the native Festival lookup."""
+    marker = "SVVCoopActivities.festival_builds()"
+    entry = '\tif SVVCoopActivities.open_quick_emp():\n\t\treturn\n'
+    native = method_body(main, "start_festival")
+    if marker not in native:
+        if native.count("Save.tower_builds()") < 1:
+            raise ValueError("Native Festival build lookup changed")
+        main = main.replace(native, native.replace("Save.tower_builds()", marker), 1)
+    elif "Save.tower_builds()" in native:
+        raise ValueError("Partial quick Festival build hook")
+    body = method_body(menus, "show_festival")
+    if entry not in body:
+        head, remainder = body.split("\n", 1)
+        menus = menus.replace(body, head + "\n" + entry + remainder, 1)
+    result = method_body(menus, "show_festival_result")
+    if "Save.tower_builds()" in result:
+        menus = menus.replace(result, result.replace("Save.tower_builds()", marker), 1)
+    return main, menus
+
+
 def apply(project: Path) -> dict:
     path = Path(project) / "scripts/ui/menus.gd"
     original = path.read_text(encoding="utf-8")
@@ -182,6 +203,10 @@ def apply(project: Path) -> dict:
     coop_module = importlib.util.module_from_spec(coop_spec)
     coop_spec.loader.exec_module(coop_module)
     coop_module.apply_menus(Path(project))
+    main_path = Path(project) / "scripts/core/main.gd"
+    main, menus = quick_activity_hooks(main_path.read_text(encoding="utf-8"), path.read_text(encoding="utf-8"))
+    main_path.write_text(main, encoding="utf-8", newline="\n")
+    path.write_text(menus, encoding="utf-8", newline="\n")
     return {"native_training_preserved": True, "native_festival_build_picker_preserved": True,
             "festival_native_ai_party": True, "official_festival_submission": False,
             "runtime_verified": False}

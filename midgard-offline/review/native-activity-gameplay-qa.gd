@@ -153,12 +153,45 @@ func _training(world: World, cid: String) -> Dictionary:
 
 
 func _festival(world: World, cid: String, fixture: Dictionary) -> void:
-	# The native no-build screen must guide the player and never launch a fake.
+	# A real player with no saved builds must now reach both native arenas.
 	_check(Save.tower_builds().is_empty(), "fresh_qa_has_no_fabricated_builds")
+	var saved_party: Array = Save.setting("svv_offline_party", []).duplicate(true)
+	var empty_progress: Dictionary = _stable_progress()
+	world.coop_classes.clear()
 	if await _open_card(world, "festival", cid):
+		var fresh_deadline: int = Time.get_ticks_msec() + 65000
+		while Time.get_ticks_msec() < fresh_deadline and (not world.running or not world.festival_mode or not is_instance_valid(world.festival) or SVVCoopActivities._launching):
+			await get_tree().process_frame
+		_check(world.running and world.festival_mode and is_instance_valid(world.festival), "quick_emp_without_saved_build_enters_native_arena")
+		_check(world.heroes.size() == 4 and str(world.player.class_id) == cid, "quick_emp_matches_three_native_npcs")
+		_check(Save.tower_builds().is_empty(), "quick_emp_temporary_build_not_persisted")
+		if world.running:
+			world.leave_training()
+		await _wait(0.5)
+		_check(not world.running and not SVVCoopActivities.active, "quick_emp_can_return_without_reward")
+	_check(Save.setting("svv_offline_party", []) == saved_party and _stable_progress() == empty_progress, "quick_emp_keeps_saved_roster_and_progress")
+	world.coop_classes.clear()
+	if await _open_card(world, "world_boss", cid):
 		await _wait(0.3)
-		var text: String = _texts(world.menus)
-		_check(not world.running and world.menus._mode == "festival" and (text.contains("build") or text.contains("bộ kỹ năng")), "festival_native_no_build_guidance")
+		var picker: ConfirmationDialog = SVVCoopActivities._quick_boss_dialog
+		_check(is_instance_valid(picker) and picker.visible, "quick_world_boss_direct_picker")
+		if is_instance_valid(picker) and picker.visible:
+			picker.confirmed.emit()
+			picker.hide()
+			var boss_deadline: int = Time.get_ticks_msec() + 75000
+			while Time.get_ticks_msec() < boss_deadline and (not world.running or SVVCoopActivities._launching or not is_instance_valid(world.raid.boss) or world.raid.state != "fight"):
+				await get_tree().process_frame
+			_check(world.running and is_instance_valid(world.raid.boss) and world.raid.state == "fight", "quick_world_boss_without_saved_build_spawns_native_mvp")
+			_check(world.heroes.size() == 4 and str(world.player.class_id) == cid, "quick_world_boss_matches_three_native_npcs")
+			_check(Save.tower_builds().is_empty(), "quick_world_boss_temporary_build_not_persisted")
+			if world.running and SVVCoopActivities.is_current("world_boss"):
+				world._end_run(false)
+				await _wait(0.5)
+				SVVCoopActivities._receipt_closed()
+				await _wait(0.5)
+			_check(not world.running and not SVVCoopActivities.active, "quick_world_boss_can_return_without_reward")
+	_check(Save.setting("svv_offline_party", []) == saved_party and _stable_progress() == empty_progress, "quick_world_boss_keeps_saved_roster_and_progress")
+	world.coop_classes.assign(saved_party)
 	world.menus.close()
 	if fixture.is_empty():
 		_check(false, "festival_fixture_available")
@@ -168,26 +201,22 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 	if not await _open_card(world, "festival", cid):
 		return
 	await _wait(0.2)
-	# Press the original native saved-build selector. Only one QA build exists.
-	var select: Button = _button(world.menus, ["choose", "chọn", "elegir"])
-	_check(is_instance_valid(select), "festival_native_saved_build_button")
-	if not is_instance_valid(select):
-		return
-	select.pressed.emit()
+	# The quick route reuses the strongest saved build of the current class.
+	_check(SVVCoopActivities._build_index == 0, "quick_emp_reuses_current_class_saved_build")
 	var deadline: int = Time.get_ticks_msec() + 20000
 	while Time.get_ticks_msec() < deadline and (not world.running or not is_instance_valid(world.festival)):
 		await get_tree().process_frame
 	_check(world.running and world.festival_mode and is_instance_valid(world.festival) and world.map != null, "festival_native_arena_entered")
 	if not world.running or not is_instance_valid(world.festival):
 		return
-	_check(world.heroes.size() == 3 and str(world.player.class_id) == cid, "festival_party_uses_saved_build_class")
+	_check(world.heroes.size() == 4 and str(world.player.class_id) == cid, "festival_party_uses_saved_build_class")
 	var party: Array[String] = []
 	for ally in world.heroes:
 		if ally != world.player:
 			_check(ally.input is HeroInput.BotHero, "festival_companion_has_native_ai")
 			party.append(str(ally.class_id))
 	party.sort()
-	_check(party == ["acolyte", "archer"], "festival_selected_companion_classes_preserved")
+	_check(party.size() == 3 and party.has("acolyte") and party.has("archer") and Save.setting("svv_offline_party", []) == saved_party, "festival_selected_companion_classes_preserved_and_random_slot_filled")
 	var record_key: String = cid + "+ai:" + ",".join(party)
 	_check(world.map.map_name == str(GameData.FESTIVAL_STAGE.map), "festival_original_comodo_map")
 	var encounter: Node = world.festival

@@ -724,7 +724,7 @@ func _native_hub_go_buttons(node: Node, owner: Node, cards: Dictionary) -> void:
 
 
 func _shared_mvp_context(owner: Node) -> bool:
-	if not native_destination_review or not mvp_preview or Save._name != "profile_offline_test" or not _in_town():
+	if not native_destination_review or Save._name != "profile_offline_test" or not _in_town():
 		return false
 	var world: World = SVVAssistant._world()
 	return is_instance_valid(world) and world.menus == owner and not world.running and world.net.mode == "" and world.net.eos() == null and not world.cloud._enabled() and not Updater._enabled() and not Leaderboard.enabled()
@@ -755,7 +755,7 @@ func _bind_native_mvp_card(owner: Node, class_id: String) -> void:
 			card.pressed.disconnect(callback)
 	card.pressed.connect(_open_shared_mvp_picker.bind(owner))
 	card.disabled = false
-	card.tooltip_text = "Săn MVP offline cùng đồng đội · Không dùng máu chung hoặc bảng hạng online"
+	card.tooltip_text = "Chọn MVP, tự tìm party NPC · Không dùng máu chung hoặc bảng hạng online"
 	shared_mvp_button = card
 	shared_mvp_class_id = class_id
 	shared_mvp_hub_mode = str(owner.get("_mode"))

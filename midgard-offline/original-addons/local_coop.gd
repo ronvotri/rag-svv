@@ -483,7 +483,7 @@ func _refresh_ui() -> void:
 	elif waiting:
 		_step_note.text = "Đang chuẩn bị kết nối… Giữ game mở. Mỗi lời mời có hiệu lực trong 2 phút."
 	elif selecting:
-		_step_note.text = "Chọn hoạt động. Emp/World Boss cần build từ lượt phiêu lưu đã kết thúc."
+		_step_note.text = "Tự ghép NPC và dùng build tạm nếu chưa có build đã lưu." if not active else "Mỗi người chọn build đã lưu của mình."
 	elif host:
 		_step_note.text = "Mời từng người hoặc chọn hoạt động khi tổ đội đã sẵn sàng."
 	elif active:
@@ -494,7 +494,7 @@ func _refresh_ui() -> void:
 	if build_picker.item_count != maxi(1, builds.size()):
 		build_picker.clear()
 		if builds.is_empty():
-			build_picker.add_item("Emp/Boss: cần build từ lượt phiêu lưu đã kết thúc")
+			build_picker.add_item("Dùng build tạm theo nghề hiện tại" if not active else "Wi-Fi: cần build đã lưu")
 		for build in builds:
 			build_picker.add_item(str(build.get("name", build.get("class", "Build"))) + " · Lv " + str(build.get("level", 1)))
 	_focus_visible_action()

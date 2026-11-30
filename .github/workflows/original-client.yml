@@ -9,7 +9,7 @@ on:
         options: [windows, web, android]
   push:
     # The 0.2.7 Web staging branch has its own package QA; avoid duplicate upstream downloads.
-    branches-ignore: [upgrade/upstream-0.2.7-web, release/ragnarok-web, feature/offline-cards-unique-npc-wave34, feature/unified-destinations-wave35, feature/wave35-native-upstream-0213, feature/offline-wifi-coop, feature/ui-polish-wave36, feature/web-browser-acceptance-wave36, feature/localization-0213-wave37, feature/town-ui-final-wave37, feature/coop-ui-wave38]
+    branches-ignore: [upgrade/upstream-0.2.7-web, release/ragnarok-web, feature/offline-cards-unique-npc-wave34, feature/unified-destinations-wave35, feature/wave35-native-upstream-0213, feature/offline-wifi-coop, feature/ui-polish-wave36, feature/web-browser-acceptance-wave36, feature/localization-0213-wave37, feature/town-ui-final-wave37, feature/coop-ui-wave38, feature/quick-party-wave39]
     paths:
       - 'midgard-offline/original-addons/**'
       - 'midgard-offline/patches/**'

@@ -1,7 +1,7 @@
 name: Upstream client - direct base preflight
 on:
   push:
-    branches: [feature/offline-cards-unique-npc-wave34, feature/localization-0213-wave37, feature/town-ui-final-wave37, feature/coop-ui-wave38]
+    branches: [feature/offline-cards-unique-npc-wave34, feature/localization-0213-wave37, feature/town-ui-final-wave37, feature/coop-ui-wave38, feature/quick-party-wave39]
     paths:
       - 'midgard-offline/tools/preflight-upstream-direct.py'
       - 'midgard-offline/review/upstream-0.2.11-pin.json'
@@ -35,7 +35,7 @@ jobs:
         if: github.ref_name == 'feature/offline-cards-unique-npc-wave34'
         run: python midgard-offline/tools/preflight-upstream-direct.py --runtime
       - name: Validate translation dictionaries and review pinned 0.2.13 catalog
-        if: github.ref_name == 'feature/localization-0213-wave37' || github.ref_name == 'feature/town-ui-final-wave37' || github.ref_name == 'feature/coop-ui-wave38'
+        if: github.ref_name == 'feature/localization-0213-wave37' || github.ref_name == 'feature/town-ui-final-wave37' || github.ref_name == 'feature/coop-ui-wave38' || github.ref_name == 'feature/quick-party-wave39'
         run: |
           python -m unittest discover -s midgard-offline/tests -p 'test_localize_original.py'
           python midgard-offline/tools/preflight-upstream-direct.py --upstream-candidate --localization-only
