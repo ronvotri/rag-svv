@@ -4,7 +4,14 @@ import re
 import json
 
 ANCHOR = "\thp -= amount\n"
-GATE = ('\tif has_meta("svv_raid_hp_floor") and amount > 0.0:\n'
+GATE = ('\tif has_meta("svv_raid_guard") and amount > 0.0:\n'
+        '\t\t# Soft burst resistance. Do not drain the pool on a blocked shield hit.\n'
+        '\t\tif not has_meta("svv_raid_hp_floor") or hp > float(get_meta("svv_raid_hp_floor")):\n'
+        '\t\t\tvar svv_guard: Dictionary = get_meta("svv_raid_guard")\n'
+        '\t\t\tvar svv_full_damage: float = minf(amount, maxf(0.0, float(svv_guard.remaining)))\n'
+        '\t\t\tsvv_guard.remaining = maxf(0.0, float(svv_guard.remaining) - svv_full_damage)\n'
+        '\t\t\tamount = svv_full_damage + (amount - svv_full_damage) * clampf(float(svv_guard.overflow), 0.001, 1.0)\n'
+        '\tif has_meta("svv_raid_hp_floor") and amount > 0.0:\n'
         '\t\tamount = minf(amount, maxf(0.0, hp - float(get_meta("svv_raid_hp_floor"))))\n')
 
 def transform(source: str) -> str:
@@ -12,7 +19,7 @@ def transform(source: str) -> str:
         raise ValueError("Native Enemy.hurt HP subtraction drift")
     if GATE + ANCHOR in source:
         return source
-    if "svv_raid_hp_floor" in source:
+    if "svv_raid_hp_floor" in source or "svv_raid_guard" in source:
         raise ValueError("Partial local raid phase damage gate")
     return source.replace(ANCHOR, GATE + ANCHOR, 1)
 

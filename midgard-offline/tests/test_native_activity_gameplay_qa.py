@@ -51,7 +51,7 @@ class NativeGameplayAcceptance(unittest.TestCase):
         boss = source[source.index('func _start_boss('):source.index('func network_start_info(')]
         self.assertLess(festival.index('_charge_entry(w)'), festival.index('w.start_festival('))
         self.assertLess(boss.index('_charge_entry(w)'), boss.index('w.start_run('))
-        self.assertIn('WORLD_BOSS_HEALTH_MULTIPLIER := 3.0', source)
+        self.assertIn('WORLD_BOSS_HEALTH_MULTIPLIER := 12.0', source)
 
     def test_acceptance_observes_combat_without_faking_enemy_damage_or_time(self):
         source = (ROOT / 'review/native-activity-gameplay-qa.gd').read_text(encoding='utf-8')
@@ -79,6 +79,12 @@ class NativeGameplayAcceptance(unittest.TestCase):
                        'quick_world_boss_branch_survives_reload',
                        'quick_emp_one_attempt_consumed',
                        'quick_world_boss_one_branch_consumed',
+                       'quick_world_boss_cancel_before_result',
+                       'quick_world_boss_cancel_no_reward',
+                       'raid_native_enemy_pressure_observed',
+                       'raid_victory_duration_within_initial_balance_gate',
+                       'raid_progress_changes_only_by_verified_reward',
+                       'raid_reward_survives_encrypted_reload',
                        'quick_world_boss_native_health_multiplier_applied',
                        'encounter.call("score")', 'festival_sixty_second_timer_not_shortened',
                        'festival_record_and_build_survive_profile_reload',

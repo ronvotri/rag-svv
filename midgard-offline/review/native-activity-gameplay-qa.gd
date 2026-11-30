@@ -200,37 +200,18 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 				await get_tree().process_frame
 			_check(not training_seen, "quick_world_boss_no_intermediate_training_at_normal_speed")
 			_check(world.running and is_instance_valid(world.raid.boss) and world.raid.state == "fight", "quick_world_boss_without_saved_build_spawns_native_mvp")
-			_check(is_instance_valid(world.raid.boss) and float(world.raid.boss.get_meta("svv_raid_health_multiplier", 0.0)) == 3.0, "quick_world_boss_native_health_multiplier_applied")
+			_check(is_instance_valid(world.raid.boss) and is_equal_approx(float(world.raid.boss.get_meta("svv_raid_health_multiplier", 0.0)), SVVCoopActivities.WORLD_BOSS_HEALTH_MULTIPLIER), "quick_world_boss_native_health_multiplier_applied")
 			_check(world.heroes.size() == 4 and str(world.player.class_id) == cid, "quick_world_boss_matches_three_native_npcs")
 			_check(Save.tower_builds().is_empty(), "quick_world_boss_temporary_build_not_persisted")
 			_check(int(SVVCoopActivities.entry_balance().branches) == 0, "quick_world_boss_one_branch_consumed")
-			# A real 15-second opening, normal speed and native autopilot.
-			# No fabricated damage, forced survival or health edits.
-			if world.running and is_instance_valid(world.raid.boss) and world.raid.state == "fight":
-				var initial_boss_hp: float = world.raid.boss.hp
-				var initial_player_hp: float = world.player.hp
-				var start_ms: int = Time.get_ticks_msec()
-				var previous_autopilot: bool = world.autopilot
-				world.autopilot = true
-				while Time.get_ticks_msec() - start_ms < 15000 and world.running and is_instance_valid(world.raid.boss) and is_instance_valid(world.player) and world.player.hp > 0.0:
-					await get_tree().process_frame
-				world.autopilot = previous_autopilot
-				var elapsed_ms: int = Time.get_ticks_msec() - start_ms
-				var continued: bool = elapsed_ms >= 15000 and world.running and is_instance_valid(world.raid.boss) and is_instance_valid(world.player) and world.player.hp > 0.0
-				var detail: Dictionary = SVVCoopActivities._raid_terminal_detail.duplicate(true) if not SVVCoopActivities._raid_terminal_detail.is_empty() else SVVCoopActivities.raid_diagnostic(world)
-				detail.merge({"elapsed_ms": elapsed_ms, "boss_hp_start": initial_boss_hp, "player_hp_start": initial_player_hp, "survived": continued}, true)
-				var roster_levels: Array = []
-				for member in world.heroes:
-					if is_instance_valid(member):
-						roster_levels.append({"class": str(member.class_id), "level": int(member.level)})
-				detail["roster_levels"] = roster_levels
-				print("NATIVE_ACTIVITY_GAMEPLAY_QA RAID_OPENING ", JSON.stringify(detail))
-				_check(continued, "quick_world_boss_opening_survives_15s")
-				if continued:
-					_check(world.raid.boss.hp < initial_boss_hp, "quick_world_boss_opening_real_damage")
+			# This is the cancellation regression, not a timed combat test.
+			# Cancel an actual entered raid before its result, without altering
+			# HP/damage. The independent full playtest below checks duration.
+			_check(world.running and SVVCoopActivities.last_receipt.is_empty(), "quick_world_boss_cancel_before_result")
 			if world.running and SVVCoopActivities.is_current("world_boss"):
 				world._end_run(false)
 				await _wait(0.5)
+			_check(not bool(SVVCoopActivities.last_receipt.get("ok", false)), "quick_world_boss_cancel_no_reward")
 			# Always close the terminal receipt, including a natural defeat.
 			# Previously the early-ending path skipped the town cleanup.
 			SVVCoopActivities._receipt_closed()
@@ -368,6 +349,10 @@ func _raid_phase_playtest(world: World, cid: String) -> void:
 	var balance: Dictionary = SVVCoopActivities.entry_balance()
 	Save.set_setting(SVVCoopActivities.ENTRY_KEY, {"day": SVVCoopActivities.Entry.today(), "emp": 3 - int(balance.emp), "branches": 1, "last_token": ""})
 	Save.flush()
+	var before_profile: Dictionary = Save.data.duplicate(true)
+	var before_progress: Dictionary = _stable_progress()
+	var before_builds: Array = JSON.parse_string(JSON.stringify(Save.tower_builds()))
+	var before_roster: Array = Save.setting("svv_offline_party", []).duplicate(true)
 	var started: bool = SVVCoopActivities.start_activity("world_boss", "baphomet", SVVCoopActivities._quick_build_index(world))
 	_check(started, "raid_phase_native_entry")
 	if not started:
@@ -385,6 +370,11 @@ func _raid_phase_playtest(world: World, cid: String) -> void:
 	var before_hp: float = world.raid.boss.hp
 	var min_hp: float = before_hp
 	var min_player_hp: float = world.player.hp
+	var member_hp: Dictionary = {}
+	var party_hp_lost := 0.0
+	for member in world.heroes:
+		if is_instance_valid(member):
+			member_hp[member.get_instance_id()] = float(member.hp)
 	var previous_auto: bool = world.autopilot
 	world.autopilot = true
 	var start_ms: int = Time.get_ticks_msec()
@@ -401,6 +391,11 @@ func _raid_phase_playtest(world: World, cid: String) -> void:
 				observed_shield = true
 		if is_instance_valid(world.player):
 			min_player_hp = minf(min_player_hp, world.player.hp)
+		for member in world.heroes:
+			if is_instance_valid(member) and member_hp.has(member.get_instance_id()):
+				var key: int = member.get_instance_id()
+				party_hp_lost += maxf(0.0, float(member_hp[key]) - float(member.hp))
+				member_hp[key] = float(member.hp)
 		await get_tree().process_frame
 	var elapsed: float = float(Time.get_ticks_msec() - start_ms) / 1000.0
 	var ended: bool = not world.running
@@ -409,13 +404,24 @@ func _raid_phase_playtest(world: World, cid: String) -> void:
 	var receipt: Dictionary = SVVCoopActivities.last_receipt.duplicate(true)
 	_check(ended and not encounter.failed, "raid_native_terminal_without_adapter_failure")
 	_check(elapsed >= 15.0 and min_hp < before_hp, "raid_real_combat_not_instant")
+	_check(party_hp_lost > 0.0, "raid_native_enemy_pressure_observed")
 	_check(observed_shield and floor_respected, "raid_native_shield_damage_floor")
 	_check(encounter.total_spawned >= 7 and encounter.total_defeated >= 7 and encounter.rules.can_finish(), "raid_both_mandatory_waves_defeated")
-	if bool(final_result.get("victory", false)):
+	var expected_progress: Dictionary = before_progress.duplicate(true)
+	var victory: bool = bool(final_result.get("victory", false))
+	if victory:
+		_check(elapsed >= 45.0 and elapsed <= 245.0, "raid_victory_duration_within_initial_balance_gate")
 		_check(bool(receipt.get("ok", false)), "raid_native_victory_settled")
+		var planned: Dictionary = SVVCoopActivities.Rewards.plan(before_profile, "world_boss", SVVCoopActivities.token, final_result, SVVCoopActivities.Rewards.utc_day())
+		_check(bool(planned.get("ok", false)) and planned.get("reward", {}) == receipt.get("reward", {}), "raid_reward_matches_independent_prebattle_plan")
+		if bool(planned.get("ok", false)):
+			for key in expected_progress:
+				expected_progress[key] = planned.profile.get(key)
+		var duplicate_receipt: Dictionary = SVVCoopActivities.Rewards.plan(Save.data, "world_boss", SVVCoopActivities.token, final_result, SVVCoopActivities.Rewards.utc_day())
+		_check(str(duplicate_receipt.get("reason", "")) == "already_settled", "raid_reward_replay_rejected")
 	else:
 		_check(not bool(receipt.get("ok", false)), "raid_defeat_no_reward")
-	print("NATIVE_ACTIVITY_GAMEPLAY_QA RAID_BALANCE ", JSON.stringify({"boss": "baphomet", "elapsed_seconds": elapsed, "min_boss_hp": min_hp, "initial_boss_hp": before_hp, "min_player_hp": min_player_hp, "phase": encounter.rules.phase, "spawned": encounter.total_spawned, "defeated": encounter.total_defeated, "victory": bool(final_result.get("victory", false)), "receipt_ok": bool(receipt.get("ok", false))}))
+	print("NATIVE_ACTIVITY_GAMEPLAY_QA RAID_BALANCE ", JSON.stringify({"boss": "baphomet", "elapsed_seconds": elapsed, "min_boss_hp": min_hp, "initial_boss_hp": before_hp, "min_player_hp": min_player_hp, "party_hp_lost": party_hp_lost, "phase": encounter.rules.phase, "spawned": encounter.total_spawned, "defeated": encounter.total_defeated, "victory": victory, "receipt_ok": bool(receipt.get("ok", false))}))
 	world.autopilot = previous_auto
 	if world.running and SVVCoopActivities.is_current("world_boss"):
 		world._end_run(false)
@@ -423,6 +429,12 @@ func _raid_phase_playtest(world: World, cid: String) -> void:
 	SVVCoopActivities._receipt_closed()
 	await _wait(0.5)
 	world.coop_classes.assign(previous_party)
+	expected_progress = JSON.parse_string(JSON.stringify(expected_progress)) as Dictionary
+	_check(_stable_progress() == expected_progress, "raid_progress_changes_only_by_verified_reward")
+	Save.flush()
+	Save.load_profile()
+	_check(_stable_progress() == expected_progress, "raid_reward_survives_encrypted_reload")
+	_check(JSON.parse_string(JSON.stringify(Save.tower_builds())) == before_builds and Save.setting("svv_offline_party", []) == before_roster, "raid_saved_builds_and_roster_preserved")
 
 
 func _run() -> void:

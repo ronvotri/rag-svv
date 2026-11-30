@@ -11,6 +11,17 @@ const CANDIDATES := {
 }
 const FLOOR_META := "svv_raid_hp_floor"
 const ADD_META := "svv_raid_phase_token"
+const GUARD_META := "svv_raid_guard"
+# Provisional tuning from actual #3 combat (1.79m HP in 9.247s, 1.78m
+# in 8.406s). A soft saturation curve, NOT a minimum-duration gate:
+# low damage is unchanged; extreme burst still deals positive damage.
+const BOSS_BURST := 0.03
+const BOSS_REFILL := 0.012
+const BOSS_OVERFLOW := 0.02
+const ADD_BURST := 0.20
+const ADD_REFILL := 0.15
+const ADD_OVERFLOW := 0.08
+const ADD_MIN_HP_RATIO := 0.03
 var rules = Rules.new()
 var summon_ids: Array[String] = []
 var summons: Dictionary = {}
@@ -56,8 +67,20 @@ func begin(enemy: Enemy, battle_token: String, resolved: Dictionary) -> bool:
 	token = battle_token
 	summon_ids.assign(resolved.ids)
 	encounter_id = str(resolved.get("boss", ""))
+	_install_guard(boss, BOSS_BURST, BOSS_REFILL, BOSS_OVERFLOW)
 	_set_floor()
 	return not summon_ids.is_empty()
+
+static func _install_guard(enemy: Enemy, burst: float, refill: float, overflow: float) -> void:
+	var capacity: float = maxf(1.0, enemy.max_hp * burst)
+	enemy.set_meta(GUARD_META, {"capacity": capacity, "remaining": capacity,
+		"refill_per_second": enemy.max_hp * refill, "overflow": overflow})
+
+static func _refill_guard(enemy: Enemy, delta: float) -> void:
+	if not is_instance_valid(enemy) or not enemy.has_meta(GUARD_META) or delta <= 0.0:
+		return
+	var guard: Dictionary = enemy.get_meta(GUARD_META)
+	guard.remaining = minf(float(guard.capacity), float(guard.remaining) + float(guard.refill_per_second) * delta)
 
 func _set_floor() -> void:
 	if is_instance_valid(boss):
@@ -70,12 +93,14 @@ func _set_floor() -> void:
 func step(w: World, delta: float) -> void:
 	if failed or not is_instance_valid(boss) or boss.dead or boss.max_hp <= 0.0:
 		return
+	_refill_guard(boss, delta)
 	for instance in summons:
 		var enemy: Variant = summons[instance]
 		if not is_instance_valid(enemy) or not w.enemies.has(enemy):
 			failed = true
 			failure_reason = "unconfirmed_add_despawn"
 			return
+		_refill_guard(enemy as Enemy, delta)
 	rules.observe_hp(boss.hp / boss.max_hp)
 	var count: int = rules.tick(delta)
 	if count > 0:
@@ -132,6 +157,11 @@ func _spawn_wave(w: World, count: int) -> int:
 		if add == boss or add.dead or add.hp <= 0.0:
 			failure_reason = "invalid_native_add"
 			break
+		# At the real spawn boundary only, make the escort a meaningful
+		# combat target even for an end-game party. Never heal it afterwards.
+		add.max_hp = maxf(add.max_hp, boss.max_hp * ADD_MIN_HP_RATIO)
+		add.hp = add.max_hp
+		_install_guard(add, ADD_BURST, ADD_REFILL, ADD_OVERFLOW)
 		add.set_meta(ADD_META, token)
 		add.set_meta("svv_raid_add_id", id)
 		summons[add.get_instance_id()] = add
@@ -149,9 +179,17 @@ func killed(enemy: Enemy) -> void:
 	if rules.add_defeated():
 		total_defeated += 1
 		_set_floor()
+	if enemy.has_meta(GUARD_META):
+		enemy.remove_meta(GUARD_META)
 
 func clear() -> void:
-	if is_instance_valid(boss) and boss.has_meta(FLOOR_META):
-		boss.remove_meta(FLOOR_META)
+	if is_instance_valid(boss):
+		if boss.has_meta(FLOOR_META):
+			boss.remove_meta(FLOOR_META)
+		if boss.has_meta(GUARD_META):
+			boss.remove_meta(GUARD_META)
+	for enemy in summons.values():
+		if is_instance_valid(enemy) and enemy.has_meta(GUARD_META):
+			enemy.remove_meta(GUARD_META)
 	summons.clear()
 	boss = null

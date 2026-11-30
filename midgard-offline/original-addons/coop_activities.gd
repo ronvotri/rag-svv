@@ -64,7 +64,7 @@ var _emp_shop_buttons: Dictionary = {}
 const MATCHMAKING_CLASSES := ["swordsman", "acolyte", "mage", "archer", "thief", "merchant"]
 const TEMPLATE_PATH := "res://addons/svv_offline/quick_activity_builds.json"
 const ENTRY_KEY := Entry.KEY
-const WORLD_BOSS_HEALTH_MULTIPLIER := 3.0
+const WORLD_BOSS_HEALTH_MULTIPLIER := 12.0
 var _quick_templates: Dictionary = {}
 var _templates_loaded := false
 
@@ -1078,7 +1078,7 @@ func _update_raid_banner(w: World, delta: float) -> void:
 	if _raid_notice_clock < 0.25:
 		return
 	_raid_notice_clock = 0.0
-	var message: String = _raid_phases.rules.text() + "\nCòn %d giây" % ceili(_fight_left)
+	var message: String = _raid_phases.rules.text() + "\nGiáp raid · Còn %d giây" % ceili(_fight_left)
 	_display_raid_notice(message)
 	if message != _raid_notice and w.net.is_host():
 		for id in _expected_peers:

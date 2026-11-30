@@ -15,6 +15,8 @@ class RaidDamageGate(unittest.TestCase):
         changed = patch.transform(source)
         self.assertEqual(changed.count("hp -= amount"), 1)
         self.assertIn('has_meta("svv_raid_hp_floor")', changed)
+        self.assertIn('has_meta("svv_raid_guard")', changed)
+        self.assertIn('svv_full_damage + (amount - svv_full_damage)', changed)
         self.assertLess(changed.index("amount = minf"), changed.index("hp -= amount"))
         self.assertEqual(patch.transform(changed), changed)
 

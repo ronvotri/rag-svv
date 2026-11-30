@@ -66,7 +66,11 @@ func check(ok: bool, label: String) -> void:
 		errors += 1
 
 func defeat(w: World, encounter, enemy: Enemy) -> void:
-	enemy.hurt(10000.0)
+	# This helper belongs ONLY to the isolated authored fixture.
+	for hit in range(1000):
+		if enemy.hp <= 0.0:
+			break
+		enemy.hurt(10000.0)
 	encounter.killed(enemy)
 	w.enemies.erase(enemy)
 	enemy.queue_free()
@@ -89,7 +93,20 @@ func run() -> void:
 	var boss: Enemy = w.enemies[0]
 	var encounter = Phase.new()
 	check(encounter.begin(boss, "fixture-token", Phase.resolve("baphomet")), "controller_attaches")
-	boss.hurt(10000.0)
+	check(boss.has_meta(Phase.GUARD_META), "guard_installed_on_real_fixture_enemy")
+	boss.hurt(10.0)
+	check(is_equal_approx(boss.hp, 990.0), "guard_preserves_ordinary_damage")
+	boss.hurt(1000.0)
+	var after_burst: float = boss.hp
+	check(after_burst < 990.0 and after_burst > 700.0, "guard_mitigates_burst_without_invulnerability")
+	var guard: Dictionary = boss.get_meta(Phase.GUARD_META)
+	check(is_zero_approx(float(guard.remaining)), "guard_consumes_burst_allowance")
+	encounter.step(w, 1.0)
+	check(is_equal_approx(float(guard.remaining), 12.0), "guard_refill_uses_game_delta")
+	for hit in range(100):
+		if boss.hp <= 700.0:
+			break
+		boss.hurt(10000.0)
 	check(is_equal_approx(boss.hp, 700.0), "burst_stops_at_first_threshold")
 	encounter.step(w, 2.5)
 	check(encounter.rules.phase == 2 and encounter.summons.size() == 3 and w.enemies.size() == 4, "first_wave_uses_world_spawn")
@@ -97,11 +114,18 @@ func run() -> void:
 		quit(1)
 		return
 	var adds: Array = encounter.summons.values()
+	check(adds[0].has_meta(Phase.GUARD_META), "escort_has_own_guard")
+	var escort_hp: float = adds[0].hp
+	adds[0].hurt(escort_hp)
+	check(adds[0].hp > 0.0 and adds[0].hp < escort_hp, "escort_is_not_one_equal_hp_hit")
 	encounter.killed(adds[0])
 	check(encounter.rules.remaining == 3, "living_add_is_not_defeated")
 	boss.hurt(10000.0)
 	check(is_equal_approx(boss.hp, 700.0), "shield_blocks_damage")
-	adds[0].hurt(10000.0)
+	for hit in range(1000):
+		if adds[0].hp <= 0.0:
+			break
+		adds[0].hurt(10000.0)
 	adds[0].set_meta(Phase.ADD_META, "wrong-token")
 	encounter.killed(adds[0])
 	check(encounter.rules.remaining == 3, "foreign_token_cannot_unlock")
@@ -113,7 +137,10 @@ func run() -> void:
 	boss.hurt(10000.0)
 	check(is_equal_approx(boss.hp, 700.0), "two_kills_do_not_remove_shield")
 	defeat(w, encounter, adds[2])
-	boss.hurt(10000.0)
+	for hit in range(100):
+		if boss.hp <= 350.0:
+			break
+		boss.hurt(10000.0)
 	check(is_equal_approx(boss.hp, 350.0), "first_wave_unlocks_second_threshold")
 	encounter.step(w, 2.5)
 	check(encounter.rules.phase == 3 and encounter.summons.size() == 4, "second_wave_uses_world_spawn")
@@ -132,7 +159,7 @@ func run() -> void:
 	encounter.step(w, 0.1)
 	check(encounter.failed, "unconfirmed_despawn_fails_closed")
 	encounter.clear()
-	check(encounter.summons.is_empty() and not boss.has_meta(Phase.FLOOR_META), "cleanup_removes_gate")
+	check(encounter.summons.is_empty() and not boss.has_meta(Phase.FLOOR_META) and not boss.has_meta(Phase.GUARD_META) and not vanished.has_meta(Phase.GUARD_META), "cleanup_removes_gate")
 	boss.hurt(1000.0)
 	check(boss.hp <= 0.0, "no_residual_damage_gate")
 	var ordinary := Enemy.new()
