@@ -19,6 +19,7 @@ var token := ""
 var total_spawned := 0
 var total_defeated := 0
 var failed := false
+var failure_reason := ""
 var encounter_id := ""
 
 static func _monster_row(row: Variant) -> bool:
@@ -73,6 +74,7 @@ func step(w: World, delta: float) -> void:
 		var enemy: Variant = summons[instance]
 		if not is_instance_valid(enemy) or not w.enemies.has(enemy):
 			failed = true
+			failure_reason = "unconfirmed_add_despawn"
 			return
 	rules.observe_hp(boss.hp / boss.max_hp)
 	var count: int = rules.tick(delta)
@@ -80,6 +82,8 @@ func step(w: World, delta: float) -> void:
 		var actual: int = _spawn_wave(w, count)
 		if actual != count or not rules.wave_started(actual):
 			failed = true
+			if failure_reason.is_empty():
+				failure_reason = "native_spawn_count_%d_of_%d" % [actual, count]
 			return
 	_set_floor()
 
@@ -114,6 +118,7 @@ func _spawn_wave(w: World, count: int) -> int:
 		var point: Vector3 = boss.position + offset
 		point.y = w.map.height_at(point)
 		if not point.is_finite():
+			failure_reason = "invalid_map_spawn_position"
 			break
 		w.spawn_enemy(id, point, false)
 		var fresh: Array[Enemy] = []
@@ -121,9 +126,11 @@ func _spawn_wave(w: World, count: int) -> int:
 			if is_instance_valid(enemy) and enemy is Enemy and not before.has(enemy):
 				fresh.append(enemy)
 		if fresh.size() != 1:
+			failure_reason = "native_spawn_registry_%d" % fresh.size()
 			break
 		var add: Enemy = fresh[0]
 		if add == boss or add.dead or add.hp <= 0.0:
+			failure_reason = "invalid_native_add"
 			break
 		add.set_meta(ADD_META, token)
 		add.set_meta("svv_raid_add_id", id)

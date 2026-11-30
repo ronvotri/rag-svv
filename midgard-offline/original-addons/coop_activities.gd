@@ -26,6 +26,11 @@ var _fight_left := 240.0
 var _boss: Enemy
 var _raid_phases: RaidPhases
 var _raid_roster: Dictionary = {}
+var _raid_scope_token := ""
+var _raid_scope_world_id := 0
+var _raid_ended := false
+var _raid_end_reason := ""
+var _raid_terminal_detail: Dictionary = {}
 var _raid_layer: CanvasLayer
 var _raid_banner: PanelContainer
 var _raid_label: Label
@@ -284,6 +289,19 @@ func _refresh_quick_boss_entry() -> void:
 	_quick_boss_dialog.get_ok_button().text = "Thiếu Bloody Branch" if int(balance.branches) <= 0 else "Tìm party và vào trận"
 
 
+# Keep explicitly selected companions. For automatic raid vacancies,
+# prioritize a tank and a healer, then randomize the remaining roles.
+func _match_raid_roster(selected: Array, player_class: String, slots: int) -> Array[String]:
+	var preferred: Array[String] = []
+	for value in selected:
+		var cid: String = str(value)
+		if preferred.size() < slots and GameData.CLASSES.has(cid) and not preferred.has(cid):
+			preferred.append(cid)
+	for cid in ["swordsman", "acolyte"]:
+		if preferred.size() < slots and cid != player_class and GameData.CLASSES.has(cid) and not preferred.has(cid):
+			preferred.append(cid)
+	return _match_roster(preferred, player_class, slots)
+
 func _match_roster(selected: Array, player_class: String, slots: int) -> Array[String]:
 	var result: Array[String] = []
 	for value in selected:
@@ -364,6 +382,8 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 			return false
 	_clear_raid_phases()
 	_raid_roster = roster
+	_raid_terminal_detail.clear()
+	_raid_end_reason = ""
 	kind = activity
 	boss_id = chosen_boss
 	_temporary_build = template
@@ -385,6 +405,8 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 	_activity_roster.clear()
 	if offline:
 		_activity_roster.assign(_match_roster(w.coop_classes, _quick_class, 3))
+		if activity == "world_boss":
+			_activity_roster.assign(_match_raid_roster(w.coop_classes, _quick_class, 3))
 	_bots = _activity_roster.size() if offline else mini(w.coop_classes.size(), 4 - _humans)
 	if offline and _bots != 3:
 		_say("Chưa đủ nghề NPC hợp lệ để ghép tổ đội. Hãy thử lại.")
@@ -484,6 +506,8 @@ func _process(delta: float) -> void:
 		return
 	if not w.running:
 		if kind == "world_boss" and not _finished and is_current("world_boss"):
+			if _raid_end_reason.is_empty():
+				_raid_end_reason = "native_run_stopped"
 			finish_native_run(false)
 		else:
 			active = false
@@ -498,12 +522,14 @@ func _process(delta: float) -> void:
 			if _raid_phases != null:
 				_raid_phases.step(w, minf(delta, 0.05))
 				if _raid_phases.failed:
+					_raid_end_reason = _raid_phases.failure_reason
 					_say("Không tạo được đợt quái World Boss. Trận kết thúc, không cấp thưởng.")
 					w._end_run(false)
 					return
 				_update_raid_banner(w, delta)
 			_fight_left -= minf(delta, 0.05)
 			if _fight_left <= 0.0:
+				_raid_end_reason = "timeout"
 				active = false
 				_say("Hết 240 giây săn boss. Không nhận thưởng chiến thắng.")
 				w._end_run(false)
@@ -542,10 +568,19 @@ func _apply_bot_builds(w: World) -> void:
 	for hero in w.heroes:
 		if not is_instance_valid(hero) or not hero.input is HeroInput.BotHero:
 			continue
+		var selected: Dictionary = {}
 		for build in builds:
 			if build is Dictionary and str(build.get("class", "")) == str(hero.class_id):
-				w._festival_hero(hero, build.duplicate(true))
-				break
+				if selected.is_empty() or int(build.get("level", 0)) > int(selected.get("level", 0)):
+					selected = build
+				if kind != "world_boss":
+					break
+		# Raid companions without a saved class build get the same real,
+		# isolated native starter template as the player, not a level-1 bot.
+		if selected.is_empty() and kind == "world_boss":
+			selected = _entry_template(str(hero.class_id))
+		if not selected.is_empty():
+			w._festival_hero(hero, selected.duplicate(true))
 
 func _same_build() -> bool:
 	if _build_index == -1:
@@ -588,6 +623,7 @@ func _start_boss() -> void:
 		return
 	if not _charge_entry(w):
 		return
+	_begin_raid_scope(w)
 	var party: Dictionary = w.net.tower_party.duplicate(true) if w.net.is_host() else {}
 	for id in party:
 		if w.net.peers.has(id):
@@ -607,6 +643,9 @@ func _start_boss() -> void:
 	# heroes mortal; no immortal practice dummy shortcut is used for a victory.
 	w.training = true
 	w.festival_mode = true
+	# Never bank normal adventure statistics from a local raid.
+	w._stats_banked = true
+	w.set_meta("svv_coop_activity", network_start_info())
 	w._festival_hero(w.player, build)
 	for id in party:
 		var hero: Variant = w.net.peers.get(id, {}).get("hero")
@@ -644,6 +683,8 @@ func client_started(info: Dictionary) -> void:
 	_aborted = false
 	w.set_meta("svv_coop_activity", marker.duplicate(true))
 	if kind == "world_boss":
+		_begin_raid_scope(w)
+		w._stats_banked = true
 		var mine: Dictionary = w.net.festival_pick()
 		if not mine.is_empty():
 			w._festival_hero(w.player, mine)
@@ -674,6 +715,8 @@ static func valid_marker(marker: Dictionary) -> bool:
 
 func is_current(activity: String) -> bool:
 	var w: World = _world()
+	if activity == "world_boss":
+		return kind == activity and _raid_scope_matches(w)
 	return kind == activity and not token.is_empty() and is_instance_valid(w) \
 		and w.training and w.festival_mode \
 		and str((w.get_meta("svv_coop_activity", {}) as Dictionary).get("token", "")) == token
@@ -747,12 +790,18 @@ func intercept_kill(enemy: Enemy) -> bool:
 		return false
 	# This hook executes only after native combat reduced HP to zero and before
 	# native loot/achievement branches. It handles raid adds without extra loot.
+	# The native damage caller may have computed a kill before Enemy.hurt
+	# clamps damage at a phase boundary. Never let a live boss fall through
+	# to ordinary _kill after its shield preserved positive HP.
+	if enemy == w.raid.boss and enemy.hp > 0.0:
+		return true
 	if enemy.dead or enemy.hp > 0.0:
 		return false
 	if enemy.has_meta("killed"):
 		return true
 	if enemy == w.raid.boss and (_raid_phases == null or not _raid_phases.rules.can_finish()):
 		# Unexpected lethal path bypassing the native HP gate is not a win.
+		_raid_end_reason = "lethal_before_final_phase"
 		w._end_run(false)
 		return true
 	if _raid_phases != null:
@@ -803,6 +852,15 @@ func finish_native_run(victory: bool) -> bool:
 	var w: World = _world()
 	if not is_current("world_boss") or not is_instance_valid(w):
 		return false
+	if _raid_ended:
+		return true
+	_raid_ended = true
+	# Native completion alone is insufficient: the local final-phase death
+	# callback must have supplied verified proof before a victory is accepted.
+	victory = victory and _finished and bool(_last_native_result.get("victory", false))
+	if _raid_end_reason.is_empty():
+		_raid_end_reason = "verified_victory" if victory else ("player_defeated" if is_instance_valid(w.player) and w.player.hp <= 0.0 else "native_end")
+	_raid_terminal_detail = raid_diagnostic(w)
 	# Do not invoke ordinary adventure banking, bag sale, daily-first-run bonus,
 	# build creation or achievement checks for this separate raid activity.
 	if w.net.is_host():
@@ -837,6 +895,10 @@ func host_gone() -> bool:
 	w.running = false
 	w.get_tree().paused = false
 	w._stop_song()
+	if kind == "world_boss":
+		_raid_ended = true
+		_raid_end_reason = "host_disconnected"
+		_raid_terminal_detail = raid_diagnostic(w)
 	w.raid._clear_mechanics()
 	_clear_raid_phases()
 	w.menus.close()
@@ -963,10 +1025,12 @@ func _receipt_closed() -> void:
 	if is_instance_valid(_receipt_dialog):
 		_receipt_dialog.hide()
 	var w: World = _world()
-	if (kind == "world_boss" or _aborted) and is_current(kind) and is_instance_valid(w) and not w.running and is_instance_valid(w.player):
-		var cid: String = str(w.player.class_id)
+	if (kind == "world_boss" or _aborted) and is_current(kind) and is_instance_valid(w) and not w.running:
+		var cid: String = str(w.player.class_id) if is_instance_valid(w.player) else _current_class(w)
 		w.menus.close()
 		w.enter_town(cid)
+		if kind == "world_boss":
+			_end_raid_scope(w)
 
 func _hide_raid_banner() -> void:
 	if is_instance_valid(_raid_banner):
@@ -1028,3 +1092,51 @@ func _receive_raid_notice(battle_token: String, message: String) -> void:
 	if not is_instance_valid(w) or not w.net.is_client() or multiplayer.get_remote_sender_id() != 1 or not active or kind != "world_boss" or token != battle_token or not w.running or message.length() > 240:
 		return
 	_display_raid_notice(message)
+
+# A dedicated session marker survives native training/festival flag changes.
+# It is created only after admission or an authenticated guest start and
+# removed on return to town. It is not a save field.
+func _begin_raid_scope(w: World) -> void:
+	_raid_scope_world_id = w.get_instance_id()
+	_raid_scope_token = token
+	_raid_ended = false
+	_raid_end_reason = ""
+	_raid_terminal_detail.clear()
+
+func _raid_scope_matches(w: World) -> bool:
+	return is_instance_valid(w) and not token.is_empty() and _raid_scope_token == token and _raid_scope_world_id == w.get_instance_id()
+
+func _end_raid_scope(w: World) -> void:
+	if not _raid_scope_matches(w):
+		return
+	_raid_scope_token = ""
+	_raid_scope_world_id = 0
+	if w.has_meta("svv_coop_activity"):
+		w.remove_meta("svv_coop_activity")
+
+func suppress_native_raid_stats() -> bool:
+	var w: World = _world()
+	return kind == "world_boss" and _raid_scope_matches(w) and (w.running or _launching or not _raid_ended)
+
+# Numeric/scoped diagnostics only; never log account, profile or raw native code.
+func raid_diagnostic(w: World) -> Dictionary:
+	var detail := {"reason": _raid_end_reason, "running": false, "phase": 0, "spawned": 0, "defeated": 0, "state": "", "training": false, "festival": false, "boss_hp": -1.0, "boss_max_hp": -1.0, "player_hp": -1.0, "player_downed": false, "time_left": _fight_left}
+	if not is_instance_valid(w):
+		return detail
+	detail.running = w.running
+	detail.state = str(w.raid.state)
+	detail.training = w.training
+	detail.festival = w.festival_mode
+	if is_instance_valid(w.raid.boss):
+		detail.boss_hp = float(w.raid.boss.hp)
+		detail.boss_max_hp = float(w.raid.boss.max_hp)
+	if is_instance_valid(w.player):
+		detail.player_hp = float(w.player.hp)
+		detail.player_downed = w.player.downed
+	if _raid_phases != null:
+		detail.phase = _raid_phases.rules.phase
+		detail.spawned = _raid_phases.total_spawned
+		detail.defeated = _raid_phases.total_defeated
+		detail["phase_state"] = _raid_phases.rules.state
+		detail["adapter_failure"] = _raid_phases.failure_reason
+	return detail

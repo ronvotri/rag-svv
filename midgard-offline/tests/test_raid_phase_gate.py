@@ -23,3 +23,16 @@ class RaidDamageGate(unittest.TestCase):
                        '# svv_raid_hp_floor\n\thp -= amount\n'):
             with self.assertRaises(ValueError):
                 patch.transform(source)
+
+
+    def test_stats_guard_is_scoped_and_idempotent(self):
+        source = 'func add_stat(id: String, n: float = 1.0) -> void:\n\tdata.stats[id] = n\n\nfunc add_zeny(n: int) -> void:\n\tdata.zeny += n\n'
+        changed = patch.transform_stats(source)
+        self.assertIn(patch.STATS_GUARD, changed)
+        self.assertIn('\tdata.stats[id] = n', changed)
+        self.assertEqual(changed[changed.index('func add_zeny'):], source[source.index('func add_zeny'):])
+        self.assertEqual(patch.transform_stats(changed), changed)
+        with self.assertRaises(ValueError):
+            patch.transform_stats(source.replace('-> void:', '-> int:', 1))
+        with self.assertRaises(ValueError):
+            patch.transform_stats(source + '\n# suppress_native_raid_stats\n')

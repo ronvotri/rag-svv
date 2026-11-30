@@ -212,21 +212,44 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 				var start_ms: int = Time.get_ticks_msec()
 				var previous_autopilot: bool = world.autopilot
 				world.autopilot = true
-				while Time.get_ticks_msec() - start_ms < 15000 and world.running and is_instance_valid(world.raid.boss) and world.raid.state == "fight" and is_instance_valid(world.player) and world.player.hp > 0.0:
+				while Time.get_ticks_msec() - start_ms < 15000 and world.running and is_instance_valid(world.raid.boss) and is_instance_valid(world.player) and world.player.hp > 0.0:
 					await get_tree().process_frame
 				world.autopilot = previous_autopilot
-				var continued: bool = world.running and is_instance_valid(world.raid.boss) and world.raid.state == "fight" and is_instance_valid(world.player) and world.player.hp > 0.0
+				var elapsed_ms: int = Time.get_ticks_msec() - start_ms
+				var continued: bool = elapsed_ms >= 15000 and world.running and is_instance_valid(world.raid.boss) and is_instance_valid(world.player) and world.player.hp > 0.0
+				var detail: Dictionary = SVVCoopActivities._raid_terminal_detail.duplicate(true) if not SVVCoopActivities._raid_terminal_detail.is_empty() else SVVCoopActivities.raid_diagnostic(world)
+				detail.merge({"elapsed_ms": elapsed_ms, "boss_hp_start": initial_boss_hp, "player_hp_start": initial_player_hp, "survived": continued}, true)
+				var roster_levels: Array = []
+				for member in world.heroes:
+					if is_instance_valid(member):
+						roster_levels.append({"class": str(member.class_id), "level": int(member.level)})
+				detail["roster_levels"] = roster_levels
+				print("NATIVE_ACTIVITY_GAMEPLAY_QA RAID_OPENING ", JSON.stringify(detail))
 				_check(continued, "quick_world_boss_opening_survives_15s")
 				if continued:
 					_check(world.raid.boss.hp < initial_boss_hp, "quick_world_boss_opening_real_damage")
-					print("NATIVE_ACTIVITY_GAMEPLAY_QA RAID_OPENING ", JSON.stringify({"elapsed_ms": Time.get_ticks_msec() - start_ms, "boss_hp_start": initial_boss_hp, "boss_hp_end": world.raid.boss.hp, "player_hp_start": initial_player_hp, "player_hp_end": world.player.hp}))
 			if world.running and SVVCoopActivities.is_current("world_boss"):
 				world._end_run(false)
 				await _wait(0.5)
-				SVVCoopActivities._receipt_closed()
-				await _wait(0.5)
+			# Always close the terminal receipt, including a natural defeat.
+			# Previously the early-ending path skipped the town cleanup.
+			SVVCoopActivities._receipt_closed()
+			await _wait(0.5)
 			_check(not world.running and not SVVCoopActivities.active, "quick_world_boss_can_return_without_reward")
-	_check(Save.setting("svv_offline_party", []) == saved_party and _stable_progress() == empty_progress, "quick_world_boss_keeps_saved_roster_and_progress")
+	var after_raid: Dictionary = _stable_progress()
+	var changed_fields: Array[String] = []
+	for key in empty_progress:
+		if after_raid.get(key) != empty_progress[key]:
+			changed_fields.append(str(key))
+	var changed_stats: Array[String] = []
+	var old_stats: Variant = empty_progress.get("stats")
+	var new_stats: Variant = after_raid.get("stats")
+	if old_stats is Dictionary and new_stats is Dictionary:
+		for key in new_stats:
+			if old_stats.get(key) != new_stats.get(key):
+				changed_stats.append(str(key))
+	print("NATIVE_ACTIVITY_GAMEPLAY_QA RAID_PROGRESS ", JSON.stringify({"fields": changed_fields, "stat_keys": changed_stats, "saved_roster_unchanged": Save.setting("svv_offline_party", []) == saved_party, "receipt_ok": bool(SVVCoopActivities.last_receipt.get("ok", false))}))
+	_check(Save.setting("svv_offline_party", []) == saved_party and after_raid == empty_progress, "quick_world_boss_keeps_saved_roster_and_progress")
 	world.coop_classes.assign(saved_party)
 	world.menus.auto_pick = true
 	Engine.time_scale = 3.0
@@ -325,12 +348,16 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 # Native acceptance is deliberately separate from the seeded admission/UI
 # fixtures. Observe a real fight, never alter HP, damage, timer or phase.
 func _raid_phase_playtest(world: World, cid: String) -> void:
+	var all_rosters := true
 	for id in SVVCoopActivities.BOSSES:
 		var roster: Dictionary = SVVCoopActivities.RaidPhases.resolve(id)
+		all_rosters = all_rosters and not roster.is_empty()
 		_check(not roster.is_empty(), "raid_roster_resolved_" + id)
 		if not roster.is_empty():
 			print("NATIVE_ACTIVITY_GAMEPLAY_QA RAID_ROSTER ", JSON.stringify({"boss": id, "table": roster.name, "ids": roster.ids}))
-	if not errors.is_empty():
+	# Continue collecting real phase evidence even if the earlier opening
+	# failed; earlier failures remain fatal to the entire candidate.
+	if not all_rosters or world.running:
 		return
 	var previous_party: Array[String] = []
 	previous_party.assign(world.coop_classes)
@@ -378,6 +405,7 @@ func _raid_phase_playtest(world: World, cid: String) -> void:
 	var elapsed: float = float(Time.get_ticks_msec() - start_ms) / 1000.0
 	var ended: bool = not world.running
 	var final_result: Dictionary = SVVCoopActivities._last_native_result.duplicate(true)
+	print("NATIVE_ACTIVITY_GAMEPLAY_QA RAID_TERMINAL ", JSON.stringify(SVVCoopActivities._raid_terminal_detail))
 	var receipt: Dictionary = SVVCoopActivities.last_receipt.duplicate(true)
 	_check(ended and not encounter.failed, "raid_native_terminal_without_adapter_failure")
 	_check(elapsed >= 15.0 and min_hp < before_hp, "raid_real_combat_not_instant")
