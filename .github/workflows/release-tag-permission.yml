@@ -1,0 +1,17 @@
+name: Release tag - permission diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check ephemeral token can reserve the current source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="qa-release-permission-$GITHUB_RUN_ID"
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" --method POST -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" --silent
+          gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" --method DELETE --silent
+          echo "RELEASE_TAG_PERMISSION_PASSED"
