@@ -101,6 +101,31 @@ giai đoạn mở rộng sau khi cơ chế gặp gỡ theo map, nhiệm vụ cá
 và nhận diện NPC hoạt động ổn định. Không phải điều kiện bắt buộc để mở
 khóa bạn bè hoặc hoàn thành nội dung Wave 45 ban đầu.
 
+### Quyết định của chủ dự án: 10 tim
+
+Thang quan hệ chính thức gồm **10 tim**, không dùng 6 tim. Mỗi tim có
+10 điểm thân thiết, tổng tối đa 100 điểm; mốc điểm là thiết kế khởi đầu
+để có thể cân bằng sau. Giai đoạn đầu chỉ triển khai gặp gỡ/kết bạn và
+lõi tiến độ; chưa mở các nút tình cảm khi chưa có sự kiện native.
+
+| Tim | Mốc đề xuất |
+| --- | --- |
+| 0 | Chưa gặp |
+| 1 | Quen biết sau sự kiện |
+| 2 | Kết bạn, hoàn tất nhiệm vụ tuyển mộ |
+| 3–4 | Thân thiết, mở chuyện cá nhân |
+| 5–6 | Bạn thân / tri kỷ |
+| 7–8 | Có thể chọn tuyến tình cảm nếu đủ điều kiện |
+| 9 | Có thể đính hôn sau sự kiện riêng |
+| 10 | Có thể kết hôn sau sự kiện riêng, hoặc vẫn là tri kỷ |
+
+Điểm thân thiết và trạng thái yêu đương tách biệt: có thể đạt 10 tim
+vẫn chỉ là bạn. Không tự phát sinh người yêu/đính hôn/kết hôn từ điểm.
+NPC đã kết bạn ở save cũ giữ quyền mời, khởi tạo tối thiểu 2 tim; giữ
+nguyên khóa và tiến độ nhiệm vụ cũ. Nhiệm vụ đã nhận trước update cần
+đường hoàn thành tương thích, không bắt làm lại từ đầu. Chỉ triển khai
+tuyến tình cảm cho nhân vật trưởng thành đã xác minh và người chơi tự chọn.
+
 ### Thiết kế đề xuất (chưa duyệt chi tiết)
 
 - Các mốc quan hệ: Người xa lạ -> Quen biết -> Bạn bè -> Bạn thân ->
