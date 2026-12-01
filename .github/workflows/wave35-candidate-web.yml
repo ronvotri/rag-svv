@@ -19,6 +19,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate:
+    # GitHub requires contents:write for an authenticated draft release asset.
+    # Checkout does not persist credentials; GH_TOKEN is scoped to the fetch step.
+    # This candidate job has no production deploy or release publishing step.
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -40,13 +45,14 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y xvfb
-      - name: Build isolated direct-base candidate with native gameplay acceptance
+      - name: Retrieve pinned original client from authenticated draft
         env:
           GH_TOKEN: ${{ github.token }}
+        run: python midgard-offline/tools/fetch-build-input.py
+      - name: Build isolated direct-base candidate with native gameplay acceptance
+        env:
           SVV_PINNED_PCK: ${{ github.workspace }}/midgard-offline/work/pinned-input/source-0213.pck
-        run: |
-          python midgard-offline/tools/fetch-build-input.py
-          python midgard-offline/review/run-web-export-probe.py --upstream-candidate --retain-pages midgard-offline/work/cloud/candidate-pages
+        run: python midgard-offline/review/run-web-export-probe.py --upstream-candidate --retain-pages midgard-offline/work/cloud/candidate-pages
       - name: Install compatible Chromium runtime
         run: |
           python -m pip install playwright==1.51.0
