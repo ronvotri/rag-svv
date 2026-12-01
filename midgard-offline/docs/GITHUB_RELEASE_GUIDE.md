@@ -25,6 +25,14 @@ Không dùng prototype hoặc `main` cũ. Repo chỉ chứa addon, bản dịch 
 
 ## Xuất PC và Android ngay trên GitHub
 
+**Cách dùng trực tiếp từ Cloud:** khi muốn xuất bản native mới, tăng `sequence`
+và đổi `version` trong `config/client-updates.json`, rồi ghép lên nhánh
+`release/ragnarok-web`. GitHub tự chạy build cả hai bản và phát hành **beta**.
+Phiên Cloud chỉ cần quyền sửa/ghép GitHub; không cần công cụ dispatch Actions
+hoặc máy Windows. Không bấm chạy thêm khi lượt tự động này đang hoạt động.
+
+Nếu muốn chạy thủ công hoặc chỉ lấy artifact:
+
 Mở **Actions → Votri Valley - PC and Android packages → Run workflow**.
 Chọn nhánh `release/ragnarok-web` và một chế độ:
 
@@ -38,6 +46,10 @@ Trước một bản native mới, tăng `sequence` và đổi `version` trong
 `midgard-offline/config/client-updates.json`. `sequence` cũng là Android
 versionCode. Không dùng lại số cũ hoặc ghi đè tag/file đã phát hành.
 Tag sinh tự động: `native-client-<sequence>`.
+
+Nếu thay đổi giao thức co-op/RPC không tương thích, tăng `Code.PROTOCOL` trong
+`original-addons/local_coop_code.gd` có chủ đích; không cho hai client khác giao
+thức ghép vào cùng phòng chỉ vì còn chung nhãn nền 0.2.13.
 
 Workflow tái dựng trên Linux, xuất Windows và APK Android release; runner Windows
 biên dịch launcher .NET, ký manifest và đóng ZIP PC. Cả hai dùng đúng source

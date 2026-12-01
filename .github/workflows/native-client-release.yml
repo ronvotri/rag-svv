@@ -1,5 +1,9 @@
 name: Votri Valley - PC and Android packages
 on:
+  push:
+    branches: [release/ragnarok-web]
+    paths:
+      - 'midgard-offline/config/client-updates.json'
   workflow_dispatch:
     inputs:
       publish:
@@ -131,7 +135,7 @@ jobs:
           retention-days: 30
   publish:
     needs: [reconstruct, windows]
-    if: inputs.publish != 'artifacts'
+    if: github.event_name == 'push' || inputs.publish != 'artifacts'
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -148,13 +152,14 @@ jobs:
       - name: Publish exact built packages, never rebuild a release tag
         env:
           GH_TOKEN: ${{ github.token }}
-          PUBLISH_MODE: ${{ inputs.publish }}
+          PUBLISH_MODE: ${{ inputs.publish || 'beta' }}
         run: |
           TAG="$(python -c "import json;print('native-client-'+str(json.load(open('midgard-offline/config/client-updates.json'))['sequence']))")"
+          VERSION="$(python -c "import json;print(json.load(open('midgard-offline/config/client-updates.json'))['version'])")"
           test "$GITHUB_REF_NAME" = "release/ragnarok-web"
           test -f release/VotriValley-PC.zip
           test -f release/VotriValley-Android.apk
           (cd release && sha256sum *.zip *.apk *.json > SHA256SUMS.txt)
           EXTRA=()
           if [ "$PUBLISH_MODE" = beta ]; then EXTRA+=(--prerelease); fi
-          gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "Votri Valley $TAG" --notes-file midgard-offline/docs/NATIVE_RELEASE_NOTES.md "${EXTRA[@]}"
+          gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "Votri Valley $VERSION - PC / Android" --notes-file midgard-offline/docs/NATIVE_RELEASE_NOTES.md "${EXTRA[@]}"
