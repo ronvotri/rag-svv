@@ -1,0 +1,10 @@
+{
+  "package_id": "com.votrivalley.midgardsvvoffline",
+  "signer_certificate_sha256": "9f941d68dde0361c8ffd8f7e80d8e92ad203495b612f7f9d0ba31d681a2b0aea",
+  "save_profile": "profile_offline",
+  "save_namespace": "VotriValley/MidgardSVVMVPPreview",
+  "version_code": 243003,
+  "apk_sha256": "0c981cf55d0e9c84506531b684c9e71b15f706a5c478e650487e43c9519fc679",
+  "physical_upgrade_tested": false,
+  "save_routing_depends_on_ip": false
+}
