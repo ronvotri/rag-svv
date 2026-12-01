@@ -1,0 +1,30 @@
+{
+  "version": "0.2.13",
+  "candidate_hash_matched": true,
+  "export_passed": true,
+  "pages_package_passed": true,
+  "browser_tested": false,
+  "native_acceptance": {
+    "native_activity": {
+      "passed": true,
+      "marker_count": 111
+    },
+    "class_navigation": {
+      "passed": true,
+      "marker_count": 29
+    },
+    "controller_ui": {
+      "passed": true,
+      "marker_count": 185
+    }
+  },
+  "script_error_count": 0,
+  "build_returncode": 0,
+  "web_commit": "6df628a0b14757691096ccd7e012dfa96d35b027",
+  "native_commit": "b604b642c8106988a5a44ce66ae386d1fa9c243f",
+  "web_workflow_run": 46711387027,
+  "native_workflow_run": 46708068928,
+  "public_asset_map_verified": true,
+  "physical_android_upgrade_tested": false,
+  "local_targeted_ui_checks": 146
+}
