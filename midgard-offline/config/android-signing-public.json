@@ -1,0 +1,6 @@
+{
+  "keystore_sha256": "655e91eda0ea17f41602bf8ef20b6a974840667b870eb2709c85929e3c83f08c",
+  "package_id": "com.votrivalley.midgardsvvoffline",
+  "alias": "androiddebugkey",
+  "notice": "Retained project signing identity; private keystore stored only in encrypted Actions secret. Never replace for updates."
+}

@@ -1,0 +1,150 @@
+name: Votri Valley - PC and Android packages
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'artifacts: file tải thử; beta: link chia sẻ; stable: bật feed cập nhật đã duyệt'
+        type: choice
+        options: [artifacts, beta, stable]
+        default: artifacts
+permissions:
+  contents: read
+concurrency:
+  group: native-client-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  reconstruct:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [windows, android]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'android'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        if: matrix.target == 'android'
+      - name: Android SDK and retained signing identity
+        if: matrix.target == 'android'
+        env:
+          KEY_B64: ${{ secrets.SVV_ANDROID_KEYSTORE_B64 }}
+          SIGN_PEM: ${{ secrets.SVV_UPDATE_SIGNING_KEY_PEM }}
+        run: |
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          python - <<'PY'
+          import os,base64,hashlib,json
+          from pathlib import Path
+          root=Path('midgard-offline/work/native-signing');root.mkdir(parents=True)
+          key=base64.b64decode(os.environ['KEY_B64'],validate=True)
+          pin=json.loads(Path('midgard-offline/config/android-signing-public.json').read_text())
+          assert hashlib.sha256(key).hexdigest()==pin['keystore_sha256'], 'Retained Android identity mismatch'
+          assert os.environ['SIGN_PEM'].startswith('-----BEGIN PRIVATE KEY-----')
+          (root/'android.keystore').write_bytes(key)
+          (root/'release.pem').write_text(os.environ['SIGN_PEM'])
+          PY
+          echo "SVV_ANDROID_KEYSTORE_PATH=$GITHUB_WORKSPACE/midgard-offline/work/native-signing/android.keystore" >> "$GITHUB_ENV"
+      - name: Validate authored code
+        run: |
+          python -m py_compile midgard-offline/tools/*.py
+          python -m unittest discover -s midgard-offline/tests -p 'test_native_mobile_release.py'
+      - name: Build the pinned 0.2.13 client with current addons
+        run: python midgard-offline/tools/build-native-cloud.py --target "${{ matrix.target }}"
+      - name: Sign Android update envelope
+        if: matrix.target == 'android'
+        run: |
+          python - <<'PY'
+          import json,subprocess,sys
+          from pathlib import Path
+          c=json.loads(Path('midgard-offline/config/client-updates.json').read_text())
+          out=Path('midgard-offline/work/native-cloud/android/artifacts')
+          subprocess.run([sys.executable,'midgard-offline/tools/client-update-release.py','sign',
+            '--platform','android','--package',str(out/'VotriValley-Android.apk'),
+            '--key','midgard-offline/work/native-signing/release.pem','--sequence',str(c['sequence']),
+            '--version',c['version'],'--output',str(out/'updates-android.json'),
+            '--url',f"https://github.com/ronvotri/rag-svv/releases/download/native-client-{c['sequence']}/VotriValley-Android.apk"],check=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.target }}
+          path: |
+            midgard-offline/work/native-cloud/${{ matrix.target }}/artifacts/*.zip
+            midgard-offline/work/native-cloud/${{ matrix.target }}/artifacts/*.apk
+            midgard-offline/work/native-cloud/${{ matrix.target }}/artifacts/*.json
+            midgard-offline/work/native-cloud/${{ matrix.target }}/artifacts/*.sha256
+          if-no-files-found: error
+          retention-days: 30
+  windows:
+    needs: reconstruct
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-windows
+          path: midgard-offline/work/native-input
+      - name: Wrap native PC with the signed launcher
+        env:
+          SIGN_PEM: ${{ secrets.SVV_UPDATE_SIGNING_KEY_PEM }}
+        shell: pwsh
+        run: |
+          python -c "import os,pathlib; p=pathlib.Path('midgard-offline/work/native-signing'); p.mkdir(parents=True); (p/'release.pem').write_text(os.environ['SIGN_PEM'])"
+          Expand-Archive midgard-offline/work/native-input/windows-game-export.zip midgard-offline/work/native-game
+          python midgard-offline/review/run-client-updater-qa.py
+          python midgard-offline/tools/build-native-update-package.py --game-dir midgard-offline/work/native-game --output midgard-offline/work/native-package/PC --key midgard-offline/work/native-signing/release.pem
+          New-Item -ItemType Directory midgard-offline/work/native-release | Out-Null
+          Compress-Archive midgard-offline/work/native-package/PC/* midgard-offline/work/native-release/VotriValley-PC.zip
+          Copy-Item midgard-offline/work/native-package/PC-game.zip midgard-offline/work/native-release/windows-game.zip
+          Copy-Item midgard-offline/work/native-package/PC-updates-windows.json midgard-offline/work/native-release/updates-windows.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VotriValley-PC
+          path: midgard-offline/work/native-release/*
+          retention-days: 30
+  publish:
+    needs: [reconstruct, windows]
+    if: inputs.publish != 'artifacts'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: VotriValley-PC
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-android
+          path: release
+      - name: Publish exact built packages, never rebuild a release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_MODE: ${{ inputs.publish }}
+        run: |
+          TAG="$(python -c "import json;print('native-client-'+str(json.load(open('midgard-offline/config/client-updates.json'))['sequence']))")"
+          test "$GITHUB_REF_NAME" = "release/ragnarok-web"
+          test -f release/VotriValley-PC.zip
+          test -f release/VotriValley-Android.apk
+          (cd release && sha256sum *.zip *.apk *.json > SHA256SUMS.txt)
+          EXTRA=()
+          if [ "$PUBLISH_MODE" = beta ]; then EXTRA+=(--prerelease); fi
+          gh release create "$TAG" release/* --target "$GITHUB_SHA" --title "Votri Valley $TAG" --notes-file midgard-offline/docs/NATIVE_RELEASE_NOTES.md "${EXTRA[@]}"

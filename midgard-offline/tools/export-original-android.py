@@ -28,6 +28,7 @@ def main() -> None:
     parser.add_argument('--android-sdk', required=True, type=Path)
     parser.add_argument('--debug-keystore', required=True, type=Path)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--release', action='store_true', help='Release template, retaining the same APK signing identity')
     args = parser.parse_args()
     godot = args.godot.resolve(strict=True)
     project = args.project.resolve(strict=True)
@@ -67,18 +68,28 @@ def main() -> None:
         end = start + end_match.start() if end_match else len(original_presets)
         options = original_presets[start:end]
         options = replace_setting(options, 'keystore/debug', str(staged_key))
+        if args.release:
+            options = replace_setting(options, 'keystore/release', str(staged_key))
+            options = replace_setting(options, 'keystore/release_user', 'androiddebugkey')
+            options = replace_setting(options, 'keystore/release_password', 'android')
         working_presets = original_presets[:start] + options + original_presets[end:]
         staged_apk = stage / 'MidgardSVVOffline-DEBUG-TEST.apk'
         env = dict(os.environ, JAVA_HOME=str(java_home), ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk),
                    GODOT_ANDROID_KEYSTORE_DEBUG_PATH=str(staged_key),
                    GODOT_ANDROID_KEYSTORE_DEBUG_USER='androiddebugkey',
                    GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD='android')
+        if args.release:
+            env.update(GODOT_ANDROID_KEYSTORE_RELEASE_PATH=str(staged_key),
+                       GODOT_ANDROID_KEYSTORE_RELEASE_USER='androiddebugkey',
+                       GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD='android')
         try:
             presets.write_text(working_presets, encoding='utf-8')
             with log.open('w', encoding='utf-8') as stream:
-                result = subprocess.run([str(godot), '--headless', '--path', str(project), '--export-debug', 'Android Offline', str(staged_apk)], stdout=stream, stderr=subprocess.STDOUT, env=env)
+                result = subprocess.run([str(godot), '--headless', '--path', str(project), '--export-release' if args.release else '--export-debug', 'Android Offline', str(staged_apk)], stdout=stream, stderr=subprocess.STDOUT, env=env)
             if result.returncode or not staged_apk.exists():
                 raise SystemExit(f'Godot export failed ({result.returncode}); inspect {log}')
+            if 'SCRIPT ERROR:' in log.read_text(encoding='utf8', errors='replace'):
+                raise SystemExit('APK export contains script errors; refusing delivery')
             signer = sdk / 'build-tools' / '36.0.0' / 'lib' / 'apksigner.jar'
             subprocess.run([str(java_home / 'bin' / ('java' + executable)), '-jar', str(signer), 'verify', '--verbose', str(staged_apk)], check=True, env=env)
             badging = subprocess.check_output([str(sdk / 'build-tools' / '36.0.0' / ('aapt' + executable)), 'dump', 'badging', str(staged_apk)], env=env).decode('utf-8', errors='replace')
@@ -89,6 +100,11 @@ def main() -> None:
                 raise SystemExit('Native Wi-Fi/updater permission missing; refusing delivery')
             if (project / 'addons/svv_offline/client_updates.gd').exists() and "name='android.permission.REQUEST_INSTALL_PACKAGES'" not in badging:
                 raise SystemExit('User-confirmed Android update permission missing; refusing delivery')
+            if args.release and 'application-debuggable' in badging:
+                raise SystemExit('Release APK unexpectedly debuggable')
+            tree = subprocess.check_output([str(sdk / 'build-tools' / '36.0.0' / ('aapt' + executable)), 'dump', 'xmltree', str(staged_apk), 'AndroidManifest.xml'], env=env).decode('utf8', errors='replace')
+            if (project / 'addons/svv_offline/client_updates.gd').exists() and 'com.votrivalley.midgardsvvoffline.fileprovider' not in tree:
+                raise SystemExit('APK update FileProvider authority missing')
             shutil.copyfile(staged_apk, output)
         finally:
             presets.write_text(original_presets, encoding='utf-8')
@@ -96,7 +112,7 @@ def main() -> None:
     output.with_suffix('.apk.sha256').write_text(digest + '  ' + output.name + '\n', encoding='utf-8')
     print(f'Original-based private Android test APK: {output}')
     print(f'SHA256: {digest}')
-    print('Not a stable signed release; physical-device QA and feature parity acceptance remain required.')
+    print('APK signed with the retained identity; physical-device and save-upgrade acceptance remain required.')
 
 
 if __name__ == '__main__':
