@@ -326,6 +326,8 @@ def write_context(project, work, translation):
 def build(target):
     if not sys.platform.startswith("linux"):
         raise SystemExit("This entry point targets Linux GitHub runners. Local Windows helpers remain available.")
+    if target == "android":
+        raise SystemExit("Legacy Android builds are disabled: use native-client-release.yml for pinned 0.2.13, a retained signing key and the unchanged save profile.")
     config = json.loads((ROOT / "config/cloud-tools.json").read_text(encoding="utf-8"))
     work = ROOT / "work/cloud"
     work.mkdir(parents=True, exist_ok=True)
@@ -570,8 +572,8 @@ def build(target):
     else:
         java = Path(os.environ["JAVA_HOME"])
         sdk = Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ["ANDROID_HOME"])
-        keystore = work / "android-debug.keystore"
-        run([java / "bin/keytool", "-genkeypair", "-keystore", keystore, "-storepass", "android", "-alias", "androiddebugkey", "-keypass", "android", "-dname", "CN=Android Debug,O=Android,C=US", "-keyalg", "RSA", "-keysize", "2048", "-validity", "3650"])
+        # This legacy branch is blocked above. Never reintroduce per-run keys.
+        keystore = Path(os.environ["SVV_ANDROID_KEYSTORE_PATH"]).resolve(strict=True)
         run([sys.executable, TOOLS / "create-original-android-preset.py", project, "--templates", templates, "--debug-keystore", keystore])
         run([sys.executable, TOOLS / "export-original-android.py", "--godot", godot, "--project", project, "--java-home", java, "--android-sdk", sdk, "--debug-keystore", keystore, "--output", output / "MidgardSVV-Original-Offline-Android-DEBUG-TEST.apk"])
     upstream = json.loads((ROOT / "config/official-update.json").read_text(encoding="utf-8"))
