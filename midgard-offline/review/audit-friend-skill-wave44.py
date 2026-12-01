@@ -122,6 +122,24 @@ def main():
         raise ValueError("Pinned input mismatch")
     with tempfile.TemporaryDirectory(prefix="wave44-audit-", dir=ROOT / "work") as folder:
         work = Path(folder)
+        # Read only the pinned raw catalog first when present. No raw catalog
+        # or recovered resource is uploaded; report only bounded review keys.
+        inventory = load("inspect_pck").inspect(pck)
+        matches = [e for e in inventory["entries"] if e["path"].removeprefix("res://") == "locale/en.po"]
+        if len(matches) == 1:
+            import hashlib
+            entry = matches[0]
+            with pck.open("rb") as stream:
+                stream.seek(entry["offset"])
+                payload = stream.read(entry["size"])
+            if hashlib.md5(payload).hexdigest() != entry["md5"]:
+                raise ValueError("Raw locale digest mismatch")
+            raw_project = work / "raw-catalog"
+            (raw_project / "locale").mkdir(parents=True)
+            (raw_project / "scripts").mkdir()
+            (raw_project / "locale/en.po").write_bytes(payload)
+            preview = descriptions(raw_project)
+            print("SVV_WAVE44_RAW_CATALOG " + json.dumps(preview, ensure_ascii=False), flush=True)
         tool = cloud.download(cfg["gdre_linux"], work / "gdre.zip")
         cloud.extract_safe(tool, work / "gdre")
         gdre = cloud.executable(work / "gdre", "gdre")
