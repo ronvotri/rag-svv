@@ -198,6 +198,11 @@ def load_translations(dictionary, extra_dictionary=None):
     return translations
 
 
+def is_skill_description(text):
+    return (len(text) >= 24 and len(text.split()) >= 5 and
+            bool(re.search(r"\b(?:skill|passive|cooldown|recharge|damage|autocast|barrier|buff|heal|healing|attack speed|regeneration|duration|critical|status effect)s?\b", text, re.I)))
+
+
 def skill_description_review(entries, translations, preserve):
     """Advisory review of all catalog generations, not only newly added IDs.
     Short names are excluded; remaining prose needs human context review.
@@ -252,7 +257,14 @@ def localize(project, dictionary, regular_font=None, bold_font=None, extra_dicti
         output += ["msgid " + json.dumps(entry["id"], ensure_ascii=False), "msgstr " + json.dumps(vietnamese, ensure_ascii=False), ""]
     present_ids = {entry["id"] for entry in entries}
     supplemental_ui_entries = 0
-    for key in SUPPLEMENTAL_UI_KEYS:
+    # Include exact English aliases for translated combat descriptions already
+    # present in the source catalog. Some level-up cards call tr(English)
+    # instead of tr(the original Spanish msgid). Never overwrite a native ID,
+    # include names protected by GameData, or invent translations for missing keys.
+    combat_aliases = sorted({entry.get("en") for entry in entries
+                             if entry.get("en") and is_skill_description(entry["en"])
+                             and translations.get(entry["en"]) and translations[entry["en"]] != entry["en"]})
+    for key in dict.fromkeys((*SUPPLEMENTAL_UI_KEYS, *combat_aliases)):
         value = translations.get(key)
         if value is None or key in present_ids or key in preserve:
             continue
