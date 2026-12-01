@@ -85,8 +85,10 @@ def main() -> None:
             (output.parent / 'android-manifest-check.txt').write_text(badging, encoding='utf-8')
             if "package: name='com.votrivalley.midgardsvvoffline'" not in badging:
                 raise SystemExit('Unexpected Android application ID; refusing delivery')
-            if "name='android.permission.INTERNET'" in badging:
-                raise SystemExit('Offline APK unexpectedly requests Internet permission; refusing delivery')
+            if "name='android.permission.INTERNET'" not in badging:
+                raise SystemExit('Native Wi-Fi/updater permission missing; refusing delivery')
+            if (project / 'addons/svv_offline/client_updates.gd').exists() and "name='android.permission.REQUEST_INSTALL_PACKAGES'" not in badging:
+                raise SystemExit('User-confirmed Android update permission missing; refusing delivery')
             shutil.copyfile(staged_apk, output)
         finally:
             presets.write_text(original_presets, encoding='utf-8')

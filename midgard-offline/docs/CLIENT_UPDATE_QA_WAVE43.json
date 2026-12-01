@@ -1,0 +1,37 @@
+{
+  "date": "2026-12-01",
+  "launcher_fixture": {
+    "first_signed_install": true,
+    "update_waits_and_restarts": true,
+    "new_pointer_selected": true,
+    "automatic_downgrade_rejected": true,
+    "rollback_restarts_previous": true,
+    "update_after_rollback": true,
+    "bad_signature_rejected": true,
+    "partial_download_rejected": true,
+    "reject_path_0": true,
+    "reject_path_1": true,
+    "reject_path_2": true,
+    "reject_path_3": true,
+    "rejected_updates_keep_pointer": true,
+    "save_canary_unchanged": true
+  },
+  "godot_node": {
+    "android_bridge_compiles_on_pc": true,
+    "cross_platform_rejected": true,
+    "empty_envelope_rejected": true,
+    "incomplete_download_retry": true,
+    "install_requires_safe_world": true,
+    "native_update_node_ready": true,
+    "offline_returns_to_playable_idle": true,
+    "oversize_rejected": true,
+    "signed_envelope": true,
+    "signed_response_offers_update": true,
+    "tamper_rejected": true,
+    "verified_download_ready": true
+  },
+  "export_and_save_portability_unit_tests": 16,
+  "public_deploy": false,
+  "physical_android_test": false,
+  "real_installed_save_upgrade_test": false
+}

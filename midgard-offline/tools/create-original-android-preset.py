@@ -6,6 +6,7 @@ the ignored local project, after the offline preparation and localization steps.
 """
 from pathlib import Path
 import argparse
+import json
 import re
 
 
@@ -30,6 +31,7 @@ def main() -> None:
         parser.error('Android Offline preset already exists; inspect it before editing')
     indices = [int(x) for x in re.findall(r'^\[preset\.(\d+)\]', current, re.MULTILINE)]
     index = max(indices, default=-1) + 1
+    release = json.loads((Path(__file__).resolve().parents[1] / 'config/client-updates.json').read_text())
     preset = f'''
 
 [preset.{index}]
@@ -41,7 +43,7 @@ advanced_options=true
 dedicated_server=false
 custom_features="offline"
 export_filter="all_resources"
-include_filter="*.json,*.gat,*.bin,*.po,*.txt"
+include_filter="*.json,*.gat,*.bin,*.po,*.txt,*.pem"
 exclude_filter=".autoconverted/*,*.log,*.private.json"
 export_path="../original-builds/android/MidgardSVVOffline-DEBUG-TEST.apk"
 script_export_mode=2
@@ -60,15 +62,16 @@ architectures/x86_64=false
 keystore/debug={quoted(str(keystore))}
 keystore/debug_user="androiddebugkey"
 keystore/debug_password="android"
-version/code=10273
-version/name="0.1.273-offline-test"
+version/code={int(release['sequence'])}
+version/name={quoted(release['version'])}
 package/unique_name="com.votrivalley.midgardsvvoffline"
-package/name="Quái triều xâm lăng"
+package/name="Ragnarok: Quái Vật Trỗi Dậy"
 package/signed=true
 user_data_backup/allow=false
 screen/immersive_mode=true
 permissions/internet=true
 permissions/access_network_state=true
+permissions/custom_permissions=PackedStringArray("android.permission.REQUEST_INSTALL_PACKAGES")
 permissions/read_external_storage=false
 permissions/write_external_storage=false
 '''
