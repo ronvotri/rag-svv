@@ -95,6 +95,21 @@ Raw evidence is local under `work/wave43/sessions/`, `batches/`, and
 `lan-native-qa/`. Keep compact summaries in Git; do not commit recovered source,
 PCKs, original assets, binaries, profiles or signaling payloads.
 
+## Local player preview at close of this round
+
+`work/wave43/CHOI_PC_WAVE43.cmd` opens the retained native project
+`work/wave43/dev-gameplay` with the local Godot binary. This is a local native
+preview, **not** a standalone exported Windows EXE or an Android release.
+The auto-play scenes, Training-catalog generator and performance observer were
+removed from that player project. The launch script uses a persistent isolated
+`work/wave43/play-preview-user` folder; it does not touch the player's installed
+save. No branch is seeded or granted at normal startup. World Boss still needs
+a Bloody Branch obtained in Adventure. Public Web remains unchanged.
+
+`work/wave43/PC_PREVIEW_HANDOFF.json` records the source checkpoint. The extra
+fresh preparation directory `preview-b11c0f3` was interrupted when the owner
+asked to close the test round; it is incomplete and must not be used as a build.
+
 ## Deferred checks, not claims of completion
 
 The owner considers the observed preview sufficient to stop this test round.
