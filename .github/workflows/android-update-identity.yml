@@ -1,0 +1,60 @@
+name: Android update - application and save identity
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: 'Native packaging run containing the actual Android APK'
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager "build-tools;36.0.0"
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-android
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ github.token }}
+          path: midgard-offline/work/apk-identity
+      - name: Verify actual APK certificate/package and unchanged save routing source
+        run: |
+          python - <<'PY'
+          import sys,json,os,subprocess
+          from pathlib import Path
+          sys.path.insert(0,'midgard-offline/tools')
+          from android_update_identity import audit_apk
+          folder=Path('midgard-offline/work/apk-identity')
+          info=json.loads((folder/'NATIVE_BUILD.json').read_text())
+          subprocess.run(['git','diff','--exit-code',info['commit'],'HEAD','--',
+            'midgard-offline/tools/prepare-original-offline.py',
+            'midgard-offline/tools/prepare-local-gameplay.py',
+            'midgard-offline/tools/configure-native-mobile.py',
+            'midgard-offline/review/build-local-mvp-web-preview.py'],check=True)
+          report=audit_apk(folder/'VotriValley-Android.apk',os.environ['ANDROID_SDK_ROOT'],os.environ['JAVA_HOME'])
+          report['build_commit']=info['commit']
+          report['save_routing_source_unchanged']=True
+          (folder/'ANDROID_UPDATE_IDENTITY.json').write_text(json.dumps(report,indent=2))
+          print('ANDROID_UPDATE_IDENTITY '+json.dumps(report))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-update-identity
+          path: midgard-offline/work/apk-identity/ANDROID_UPDATE_IDENTITY.json
+          retention-days: 30

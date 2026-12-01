@@ -68,6 +68,7 @@ jobs:
         run: |
           python -m py_compile midgard-offline/tools/*.py
           python -m unittest discover -s midgard-offline/tests -p 'test_native_mobile_release.py'
+          python -m unittest discover -s midgard-offline/tests -p 'test_android_update_identity.py'
       - name: Build the pinned 0.2.13 client with current addons
         run: |
           python midgard-offline/tools/fetch-build-input.py

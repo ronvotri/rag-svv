@@ -12,6 +12,15 @@ on:
       - 'midgard-offline/tools/**'
       - 'midgard-offline/review/**'
       - 'midgard-offline/cloudflare/**'
+      # Native packaging-only changes do not alter the Web game.
+      - '!midgard-offline/config/android-signing-public.json'
+      - '!midgard-offline/tools/android_update_identity.py'
+      - '!midgard-offline/tools/export-original-android.py'
+      - '!midgard-offline/tools/create-original-android-preset.py'
+      - '!midgard-offline/tools/build-native-cloud.py'
+      - '!midgard-offline/tools/build-client-launcher.py'
+      - '!midgard-offline/tools/build-native-update-package.py'
+      - '!midgard-offline/tools/client-update-release.py'
   workflow_dispatch:
     inputs:
       redistribution_rights_confirmed:
