@@ -1,0 +1,49 @@
+name: Android exporter - isolated diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+      - name: Exercise the exact APK exporter without original game assets
+        env:
+          KEY_B64: ${{ secrets.SVV_ANDROID_KEYSTORE_B64 }}
+        run: |
+          python -u - <<'PY'
+          import importlib.util,os,base64,json,subprocess,sys
+          from pathlib import Path
+          from argparse import Namespace
+          root=Path('midgard-offline').resolve()
+          def load(name,folder='tools'):
+              spec=importlib.util.spec_from_file_location(name.replace('-','_'),root/folder/(name+'.py'))
+              m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
+          args=Namespace(godot=None,gdre=None,templates=None,fonts=None)
+          load('build-local-mvp-web-preview','review').provision_linux_tools(args)
+          cloud=load('cloud-build-original');cfg=json.loads((root/'config/cloud-tools.json').read_text())
+          archive=cloud.download(cfg['templates'],root/'work/local-mvp-tool-cache/archives/templates.tpz')
+          cloud.extract_safe(archive,args.templates,{'android_debug.apk','android_release.apk'})
+          project=root/'work/android-export-smoke';project.mkdir()
+          (project/'project.godot').write_text('config_version=5\n[application]\nconfig/name="SVV exporter diagnostic"\nrun/main_scene="res://main.tscn"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n')
+          (project/'main.tscn').write_text('[gd_scene format=3]\n[node name="Probe" type="Node2D"]\n')
+          key=project/'signing.keystore';key.write_bytes(base64.b64decode(os.environ['KEY_B64'],validate=True))
+          subprocess.run([sys.executable,str(root/'tools/create-original-android-preset.py'),str(project),'--templates',str(args.templates),'--debug-keystore',str(key)],check=True)
+          preset=project/'export_presets.cfg';preset.write_text(preset.read_text().replace('custom_template/release=""','custom_template/release='+json.dumps(str(args.templates/'android_release.apk'))))
+          subprocess.run([sys.executable,str(root/'tools/export-original-android.py'),'--godot',str(args.godot),'--project',str(project),'--java-home',os.environ['JAVA_HOME'],'--android-sdk',os.environ['ANDROID_SDK_ROOT'],'--debug-keystore',str(key),'--release','--output',str(root/'work/android-smoke.apk')],check=True)
+          print('ANDROID EXPORTER SMOKE PASSED; no original assets or player-save acceptance')
+          PY
+# Diagnostic APK is never uploaded or published.

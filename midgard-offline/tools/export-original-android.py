@@ -87,6 +87,7 @@ def main() -> None:
             with log.open('w', encoding='utf-8') as stream:
                 result = subprocess.run([str(godot), '--headless', '--path', str(project), '--export-release' if args.release else '--export-debug', 'Android Offline', str(staged_apk)], stdout=stream, stderr=subprocess.STDOUT, env=env)
             if result.returncode or not staged_apk.exists():
+                print(log.read_text(encoding='utf8', errors='replace')[-6000:], flush=True)
                 raise SystemExit(f'Godot export failed ({result.returncode}); inspect {log}')
             if 'SCRIPT ERROR:' in log.read_text(encoding='utf8', errors='replace'):
                 raise SystemExit('APK export contains script errors; refusing delivery')
