@@ -4,6 +4,13 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ## Midgard offline
 
+### Bàn giao Codex — ưu tiên hiện hành từ 2026-12-01
+
+- Chủ dự án yêu cầu chuyển phần hoàn thiện gameplay sang Codex tại máy cục bộ, thay cho vòng sửa thử qua Cloud. Chỉ dẫn cũ ưu tiên Cloud ở dưới là lịch sử, không ghi đè yêu cầu mới.
+- Đọc ngay `midgard-offline/docs/CODEX_HANDOFF_WAVE42.md` và `midgard-offline/docs/CODEX_PROMPT_WAVE42.md`. Mốc mã đã kiểm thử: `4050cac33e43961011ba8f02c4c5bdbae18c12f6`, nhánh `feature/activity-balance-wave42`. Nhánh bàn giao tách riêng chỉ thêm tài liệu.
+- Tập trung chơi thử client Godot gốc, tìm nguyên nhân và sửa gameplay, không chạy lại nhiều vòng Cloud chỉ để báo PASS. Không lấy `release/ragnarok-web` (bản public cũ) làm nền thay cho Wave 42. Không dùng prototype HTML/JS.
+- Không tự merge hoặc deploy trong đợt bàn giao; chờ chủ dự án duyệt bản chơi thử. Mọi thay đổi source gốc phải có helper tái lập, không commit project recovered, tài nguyên gốc, binary, profile hoặc bí mật. Không hạ cổng QA để đạt build xanh.
+
 ### Ưu tiên hiện tại: client gốc và sprite Ragnarok
 
 - Nhánh phát hành Web hiện tại là `release/ragnarok-web` với nền 0.2.13 + co-op. Đọc `midgard-offline/docs/CLOUD_CONTINUE.md` khi tiếp quản/nâng nền; kiểm tra trạng thái deploy và asset-map thay vì suy ra trang đã cập nhật từ commit. Giữ origin, `game.html`, custom user dir `VotriValley/MidgardSVVMVPPreview` và profile `profile_offline_test` của bản Web đang dùng. Chỉ ghép lên nhánh phát hành khi muốn publish; các nhánh tính năng không tự deploy.
