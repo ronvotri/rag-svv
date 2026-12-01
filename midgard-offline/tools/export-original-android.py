@@ -48,12 +48,11 @@ def main() -> None:
     section_start = original_presets.index('[preset.' + index + '.options]')
     section_end = original_presets.find('\n[preset.', section_start + 1)
     options_identity = original_presets[section_start:section_end if section_end >= 0 else len(original_presets)]
-    if args.release:
-        save_source = project / 'scripts/autoload/save.gd'
-        if save_source.is_file():
-            verify_save(save_source.read_text(encoding='utf8'), (project / 'project.godot').read_text(encoding='utf8'), options_identity)
-        elif project.name != 'android-export-smoke':
-            raise ValueError('Android game save source missing; refusing an unverified save identity')
+    save_source = project / 'scripts/autoload/save.gd'
+    if save_source.is_file():
+        verify_save(save_source.read_text(encoding='utf8'), (project / 'project.godot').read_text(encoding='utf8'), options_identity)
+    elif project.name != 'android-export-smoke':
+        raise ValueError('Android game save source missing; refusing an unverified save identity')
     verify_key(keystore)
     # Editor settings stay beside the downloaded editor, not in a global profile.
     (godot.parent / '_sc_').touch()
