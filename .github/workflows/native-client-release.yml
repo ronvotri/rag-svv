@@ -16,6 +16,9 @@ jobs:
   reconstruct:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SVV_PINNED_PCK: ${{ github.workspace }}/midgard-offline/work/pinned-input/source-0213.pck
     strategy:
       fail-fast: false
       matrix:
@@ -59,7 +62,9 @@ jobs:
           python -m py_compile midgard-offline/tools/*.py
           python -m unittest discover -s midgard-offline/tests -p 'test_native_mobile_release.py'
       - name: Build the pinned 0.2.13 client with current addons
-        run: python midgard-offline/tools/build-native-cloud.py --target "${{ matrix.target }}"
+        run: |
+          python midgard-offline/tools/fetch-build-input.py
+          python midgard-offline/tools/build-native-cloud.py --target "${{ matrix.target }}"
       - name: Sign Android update envelope
         if: matrix.target == 'android'
         run: |

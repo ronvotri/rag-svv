@@ -60,7 +60,12 @@ jobs:
           python -m unittest discover -s midgard-offline/tests -p 'test_*.py'
           python -m py_compile midgard-offline/tools/*.py
       - name: Rebuild tested 0.2.13 co-op client and retain validated Pages package
-        run: python midgard-offline/review/run-web-export-probe.py --upstream-candidate --retain-pages midgard-offline/work/cloud/cloudflare-deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SVV_PINNED_PCK: ${{ github.workspace }}/midgard-offline/work/pinned-input/source-0213.pck
+        run: |
+          python midgard-offline/tools/fetch-build-input.py
+          python midgard-offline/review/run-web-export-probe.py --upstream-candidate --retain-pages midgard-offline/work/cloud/cloudflare-deploy
       - name: Stage only static Cloudflare Pages assets
         id: pack
         run: |

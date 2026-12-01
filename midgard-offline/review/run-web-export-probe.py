@@ -74,12 +74,19 @@ def main():
             candidate_file.write_text(json.dumps(candidate), encoding="utf-8")
             client = private / "MidgardSurvivors.pck"
             report["stage"] = "download_pinned_candidate"
-            subprocess.run([sys.executable, str(ROOT / "tools/fetch-original-client.py"),
-                            "--config", str(candidate_file), "--output", str(client)],
-                           check=True, timeout=600)
             cloud = load(ROOT / "tools/cloud-build-original.py")
-            if cloud.digest(client) != pin["pck_sha256"]:
-                raise ValueError("Candidate checksum mismatch")
+            cached = os.environ.get("SVV_PINNED_PCK") if args_cli.upstream_candidate else None
+            if cached:
+                client = Path(cached).resolve(strict=True)
+                merged_pin = json.loads((ROOT / "review/upstream-0.2.13-update.json").read_text())["observed_merged_pck"]
+                if client.stat().st_size != merged_pin["size"] or cloud.digest(client) != merged_pin["sha256"]:
+                    raise ValueError("Private draft input checksum mismatch")
+            else:
+                subprocess.run([sys.executable, str(ROOT / "tools/fetch-original-client.py"),
+                                "--config", str(candidate_file), "--output", str(client)],
+                               check=True, timeout=600)
+                if cloud.digest(client) != pin["pck_sha256"]:
+                    raise ValueError("Candidate checksum mismatch")
             report["candidate_hash_matched"] = True
             report["stage"] = "prepare_export_tools"
             exporter = load(ROOT / "review/build-local-mvp-web-preview.py")
@@ -91,12 +98,15 @@ def main():
                 report["stage"] = "isolated_runtime_fixtures"
                 require_runtime_fixtures(args.godot, report)
                 report["stage"] = "prepare_upstream_candidate"
-                base_recovered = private / "base-updater"
-                subprocess.run([str(args.gdre), "--headless", "--recover=" + str(client),
-                                "--output=" + str(base_recovered), "--include=res://scripts/autoload/updater.gdc"],
-                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
-                client, metadata = load(ROOT / "tools/prepare-upstream-candidate.py").prepare_candidate(
-                    args.godot, client, base_recovered, private / "publisher-candidate")
+                if cached:
+                    metadata = {"version":"0.2.13", "source":"authenticated hash-pinned draft input", "merged_pck_sha256":merged_pin["sha256"]}
+                else:
+                    base_recovered = private / "base-updater"
+                    subprocess.run([str(args.gdre), "--headless", "--recover=" + str(client),
+                                    "--output=" + str(base_recovered), "--include=res://scripts/autoload/updater.gdc"],
+                                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
+                    client, metadata = load(ROOT / "tools/prepare-upstream-candidate.py").prepare_candidate(
+                        args.godot, client, base_recovered, private / "publisher-candidate")
                 report["upstream_candidate"] = metadata
                 report["version"] = metadata["version"]
                 args.pck = client

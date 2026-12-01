@@ -44,19 +44,25 @@ def build(target):
     work = ROOT / 'work/native-cloud' / target
     work.mkdir(parents=True, exist_ok=False)
     tools = json.loads((ROOT / 'config/cloud-tools.json').read_text())
-    legacy = json.loads((ROOT / 'config/official-client.json').read_text())
-    pin = json.loads((ROOT / 'review/upstream-0.2.11-pin.json').read_text())
-    cfg = load('preflight-upstream-direct').candidate_config(legacy, pin, tools['godot_version'])
-    config = work / 'base.json'
-    config.write_text(json.dumps(cfg))
-    base = work / 'base.pck'
-    run(sys.executable, ROOT / 'tools/fetch-original-client.py', '--config', config, '--output', base)
-    if cloud.digest(base) != pin['pck_sha256']:
-        raise ValueError('Direct base checksum mismatch')
-    recovered = work / 'base-updater'
-    run(args.gdre, '--headless', '--recover=' + str(base), '--output=' + str(recovered),
-        '--include=res://scripts/autoload/updater.gdc')
-    pck, metadata = load('prepare-upstream-candidate').prepare_candidate(args.godot, base, recovered, work / 'merged')
+    cached = os.environ.get('SVV_PINNED_PCK')
+    if cached:
+        pck = Path(cached).resolve(strict=True)
+        metadata = {'version':'0.2.13', 'source':'authenticated hash-pinned draft input'}
+        # prepare-local-gameplay independently checks both size and SHA-256.
+    else:
+        legacy = json.loads((ROOT / 'config/official-client.json').read_text())
+        pin = json.loads((ROOT / 'review/upstream-0.2.11-pin.json').read_text())
+        cfg = load('preflight-upstream-direct').candidate_config(legacy, pin, tools['godot_version'])
+        config = work / 'base.json'
+        config.write_text(json.dumps(cfg))
+        base = work / 'base.pck'
+        run(sys.executable, ROOT / 'tools/fetch-original-client.py', '--config', config, '--output', base)
+        if cloud.digest(base) != pin['pck_sha256']:
+            raise ValueError('Direct base checksum mismatch')
+        recovered = work / 'base-updater'
+        run(args.gdre, '--headless', '--recover=' + str(base), '--output=' + str(recovered),
+            '--include=res://scripts/autoload/updater.gdc')
+        pck, metadata = load('prepare-upstream-candidate').prepare_candidate(args.godot, base, recovered, work / 'merged')
     project = work / 'prepared'
     load('prepare-local-gameplay').prepare(Namespace(pck=pck, recovered=work / 'recovered',
         output=project, godot=args.godot, gdre=args.gdre, fonts=args.fonts, cache_project=None))
