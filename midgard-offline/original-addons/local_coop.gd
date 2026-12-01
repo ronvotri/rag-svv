@@ -1,7 +1,8 @@
 extends Node
-## PKMSVV-style two-way Wi-Fi pairing, native Godot multiplayer gameplay.
-## Host must remain open. No automatic LAN discovery, STUN/TURN or account.
+## Native: six-digit LAN pairing. Web: manual two-way WebRTC fallback.
+## Host must remain open. No Internet signaling, STUN/TURN or account.
 const Code = preload("res://addons/svv_offline/local_coop_code.gd")
+const Lan = preload("res://addons/svv_offline/local_lan_pairing.gd")
 const BossCards = preload("res://addons/svv_offline/boss_card_picker.gd")
 signal status_changed
 var active := false
@@ -33,9 +34,16 @@ var _clock := 0.0
 var _file: FileDialog
 var _file_save := false
 var _browser_file_callback: JavaScriptObject
+var lan: Lan
+var _manual_form := false
+var short_input: LineEdit
+var short_label: Label
+var short_pad: GridContainer
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	lan = Lan.new(self)
+	_manual_form = OS.has_feature("web")
 	_bind_activities.call_deferred()
 
 func _bind_activities() -> void:
@@ -86,7 +94,23 @@ func create_room() -> bool:
 	room = Crypto.new().generate_random_bytes(16).hex_encode()
 	active = true
 	_world_ref.net.update_class(_class_id(_world_ref))
-	_say("Đã tạo phòng. Tạo một lời mời riêng cho từng bạn.")
+	if not OS.has_feature("web") and lan.start_host():
+		_say("Đã tạo phòng. Gửi mã 6 số cho bạn cùng Wi-Fi rồi giữ game mở.")
+	else:
+		_manual_form = true
+		_say("Ghép thủ công: tạo lời mời riêng cho từng bạn. Bản Web dùng mã/tệp hai chiều.")
+	return true
+
+func join_short(value: String) -> bool:
+	if active or not _can_enter() or OS.has_feature("web"):
+		return false
+	if not Lan.valid_code(value.strip_edges()):
+		_say("Nhập đúng 6 chữ số trên màn hình chủ phòng.")
+		return false
+	if not lan.search(value.strip_edges()):
+		_say("Chưa mở được kết nối Wi-Fi. Có thể dùng ghép thủ công.")
+		return false
+	_say("Đang tìm phòng trong Wi-Fi… Không cần gửi mã phản hồi.")
 	return true
 
 func invite() -> bool:
@@ -148,7 +172,7 @@ func join_offer(code: String) -> bool:
 	if not _client_attached:
 		leave_room()
 		return false
-	_say("Đang tạo phản hồi. Gửi phản hồi lại cho chủ phòng.")
+	_say("Đang ghép vào tổ đội…" if lan.joining() else "Đang tạo phản hồi. Gửi phản hồi lại cho chủ phòng.")
 	return true
 
 func accept_answer(code: String) -> bool:
@@ -202,6 +226,8 @@ func _apply_description(pc: WebRTCPeerConnection, message: Dictionary) -> bool:
 	return true
 
 func _cancel_pending() -> void:
+	if lan != null:
+		lan.cancel_exchange()
 	if not pending.is_empty():
 		var id: int = int(pending.peer) if role == "host" else 1
 		if connections.has(id):
@@ -219,6 +245,8 @@ func leave_room() -> void:
 			_say("Hãy kết thúc hoặc rời trận trong menu game trước khi đóng phòng.")
 			return
 		_world_ref.net.leave()
+	if lan != null:
+		lan.stop()
 	if rtc != null:
 		rtc.close()
 	connections.clear()
@@ -231,6 +259,8 @@ func leave_room() -> void:
 	_say("Đã rời phòng. Save cá nhân được giữ trên thiết bị này.")
 
 func _process(delta: float) -> void:
+	if lan != null and not OS.has_feature("web"):
+		lan.poll(delta)
 	if active:
 		if not is_instance_valid(_world_ref):
 			if rtc != null:
@@ -239,6 +269,7 @@ func _process(delta: float) -> void:
 			role = ""
 			connections.clear()
 			pending.clear()
+			lan.stop()
 			_say("Cảnh đã tải lại; phòng đã đóng. Hãy ghép lại.")
 		elif role == "host" or _client_attached:
 			if _world_ref.net.mode == "":
@@ -263,13 +294,19 @@ func _process(delta: float) -> void:
 					_say("Đã kết nối. Chờ chủ phòng chọn hoạt động.")
 				elif pc.get_gathering_state() == WebRTCPeerConnection.GATHERING_STATE_COMPLETE and not pending.description.is_empty() and output_code.is_empty() and not pending.get("accepted", false):
 					output_code = Code.encode(pending)
-					_say("Gửi lời mời cho bạn." if role == "host" else "Gửi phản hồi này lại cho chủ phòng; giữ game mở.")
+					if lan.joining() or (lan.hosting() and not _manual_form):
+						_say("Đang ghép tự động trong Wi-Fi…")
+					else:
+						_say("Gửi lời mời cho bạn." if role == "host" else "Gửi phản hồi này lại cho chủ phòng; giữ game mở.")
 	_clock += delta
 	if _clock >= 0.25:
 		_clock = 0.0
 		_refresh_ui()
 
 func _start(kind: String) -> void:
+	if lan != null and lan.joining():
+		_say("Chờ ghép phòng xong trước khi chọn hoạt động.")
+		return
 	var world: World = _world()
 	if not is_instance_valid(world) or world.running or world.net.is_client() or not pending.is_empty():
 		_say("Chỉ chủ phòng bắt đầu khi ghép xong và chưa có trận đang chạy.")
@@ -315,11 +352,20 @@ func open_menu() -> void:
 	_refresh_ui()
 
 func _set_join_form(open: bool) -> void:
+	if not open and lan != null and lan.joining() and not active:
+		lan.stop()
 	_join_form = open
 	_activity_form = false
 	_boss_form = false
 	if open:
 		input_box.clear()
+		short_input.clear()
+	_refresh_ui()
+
+func _set_manual(open: bool) -> void:
+	if lan != null and lan.joining():
+		lan.stop()
+	_manual_form = open or OS.has_feature("web")
 	_refresh_ui()
 
 func _set_activity_form(open: bool) -> void:
@@ -342,7 +388,7 @@ func _focus_visible_action() -> void:
 	var focus: Control = dialog.gui_get_focus_owner()
 	if is_instance_valid(focus) and focus.is_visible_in_tree() and (not focus is BaseButton or not (focus as BaseButton).disabled):
 		return
-	for key in ["host", "choose_join", "join", "invite", "copy", "answer", "activities", "adventure", "festival", "world_boss", "cancel", "leave", "back_join", "back_activities", "back_boss", "confirm_boss"]:
+	for key in ["host", "choose_join", "join_short", "paste_short", "join", "invite", "copy_short", "copy", "answer", "activities", "adventure", "festival", "world_boss", "cancel", "leave", "back_join", "back_activities", "back_boss", "confirm_boss", "manual", "simple"]:
 		var button: Button = buttons[key]
 		if button.is_visible_in_tree() and not button.disabled:
 			button.grab_focus.call_deferred()
@@ -373,6 +419,8 @@ func _build_ui() -> void:
 	_action_rows.append(row)
 	_button(row, "host", "Tạo phòng", func(): create_room())
 	_button(row, "choose_join", "Vào phòng bạn bè", _set_join_form.bind(true))
+	_button(row, "manual", "Ghép thủ công (Web)", _set_manual.bind(true))
+	_button(row, "simple", "Dùng mã 6 số", _set_manual.bind(false))
 	_button(row, "back_join", "Quay lại", _set_join_form.bind(false))
 	_button(row, "invite", "Mời thêm bạn", func(): invite())
 	_button(row, "cancel", "Hủy lời mời", func():
@@ -383,6 +431,40 @@ func _build_ui() -> void:
 	_button(row, "leave", "Rời / Đóng phòng", func():
 		_activity_form = false
 		leave_room())
+	short_label = Label.new()
+	short_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	short_label.add_theme_font_size_override("font_size", 32)
+	col.add_child(short_label)
+	short_input = LineEdit.new()
+	short_input.placeholder_text = "Mã phòng: 6 chữ số"
+	short_input.max_length = 6
+	short_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
+	short_input.focus_mode = Control.FOCUS_CLICK
+	short_input.custom_minimum_size = Vector2(230, 44)
+	short_input.add_theme_font_size_override("font_size", 24)
+	short_input.text_submitted.connect(func(value: String): join_short(value))
+	col.add_child(short_input)
+	short_pad = GridContainer.new()
+	short_pad.columns = 3
+	col.add_child(short_pad)
+	for digit in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "Xóa"]:
+		var key := Button.new()
+		key.text = digit
+		key.custom_minimum_size = Vector2(68, 38)
+		key.pressed.connect(func():
+			if digit == "⌫":
+				short_input.text = short_input.text.left(maxi(0, short_input.text.length() - 1))
+			elif digit == "Xóa":
+				short_input.clear()
+			elif short_input.text.length() < 6:
+				short_input.text += digit)
+		short_pad.add_child(key)
+	row = HFlowContainer.new()
+	col.add_child(row)
+	_action_rows.append(row)
+	_button(row, "join_short", "Vào phòng", func(): join_short(short_input.text))
+	_button(row, "paste_short", "Dán 6 số", func(): short_input.text = DisplayServer.clipboard_get().strip_edges().left(6))
+	_button(row, "copy_short", "Chép mã 6 số", func(): DisplayServer.clipboard_set(lan.code))
 	input_box = TextEdit.new()
 	# D-pad navigation skips the code editor; paste/file buttons remain usable
 	# with a controller. Mouse/touch can still edit the invitation directly.
@@ -445,6 +527,7 @@ func _refresh_ui() -> void:
 	if output_box.text != output_code:
 		output_box.text = output_code
 	var host: bool = active and role == "host"
+	var manual: bool = OS.has_feature("web") or _manual_form
 	var running: bool = is_instance_valid(_world_ref) and _world_ref.running
 	var waiting: bool = not pending.is_empty()
 	if active:
@@ -453,21 +536,32 @@ func _refresh_ui() -> void:
 		_activity_form = false
 		_boss_form = false
 	var joining: bool = not active and _join_form
-	var answering: bool = host and waiting and not pending.get("accepted", false) and not output_code.is_empty()
-	var sharing: bool = waiting and not output_code.is_empty()
+	var answering: bool = manual and host and waiting and not pending.get("accepted", false) and not output_code.is_empty()
+	var sharing: bool = manual and waiting and not output_code.is_empty()
 	var can_choose: bool = not joining and not waiting and not running and (not active or (host and room_ready()))
 	var selecting: bool = can_choose and _activity_form
 	var idle: bool = not active and not joining and not selecting
 	buttons.host.visible = idle
 	buttons.choose_join.visible = idle
+	buttons.choose_join.text = "Vào phòng bạn bè" if manual else "Nhập mã 6 số"
+	buttons.manual.visible = not OS.has_feature("web") and not manual and not running and not selecting and not waiting
+	buttons.simple.visible = not OS.has_feature("web") and manual and not running and not selecting and not waiting and (not active or lan.hosting())
 	buttons.back_join.visible = joining
-	buttons.invite.visible = host and not waiting and not running and not selecting
+	buttons.invite.visible = manual and host and not waiting and not running and not selecting
 	buttons.invite.disabled = connections.size() >= 3
 	buttons.cancel.visible = waiting and not running
 	buttons.leave.visible = active and not waiting and not running and not selecting
-	input_box.visible = joining or answering
+	short_label.visible = host and not manual and lan.hosting() and not running and not selecting
+	short_label.text = lan.code if lan != null else ""
+	short_input.visible = joining and not manual
+	short_pad.visible = short_input.visible
+	buttons.join_short.visible = short_input.visible
+	buttons.join_short.disabled = lan.joining() or not Lan.valid_code(short_input.text)
+	buttons.paste_short.visible = short_input.visible
+	buttons.copy_short.visible = short_label.visible
+	input_box.visible = (joining and manual) or answering
 	input_box.placeholder_text = "Dán phản hồi của bạn vào đây" if answering else "Dán lời mời của chủ phòng vào đây"
-	buttons.join.visible = joining
+	buttons.join.visible = joining and manual
 	buttons.answer.visible = answering
 	buttons.paste.visible = input_box.visible
 	buttons.load.visible = input_box.visible
@@ -508,7 +602,11 @@ func _refresh_ui() -> void:
 	roster_label.text = "Tổ đội • " + ("%d/4 người chơi\n" % lines.size() + "\n".join(lines) if not lines.is_empty() else "Đang ghép phòng…")
 	if host and not waiting:
 		roster_label.text += "\nNPC đã chọn sẽ lấp chỗ trống khi vào trận."
-	if joining:
+	if joining and not manual:
+		_step_note.text = "Nhập 6 số của chủ phòng → Vào phòng. Cùng Wi-Fi, không cần Internet. Có thể bấm các phím số trên màn hình bằng tay cầm hoặc cảm ứng."
+	elif host and not manual and not selecting:
+		_step_note.text = "Gửi 6 số ở trên cho bạn. Bạn chỉ nhập mã rồi vào đội; không có bước gửi phản hồi. Chủ phòng giữ game mở."
+	elif joining:
 		_step_note.text = "Bước 1: Nhận mã hoặc tệp .txt từ chủ phòng rồi xác nhận."
 	elif sharing and host:
 		_step_note.text = "Bước 2: Gửi lời mời cho bạn. Dán phản hồi của bạn vào ô trên để kết nối."

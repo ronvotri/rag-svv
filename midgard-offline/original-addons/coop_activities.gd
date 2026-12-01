@@ -8,6 +8,8 @@ const BossCards = preload("res://addons/svv_offline/boss_card_picker.gd")
 const Entry = preload("res://addons/svv_offline/activity_entry.gd")
 const BranchPickup = preload("res://addons/svv_offline/branch_pickup_rules.gd")
 const RaidPhases = preload("res://addons/svv_offline/raid_phase_encounter.gd")
+const Emp = preload("res://addons/svv_offline/emp_objectives.gd")
+const BossProfiles = preload("res://addons/svv_offline/raid_boss_profiles.gd")
 const BOSSES := ["baphomet", "osiris", "eddga", "mistress", "maya", "dark_lord"]
 var kind := ""
 var token := ""
@@ -64,7 +66,10 @@ var _emp_shop_buttons: Dictionary = {}
 const MATCHMAKING_CLASSES := ["swordsman", "acolyte", "mage", "archer", "thief", "merchant"]
 const TEMPLATE_PATH := "res://addons/svv_offline/quick_activity_builds.json"
 const ENTRY_KEY := Entry.KEY
-const WORLD_BOSS_HEALTH_MULTIPLIER := 12.0
+# The raid no longer inherits the starting field's gentle training modifier.
+# 9.6 / 0.8 == the previous 12x effective HP: restore native attack pressure
+# without inflating boss health to manufacture a longer fight.
+const WORLD_BOSS_HEALTH_MULTIPLIER := 9.6
 var _quick_templates: Dictionary = {}
 var _templates_loaded := false
 
@@ -112,7 +117,7 @@ func _entry_denial(activity: String) -> String:
 		return "Đã hết 3 lượt Emp hôm nay. Lượt mới vào 0 giờ (giờ Việt Nam)."
 	if activity == "world_boss" and int(balance.branches) <= 0:
 		return "Cần 1 Bloody Branch nhặt được trong Phiêu lưu để săn World Boss."
-	if Rewards.remaining_payouts(Save.data, activity, Rewards.utc_day()) <= 0:
+	if Rewards.remaining_payouts(Save.data, activity, Rewards.day_for(activity)) <= 0:
 		return "Đã hết lượt nhận thưởng của hoạt động hôm nay. Chưa tiêu hao lượt hay Bloody Branch."
 	return ""
 
@@ -366,6 +371,9 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 			_say("Boss hoặc bản đồ gốc chưa sẵn sàng.")
 			return false
 		roster = RaidPhases.resolve(chosen_boss)
+		if not BossProfiles.valid(chosen_boss, GameData.RAIDS[chosen_boss]):
+			_say("Bộ kỹ năng boss chưa khớp client. Chưa tiêu hao Bloody Branch.")
+			return false
 		if roster.is_empty():
 			_say("Đội quái hộ vệ của boss chưa sẵn sàng. Chưa tiêu hao Bloody Branch.")
 			return false
@@ -390,7 +398,7 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 	_quick_class = launch_class
 	_build_index = -1 if temporary else build_index
 	_build_signature = "" if temporary else var_to_str(builds[build_index])
-	token = Rewards.new_token()
+	token = Rewards.new_token(-1, activity)
 	_finished = false
 	_aborted = false
 	last_receipt = {}
@@ -606,6 +614,24 @@ func _start_festival() -> void:
 	_launching = false
 	_apply_bot_builds(w)
 	_say("Emp · 60 giây · Phá càng nhiều Emperium càng tốt. Mỗi mục tiêu cho 10 điểm, tối đa 100 điểm/trận.")
+	if is_instance_valid(w.festival):
+		_emp_ready.call_deferred(w.festival)
+
+func _emp_ready(fest: Node) -> void:
+	var w: World = _world()
+	if is_instance_valid(fest) and is_instance_valid(w) and is_current("festival") and fest.state == "prep":
+		w.menus.show_festival_ready(fest)
+
+func emp_rebirth(fest: Node) -> void:
+	if not is_instance_valid(fest) or not is_current("festival") or fest.state != "fight":
+		return
+	fest.set_meta("svv_emp_rebirthing", true)
+	Emp.telegraph(fest)
+	fest._send(["svv_target", fest._spot])
+	await get_tree().create_timer(0.9, false).timeout
+	if is_instance_valid(fest) and is_current("festival") and fest.state == "fight" and float(fest.left) > 0.0:
+		fest.set_meta("svv_emp_rebirthing", false)
+		fest._rise()
 
 func _start_boss() -> void:
 	var w: World = _world()
@@ -658,6 +684,7 @@ func _start_boss() -> void:
 	w.quest.skip()
 	w.raid.mvp = boss_id
 	w.raid.data = (GameData.RAIDS[boss_id] as Dictionary).duplicate(true)
+	BossProfiles.configure(boss_id, w.raid.data)
 	w.raid.color = w.raid.data.color
 	w.raid._enter()
 	_say("World Boss · 3 giai đoạn · 240 giây · Hạ đệ để phá khiên.")
@@ -1070,7 +1097,14 @@ func _display_raid_notice(message: String) -> void:
 	var width: float = minf(420.0, maxf(180.0, screen.x - 24.0))
 	_raid_label.custom_minimum_size.x = width - 16.0
 	_raid_label.text = message
-	_raid_banner.position = Vector2((screen.x - width) * 0.5, minf(94.0, screen.y * 0.19))
+	_raid_banner.custom_minimum_size.x = width
+	_raid_banner.size = Vector2(width, 0.0)
+	_raid_banner.reset_size()
+	var height: float = maxf(48.0, _raid_banner.get_combined_minimum_size().y)
+	# Keep native boss HP, cast announcements and the boss itself visible.
+	# The objective strip sits above the bottom skill controls instead.
+	var bottom_gap: float = maxf(90.0, screen.y * 0.11)
+	_raid_banner.position = Vector2((screen.x - width) * 0.5, maxf(94.0, screen.y - bottom_gap - height))
 	_raid_banner.show()
 
 func _update_raid_banner(w: World, delta: float) -> void:
@@ -1078,7 +1112,15 @@ func _update_raid_banner(w: World, delta: float) -> void:
 	if _raid_notice_clock < 0.25:
 		return
 	_raid_notice_clock = 0.0
-	var message: String = _raid_phases.rules.text() + "\nGiáp raid · Còn %d giây" % ceili(_fight_left)
+	var phase_rules = _raid_phases.rules
+	var objective := "Giao chiến"
+	if phase_rules.state in ["warning", "spawning"]:
+		objective = "Dựng khiên · Gọi đệ: %ds" % ceili(phase_rules.warning_left)
+	elif phase_rules.state == "shield":
+		objective = "Phá khiên · Còn %d hộ vệ" % phase_rules.remaining
+	elif phase_rules.phase == 3:
+		objective = "Cuồng nộ · %d viện binh" % phase_rules.remaining
+	var message: String = "%d/3 · %ds · %s\n%s" % [phase_rules.phase, ceili(_fight_left), objective, BossProfiles.hint(boss_id, w.raid)]
 	_display_raid_notice(message)
 	if message != _raid_notice and w.net.is_host():
 		for id in _expected_peers:

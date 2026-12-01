@@ -1,7 +1,7 @@
 extends RefCounted
 ## Bounded manual LAN signaling. No saved profile, Internet directory or ICE service.
 const PREFIX := "SVVWIFI1."
-const PROTOCOL := "svv-native-0213-v1"
+const PROTOCOL := "svv-native-0213-v2"
 const MAX_CODE := 98000
 const MAX_JSON := 72000
 const TTL := 120

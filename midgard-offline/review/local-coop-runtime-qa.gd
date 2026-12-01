@@ -77,15 +77,21 @@ func _run() -> void:
 			Save.set_setting(SVVCoopActivities.ENTRY_KEY, {"day": SVVCoopActivities.Entry.today(), "emp": 0, "branches": 1, "last_token": ""})
 			Save.flush()
 		check(SVVLocalCoop.create_room(), "create_room")
-		check(SVVLocalCoop.invite(), "create_invitation")
-		check(await wait_for(func(): return not SVVLocalCoop.output_code.is_empty()), "offer_gathered")
-		if SVVLocalCoop.output_code.is_empty():
-			get_tree().quit(1)
-			return
-		write_file("offer.txt", SVVLocalCoop.output_code)
-		check(await wait_for(func(): return FileAccess.file_exists(folder.path_join("answer.txt"))), "answer_received")
-		check(SVVLocalCoop.accept_answer(read_file("answer.txt")), "accept_reply")
-		check(not SVVLocalCoop.accept_answer(read_file("answer.txt")), "reply_single_use")
+		if OS.get_cmdline_user_args().has("--six-digit-pairing"):
+			check(SVVLocalCoop.lan.hosting() and SVVLocalCoop.Lan.valid_code(SVVLocalCoop.lan.code), "native_host_six_digits")
+			# Only these six characters stand in for the user's input. No SDP,
+			# IP address or answer is exchanged through the fixture files.
+			write_file("room-six.txt", SVVLocalCoop.lan.code)
+		else:
+			check(SVVLocalCoop.invite(), "create_invitation")
+			check(await wait_for(func(): return not SVVLocalCoop.output_code.is_empty()), "offer_gathered")
+			if SVVLocalCoop.output_code.is_empty():
+				get_tree().quit(1)
+				return
+			write_file("offer.txt", SVVLocalCoop.output_code)
+			check(await wait_for(func(): return FileAccess.file_exists(folder.path_join("answer.txt"))), "answer_received")
+			check(SVVLocalCoop.accept_answer(read_file("answer.txt")), "accept_reply")
+			check(not SVVLocalCoop.accept_answer(read_file("answer.txt")), "reply_single_use")
 		check(await wait_for(func(): return world.net.ready_peers().size() == 1), "native_hello_roster")
 		if world.net.ready_peers().is_empty():
 			diagnostics()
@@ -99,13 +105,17 @@ func _run() -> void:
 			check(await wait_for(func(): return world.net.tower_ready(), 60), "guest_own_build_ready")
 			SVVCoopActivities._launch()
 	else:
-		check(await wait_for(func(): return FileAccess.file_exists(folder.path_join("offer.txt"))), "offer_received")
-		check(SVVLocalCoop.join_offer(read_file("offer.txt")), "join_offer")
-		check(await wait_for(func(): return not SVVLocalCoop.output_code.is_empty()), "answer_gathered")
-		if SVVLocalCoop.output_code.is_empty():
-			get_tree().quit(1)
-			return
-		write_file("answer.txt", SVVLocalCoop.output_code)
+		if OS.get_cmdline_user_args().has("--six-digit-pairing"):
+			check(await wait_for(func(): return FileAccess.file_exists(folder.path_join("room-six.txt"))), "six_digits_received")
+			check(SVVLocalCoop.join_short(read_file("room-six.txt")), "join_with_six_digits_only")
+		else:
+			check(await wait_for(func(): return FileAccess.file_exists(folder.path_join("offer.txt"))), "offer_received")
+			check(SVVLocalCoop.join_offer(read_file("offer.txt")), "join_offer")
+			check(await wait_for(func(): return not SVVLocalCoop.output_code.is_empty()), "answer_gathered")
+			if SVVLocalCoop.output_code.is_empty():
+				get_tree().quit(1)
+				return
+			write_file("answer.txt", SVVLocalCoop.output_code)
 		check(await wait_for(func(): return world.net.mode == "client" and world.net._welcomed), "native_welcome")
 		if not world.net._welcomed:
 			diagnostics()

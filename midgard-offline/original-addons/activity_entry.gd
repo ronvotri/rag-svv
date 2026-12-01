@@ -4,14 +4,17 @@ const KEY := "svv_activity_entry_v1"
 const EMP_DAILY_LIMIT := 3
 const MAX_BRANCHES := 9999
 
-static func today() -> int:
+static func today(unix_time: int = -1) -> int:
 	# Vietnam time midnight, independent of OS timezone settings.
-	return int((int(Time.get_unix_time_from_system()) + 7 * 3600) / 86400)
+	var now: int = int(Time.get_unix_time_from_system()) if unix_time < 0 else unix_time
+	return int((now + 7 * 3600) / 86400)
 
 static func _whole(value: Variant, minimum: int, maximum: int) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value) == floorf(float(value)) and float(value) >= minimum and float(value) <= maximum
 
 static func state(profile: Dictionary, day: int) -> Dictionary:
+	if day < 0 or day > 0x7fffffff:
+		return {}
 	var settings: Variant = profile.get("settings")
 	if not settings is Dictionary:
 		return {}

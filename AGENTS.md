@@ -6,6 +6,8 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ### Bàn giao Codex — ưu tiên hiện hành từ 2026-12-01
 
+- Wave 43 local đang làm trên `work/wave42-local-gameplay`; đọc `midgard-offline/docs/WAVE43_LOCAL_GAMEPLAY.md` để tiếp tục từ checkpoint, không suy ra hoàn thiện từ commit/build. Chỉ dùng client Godot gốc và profile QA riêng. Người dùng chốt co-op offline bằng mã 6 chữ số trên native, World Boss luôn cần Bloody Branch, và muốn auto-update PC/Android SAU khi gameplay ổn (xem `PLANNED_CLIENT_UPDATES.md`). Không public deploy trước khi duyệt bản chơi thử.
+
 - Chủ dự án yêu cầu chuyển phần hoàn thiện gameplay sang Codex tại máy cục bộ, thay cho vòng sửa thử qua Cloud. Chỉ dẫn cũ ưu tiên Cloud ở dưới là lịch sử, không ghi đè yêu cầu mới.
 - Đọc ngay `midgard-offline/docs/CODEX_HANDOFF_WAVE42.md` và `midgard-offline/docs/CODEX_PROMPT_WAVE42.md`. Mốc mã đã kiểm thử: `4050cac33e43961011ba8f02c4c5bdbae18c12f6`, nhánh `feature/activity-balance-wave42`. Nhánh bàn giao tách riêng chỉ thêm tài liệu.
 - Tập trung chơi thử client Godot gốc, tìm nguyên nhân và sửa gameplay, không chạy lại nhiều vòng Cloud chỉ để báo PASS. Không lấy `release/ragnarok-web` (bản public cũ) làm nền thay cho Wave 42. Không dùng prototype HTML/JS.

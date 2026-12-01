@@ -2,7 +2,7 @@ extends RefCounted
 ## Authored local rewards. The caller must attest an actual native battle result;
 ## this is not a service endpoint, RPC handler or anti-cheat system.
 const KEY := "svv_coop_rewards_v1"
-const SCHEMA := 1
+const SCHEMA := 2
 const DAY_SECONDS := 86400
 const DAILY_PAID_RUNS := 5
 const MAX_BALANCE := 2147483647
@@ -22,8 +22,15 @@ static func utc_day(unix_time: int = -1) -> int:
 	return int((int(Time.get_unix_time_from_system()) if unix_time < 0 else unix_time) / DAY_SECONDS)
 
 
-static func new_token(unix_time: int = -1) -> String:
-	return "%08x" % utc_day(unix_time) + Crypto.new().generate_random_bytes(12).hex_encode()
+static func day_for(activity: String, unix_time: int = -1) -> int:
+	var now: int = int(Time.get_unix_time_from_system()) if unix_time < 0 else unix_time
+	# Emp admission and rewards reset together at midnight Vietnam time.
+	# The World Boss reward calendar remains UTC, as in existing releases.
+	return int((now + (7 * 3600 if activity == "festival" else 0)) / DAY_SECONDS)
+
+
+static func new_token(unix_time: int = -1, activity: String = "") -> String:
+	return "%08x" % day_for(activity, unix_time) + Crypto.new().generate_random_bytes(12).hex_encode()
 
 
 static func _whole(value: Variant, low: int = 0, high: int = MAX_BALANCE) -> bool:
@@ -65,23 +72,34 @@ static func _valid_result(activity: String, result: Dictionary) -> bool:
 	return false
 
 
-static func _valid_ledger(ledger: Dictionary, day: int) -> bool:
+static func _valid_ledger(ledger: Dictionary, day: int, selected_activity: String = "") -> bool:
 	if ledger.is_empty():
 		return true
-	if ledger.get("schema") != SCHEMA or not _whole(ledger.get("latest_day"), 0, 0x7fffffff):
+	if ledger.get("schema") not in [1, SCHEMA] or not _whole(ledger.get("latest_day"), 0, 0x7fffffff):
 		return false
-	if int(ledger.latest_day) > day or not ledger.get("days") is Dictionary or ledger.days.size() > 2:
+	var legacy: bool = int(ledger.schema) == 1
+	var raw_latest: Variant = {"festival": int(ledger.latest_day), "world_boss": int(ledger.latest_day)} if legacy else ledger.get("latest_days", {})
+	if not raw_latest is Dictionary:
+		return false
+	var latest: Dictionary = raw_latest
+	if latest.size() != 2 or not ACTIVITIES.all(func(key): return _whole(latest.get(key), 0, 0x7fffffff)):
+		return false
+	if int(ledger.latest_day) != maxi(int(latest.festival), int(latest.world_boss)):
+		return false
+	if (int(ledger.latest_day) > day if selected_activity.is_empty() else int(latest.get(selected_activity, 0)) > day):
+		return false
+	if not ledger.get("days") is Dictionary or ledger.days.size() > (2 if legacy else 4):
 		return false
 	var seen: Dictionary = {}
 	for date in ledger.days:
-		if not date is String or not date.is_valid_int() or str(int(date)) != date:
+		if not date is String or not date.is_valid_int() or str(int(date)) != date or int(date) < 0:
 			return false
 		var bucket: Variant = ledger.days[date]
-		if not bucket is Dictionary or bucket.size() > 2 or int(date) > int(ledger.latest_day):
+		if not bucket is Dictionary or bucket.size() > 2:
 			return false
 		for activity in bucket:
 			var row: Variant = bucket[activity]
-			if not ACTIVITIES.has(activity) or not row is Dictionary or not _whole(row.get("count"), 0, DAILY_PAID_RUNS):
+			if not ACTIVITIES.has(activity) or int(date) > int(latest.get(activity, -1)) or not row is Dictionary or not _whole(row.get("count"), 0, DAILY_PAID_RUNS):
 				return false
 			if not row.get("tokens") is Array or row.tokens.size() != int(row.count):
 				return false
@@ -105,7 +123,7 @@ static func remaining_payouts(profile: Dictionary, activity: String, day: int) -
 	if not ACTIVITIES.has(activity) or not settings is Dictionary:
 		return 0
 	var ledger: Variant = settings.get(KEY, {})
-	if not ledger is Dictionary or not _valid_ledger(ledger, day):
+	if not ledger is Dictionary or not _valid_ledger(ledger, day, activity):
 		return 0
 	if ledger.is_empty():
 		return DAILY_PAID_RUNS
@@ -177,18 +195,29 @@ static func plan(profile: Dictionary, activity: String, token: String, result: D
 	if not profile.get("settings") is Dictionary or not _whole(profile.get("zeny")):
 		return _reject("invalid_profile")
 	var raw: Variant = profile.settings.get(KEY, {})
-	if not raw is Dictionary or not _valid_ledger(raw, day):
+	if not raw is Dictionary or not _valid_ledger(raw, day, activity):
 		return _reject("invalid_ledger_or_clock_back")
-	var ledger: Dictionary = raw.duplicate(true) if not raw.is_empty() else {"schema": SCHEMA, "latest_day": day, "days": {}}
+	var ledger: Dictionary = raw.duplicate(true) if not raw.is_empty() else {"schema": SCHEMA, "latest_day": day, "latest_days": {"festival": 0, "world_boss": 0}, "days": {}}
+	if int(ledger.schema) == 1:
+		# Do not erase or move legacy claims: a token's old UTC start day has
+		# no hour with which to reconstruct its Vietnam date. Old pending
+		# tokens may still settle once under their original date.
+		ledger["latest_days"] = {"festival": int(ledger.latest_day), "world_boss": int(ledger.latest_day)}
+		ledger.schema = SCHEMA
 	for bucket in ledger.days.values():
 		for row in bucket.values():
 			if row.tokens.has(token):
 				return _reject("already_settled")
-	# Keep at most current + previous UTC day. Older invitations cannot settle.
+	# Retain two dates PER activity. Emp can already be tomorrow while a
+	# previous-UTC-day boss token is still valid. Pruning entire date buckets
+	# here would remove the boss receipt and allow a duplicate payout.
 	for date in ledger.days.keys():
 		if int(date) < day - 1:
+			ledger.days[date].erase(activity)
+		if ledger.days[date].is_empty():
 			ledger.days.erase(date)
-	ledger.latest_day = day
+	ledger.latest_days[activity] = day
+	ledger.latest_day = maxi(int(ledger.latest_days.festival), int(ledger.latest_days.world_boss))
 	var date: String = str(issued_day)
 	var bucket: Dictionary = ledger.days.get(date, {})
 	var row: Dictionary = bucket.get(activity, {"count": 0, "tokens": []})
@@ -241,7 +270,7 @@ static func settle(save: Node, activity: String, token: String, result: Dictiona
 	if save.get("_dirty") == true or not save.get("data") is Dictionary:
 		return _reject("save_not_ready")
 	var previous: Dictionary = save.get("data").duplicate(true)
-	var transaction: Dictionary = plan(previous, activity, token, result, utc_day(unix_time))
+	var transaction: Dictionary = plan(previous, activity, token, result, day_for(activity, unix_time))
 	if not transaction.get("ok", false):
 		return transaction
 	save.set("data", transaction.profile)

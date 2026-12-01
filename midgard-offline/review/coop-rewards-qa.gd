@@ -142,8 +142,59 @@ func _run() -> void:
 	_check(not Rules.plan(corrupt, "festival", _token(DAY, 14), _festival(), DAY).ok, "corrupt_ledger_rejected")
 	var generated: String = Rules.new_token(DAY * 86400)
 	_check(generated.length() == 32 and Rules.plan(profile, "festival", generated, _festival(), DAY).ok, "generated_token_accepted")
+	# Vietnam midnight is 17:00 UTC. The six host Emp entries either side
+	# must not share one reward bucket, while Boss remains on the UTC day.
+	var before_vn_midnight: int = DAY * 86400 + 17 * 3600 - 1
+	var after_vn_midnight: int = before_vn_midnight + 1
+	_check(Rules.day_for("festival", before_vn_midnight) == DAY and Rules.day_for("festival", after_vn_midnight) == DAY + 1, "emp_reward_calendar_vietnam_midnight")
+	_check(Rules.day_for("world_boss", before_vn_midnight) == DAY and Rules.day_for("world_boss", after_vn_midnight) == DAY, "boss_reward_calendar_stays_utc")
+	var calendar_profile: Dictionary = _profile()
+	for i in range(3):
+		var run_before: Dictionary = Rules.plan(calendar_profile, "festival", _token(DAY, 200 + i), _festival(), DAY)
+		_check(run_before.get("ok", false), "three_emp_before_vn_midnight_" + str(i))
+		calendar_profile = run_before.profile
+	for i in range(3):
+		var run_after: Dictionary = Rules.plan(calendar_profile, "festival", _token(DAY + 1, 210 + i), _festival(), DAY + 1)
+		_check(run_after.get("ok", false) and run_after.reward.kind == ("first_daily" if i == 0 else "repeat"), "three_emp_after_vn_midnight_" + str(i))
+		calendar_profile = run_after.profile
+	_check(Rules.remaining_payouts(calendar_profile, "world_boss", DAY) == 5, "emp_new_day_does_not_look_like_boss_clock_rollback")
+	_check(not Rules.plan(calendar_profile, "festival", _token(DAY, 220), _festival(), DAY).ok, "emp_clock_rollback_still_rejected")
+	var vn_token: String = Rules.new_token(after_vn_midnight, "festival")
+	var utc_token: String = Rules.new_token(after_vn_midnight, "world_boss")
+	_check(vn_token.substr(0, 8).hex_to_int() == DAY + 1 and utc_token.substr(0, 8).hex_to_int() == DAY, "new_token_uses_activity_calendar")
+	# Schema 1 used UTC for both activities. Preserve all claims verbatim;
+	# never delete a still-valid yesterday-UTC boss receipt during Emp rollover.
+	var legacy: Dictionary = _profile()
+	var legacy_boss_token: String = _token(DAY - 1, 300)
+	var legacy_emp_token: String = _token(DAY, 301)
+	legacy.settings[Rules.KEY] = {"schema": 1, "latest_day": DAY, "days": {
+		str(DAY - 1): {"world_boss": {"count": 1, "tokens": [legacy_boss_token]}},
+		str(DAY): {"festival": {"count": 1, "tokens": [legacy_emp_token]}}}}
+	var migrated: Dictionary = Rules.plan(legacy, "festival", _token(DAY + 1, 302), _festival(), DAY + 1)
+	_check(migrated.get("ok", false) and migrated.profile.settings[Rules.KEY].schema == Rules.SCHEMA, "legacy_ledger_upgraded_on_successful_transaction")
+	_check(legacy.settings[Rules.KEY].schema == 1 and not legacy.settings[Rules.KEY].has("latest_days"), "legacy_input_unchanged")
+	_check(migrated.profile.settings[Rules.KEY].days[str(DAY - 1)].world_boss.tokens.has(legacy_boss_token), "emp_prune_keeps_previous_utc_boss_receipt")
+	_check(Rules.plan(migrated.profile, "world_boss", legacy_boss_token, _boss(), DAY).reason == "already_settled", "legacy_boss_replay_rejected_after_emp_rollover")
+	_check(Rules.plan(migrated.profile, "festival", legacy_emp_token, _festival(), DAY + 1).reason == "already_settled", "legacy_emp_replay_rejected_after_migration")
+	var mixed_boss: Dictionary = Rules.plan(migrated.profile, "world_boss", _token(DAY, 303), _boss(), DAY)
+	_check(mixed_boss.get("ok", false) and mixed_boss.profile.settings[Rules.KEY].latest_days.festival == DAY + 1 and mixed_boss.profile.settings[Rules.KEY].latest_days.world_boss == DAY, "independent_calendar_high_water_marks")
+	var pending_legacy: Dictionary = Rules.plan(migrated.profile, "festival", _token(DAY, 304), _festival(), DAY + 1)
+	_check(pending_legacy.get("ok", false) and pending_legacy.day == DAY, "pending_legacy_token_preserves_start_date_once")
+	_check(Rules.plan(pending_legacy.profile, "festival", _token(DAY, 304), _festival(), DAY + 1).reason == "already_settled", "pending_legacy_token_not_paid_twice")
+	for malformed_latest in ["future", 5, {"festival": "1", "world_boss": DAY}, {"festival": -1, "world_boss": DAY}]:
+		var invalid_ledger: Dictionary = migrated.profile.duplicate(true)
+		invalid_ledger.settings[Rules.KEY].latest_days = malformed_latest
+		_check(not Rules.plan(invalid_ledger, "festival", _token(DAY + 1, 305), _festival(), DAY + 1).ok, "malformed_calendar_ledger_fails_closed_" + str(typeof(malformed_latest)))
 	var save := SaveDouble.new()
 	root.add_child(save)
+	save.data = legacy.duplicate(true)
+	save.stored = save.data.duplicate(true)
+	save.fail_flush = true
+	var failed_migration: Dictionary = Rules.settle(save, "festival", _token(DAY + 1, 306), _festival(), after_vn_midnight)
+	_check(not failed_migration.ok and failed_migration.reason == "save_failed" and save.data == legacy and save.stored == legacy, "failed_calendar_migration_keeps_legacy_wallet_and_receipts")
+	save.fail_flush = false
+	var migrated_settlement: Dictionary = Rules.settle(save, "festival", _token(DAY + 1, 306), _festival(), after_vn_midnight)
+	_check(migrated_settlement.get("ok", false) and save.stored.settings[Rules.KEY].schema == Rules.SCHEMA and save.stored.settings[Rules.KEY].days[str(DAY - 1)].world_boss.tokens.has(legacy_boss_token), "calendar_migration_and_new_reward_flush_together")
 	save.data = profile.duplicate(true)
 	var settled: Dictionary = Rules.settle(save, "festival", _token(DAY, 15), _festival(), DAY * 86400)
 	_check(settled.get("ok", false) and save.stored.zeny == 16234 and save.stored.settings[Rules.KEY].days[str(DAY)].festival.tokens.has(_token(DAY, 15)), "transaction_wallet_and_receipt_same_flush")

@@ -51,7 +51,12 @@ class NativeGameplayAcceptance(unittest.TestCase):
         boss = source[source.index('func _start_boss('):source.index('func network_start_info(')]
         self.assertLess(festival.index('_charge_entry(w)'), festival.index('w.start_festival('))
         self.assertLess(boss.index('_charge_entry(w)'), boss.index('w.start_run('))
-        self.assertIn('WORLD_BOSS_HEALTH_MULTIPLIER := 12.0', source)
+        multiplier = float(re.search(r'WORLD_BOSS_HEALTH_MULTIPLIER := ([0-9.]+)', source).group(1))
+        # Removing the native 0.8 gentle-HP discount must preserve effective
+        # health, rather than inflate it merely to prolong the encounter.
+        self.assertAlmostEqual(multiplier, 12.0 * 0.8)
+        patch = (ROOT / 'tools/patch-local-activity-gameplay.py').read_text(encoding='utf-8')
+        self.assertIn('and not SVVCoopActivities.is_current("world_boss")', patch)
 
     def test_acceptance_observes_combat_without_faking_enemy_damage_or_time(self):
         source = (ROOT / 'review/native-activity-gameplay-qa.gd').read_text(encoding='utf-8')
