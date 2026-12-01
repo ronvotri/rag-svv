@@ -142,6 +142,8 @@ def main():
                         prepare_steps.append(line.strip().split()[-1])
                     if line.strip() == "SVV_NATIVE_BRANCH_FIXTURE_REMOVED":
                         branch_fixture_removed = True
+                    if line.startswith("SVV_SKILL_DESCRIPTION_REVIEW "):
+                        report["skill_description_review"] = json.loads(line.split(" ", 1)[1])
                     if line.startswith("SVV_RAID_STATS_CONTRACT "):
                         try:
                             contract = json.loads(line.split(" ", 1)[1])

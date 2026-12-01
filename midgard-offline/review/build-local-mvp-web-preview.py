@@ -140,8 +140,9 @@ def build(args):
         cloud.configure_android_texture_import(project)
         cloud.seed_cache(recovered, project)
         print("LOCAL_MVP_PREPARE_STEP localization", flush=True)
-        load("localize_original").localize(project, ROOT / "patches/vi-ui.json",
+        localization_report = load("localize_original").localize(project, ROOT / "patches/vi-ui.json",
                                            args.fonts / "NotoSans-Regular.ttf", args.fonts / "NotoSans-Bold.ttf")
+        print("SVV_SKILL_DESCRIPTION_REVIEW " + json.dumps(localization_report["skill_description_review"]), flush=True)
         shutil.copyfile(args.fonts / "OFL.txt", project / "assets/ro/fonts/NotoSans-OFL.txt")
         print("LOCAL_MVP_PREPARE_STEP preview_config", flush=True)
         configure_preview(project, native_destinations=candidate)
