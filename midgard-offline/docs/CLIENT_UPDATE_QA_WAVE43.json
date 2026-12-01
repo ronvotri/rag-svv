@@ -33,5 +33,14 @@
   "export_and_save_portability_unit_tests": 16,
   "public_deploy": false,
   "physical_android_test": false,
-  "real_installed_save_upgrade_test": false
+  "real_installed_save_upgrade_test": false,
+  "native_pc_export": {
+    "exit_code": 0,
+    "sequence": 243001,
+    "package_size": 648400368,
+    "package_sha256": "ef9d81a9f049961eaac9abfd09947e9b1b538668e66565ebd1cb48050d92172b",
+    "master_signature_install_verified": true,
+    "actual_ui": "Opened standalone through VotriValley.exe, entered Prontera, Options/Game/update dialog displayed current version and quiet no-release status.",
+    "public_release": false
+  }
 }

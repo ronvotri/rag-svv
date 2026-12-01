@@ -81,6 +81,18 @@ updates-windows.json or updates-android.json in ronvotri/rag-svv. A draft/prerel
 is not the stable feed. Until this release exists, the check may return 404 and
 play remains available. No original login/service/updater is enabled.
 
+## Local standalone PC preview
+
+Open work/client-updates/PC-Preview/VotriValley.exe. This is a real exported
+Windows client, not a Godot editor launch. Initial signed package installation
+succeeded using the pinned release identity. Actual UI was opened through the
+launcher, Prontera loaded, and Options → Game → Cập nhật game displayed version
+0.2.13-vv43-preview1 and the no-release/offline message. Startup acknowledgement
+was consumed, with no update-error.txt. The player preview save directory remains
+work/wave43/play-preview-user. Package SHA-256 and size are in
+CLIENT_UPDATE_QA_WAVE43.json. This does not prove an old installed build/save
+upgrade or a real remote version-to-version game download; those remain acceptance.
+
 ## Evidence and remaining acceptance
 
 - Actual compiled .NET launcher with a tiny native fixture: 14 checks passed,
@@ -88,6 +100,8 @@ play remains available. No original login/service/updater is enabled.
   after rollback, invalid signatures, truncated ZIP, traversal/protected paths,
   unchanged pointer after rejection and an unchanged save canary.
   Local report: work/client-updates/qa-cb578ddd57/report.json.
+  The same fixture can run in GitHub Actions via native-client-updater-qa.yml
+  (manual dispatch or updater pull request; no real signing key or publish).
 - Godot 4.7.2 native updater node and manifest: 12 checks passed for valid/invalid
   signatures, platform, completed/partial download, offline idle and safe-world
   install guard. Local log: work/client-updates/manifest-qa/result.log.

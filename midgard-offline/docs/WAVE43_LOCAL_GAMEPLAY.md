@@ -120,3 +120,15 @@ regression; local Web gameplay/cache checks; produce the concrete PC preview.
 Real phone, physical controller and two-device Wi-Fi measurements remain
 separate hardware acceptance. Natural Bloody Branch rates and cross-crash
 pickup identity are not proven. Do not claim the whole game is complete.
+
+
+## Native updater follow-up — 01/12/2026
+
+At owner request, signed PC/Android update source was added at edc8994. A standalone
+PC preview now exists at work/client-updates/PC-Preview/VotriValley.exe, using the
+same isolated play-preview-user save folder. It was actually opened through its
+launcher; Prontera and Options/Game/update dialog were observed. See
+PLANNED_CLIENT_UPDATES.md and CLIENT_UPDATE_QA_WAVE43.json for reproduction,
+signing boundaries and remaining Android/real-save upgrade acceptance. The older
+CHOI_PC_WAVE43.cmd above still opens the retained project. No public update feed
+or Web deployment was activated, and gameplay matrix was not repeated.
