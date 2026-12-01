@@ -1,7 +1,7 @@
 name: Wave 35 - 0.2.13 Web candidate
 on:
   push:
-    branches: [feature/wave35-native-upstream-0213, feature/offline-wifi-coop, feature/ui-polish-wave36, feature/town-ui-final-wave37, feature/coop-ui-wave38, feature/quick-party-wave39, feature/boss-cards-wave40, feature/activity-progression-wave40, feature/activity-balance-wave42]
+    branches: [feature/wave35-native-upstream-0213, feature/offline-wifi-coop, feature/ui-polish-wave36, feature/town-ui-final-wave37, feature/coop-ui-wave38, feature/quick-party-wave39, feature/boss-cards-wave40, feature/activity-progression-wave40, feature/activity-balance-wave42, feature/support-menu-skill-vi-wave44]
     paths:
       - 'midgard-offline/review/**'
       - 'midgard-offline/tools/**'
@@ -19,6 +19,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   candidate:
+    # GitHub requires contents:write for an authenticated draft release asset.
+    # Checkout does not persist credentials; GH_TOKEN is scoped to the fetch step.
+    # This candidate job has no production deploy or release publishing step.
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -40,7 +45,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y xvfb
+      - name: Retrieve pinned original client from authenticated draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python midgard-offline/tools/fetch-build-input.py
       - name: Build isolated direct-base candidate with native gameplay acceptance
+        env:
+          SVV_PINNED_PCK: ${{ github.workspace }}/midgard-offline/work/pinned-input/source-0213.pck
         run: python midgard-offline/review/run-web-export-probe.py --upstream-candidate --retain-pages midgard-offline/work/cloud/candidate-pages
       - name: Install compatible Chromium runtime
         run: |

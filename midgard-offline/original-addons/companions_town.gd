@@ -37,13 +37,17 @@ const NPC_LOOK := {
 	# Keep portraits authoritative. Native wardrobe/gear remain separate
 	# review choices: no guessed equipment IDs or unrelated class changes.
 	"acolyte": {"gender": "f", "hair": 9, "hair_color": 1, "cloth": 6, "headgear": "", "target_hair": "golden blonde", "target_outfit": "white gold violet cleric; long hair and mitre"},
-	"gunslinger": {"gender": "m", "hair": 7, "hair_color": 1},
-	"taekwon": {"gender": "m", "hair": 8, "hair_color": 2},
+	"gunslinger": {"gender": "m", "hair": 7, "hair_color": 8},
+	"taekwon": {"gender": "m", "hair": 8, "hair_color": 7},
 	"swordsman": {"gender": "m", "hair": 6, "hair_color": 8, "cloth": 0, "headgear": "", "target_hair": "red", "target_outfit": "silver armor and red scarf; spiky hair"},
 	"mage": {"gender": "f", "hair": 7, "hair_color": 2, "cloth": 6, "headgear": "", "target_hair": "violet", "target_outfit": "violet gold robe and wide witch hat; long hair"},
 	"archer": {"gender": "f", "hair": 2, "hair_color": 1, "cloth": 1, "headgear": "", "target_hair": "golden blonde", "target_outfit": "brown leather archer; short hair and bow"},
 	"thief": {"gender": "m", "hair": 7, "hair_color": 7, "cloth": 5, "headgear": "", "target_hair": "dark", "target_outfit": "dark hooded cloak; dark hair"},
 	"merchant": {"gender": "m", "hair": 5, "hair_color": 3, "cloth": 3, "headgear": "", "target_hair": "brown", "target_outfit": "brown cap and red scarf; cream shirt, satchel"},
+	# Portrait-based preferences; native assets/palettes must resolve before use.
+	"novice": {"gender": "m", "hair": 3, "hair_color": 3},
+	"ninja": {"gender": "f", "hair": 10, "hair_color": 2},
+	"doram": {"gender": "f", "hair": 11, "hair_color": 0},
 }
 
 const NPC_GREETINGS := {
@@ -275,7 +279,7 @@ func _spawn_in_town(parent: Node3D) -> void:
 # Resolve in a fixed order, independent of NPC spawn/retry order.
 func _resolved_look(job: String) -> Dictionary:
 	var used: Dictionary = {}
-	var roster := ["acolyte", "swordsman", "mage", "archer", "thief", "merchant", "gunslinger", "taekwon"]
+	var roster := ["acolyte", "swordsman", "mage", "archer", "thief", "merchant", "gunslinger", "taekwon", "novice", "ninja", "doram"]
 	for current in roster:
 		var style: Dictionary = NPC_LOOK[current]
 		var gender: String = str(style["gender"])
@@ -306,6 +310,23 @@ func _resolved_look(job: String) -> Dictionary:
 				gear = ""
 			return {"gender": gender, "hair": hair_id_chosen, "hair_color": color, "cloth": int(style.get("cloth", 0)), "headgear": gear, "head_key": chosen, "preferred_head": hair_id_chosen == preferred}
 	return {}
+
+
+# Party visual callers can reuse this identity without changing combat gear,
+# class data, recruitment or the saved class-only roster.
+func friend_look(job: String, native_look: Dictionary) -> Dictionary:
+	if not NPC_LOOK.has(job):
+		return native_look
+	var result: Dictionary = native_look.duplicate(true)
+	var identity: Dictionary = _resolved_look(job)
+	if identity.is_empty():
+		# Never replace a female portrait with a male default simply because
+		# a preferred native head is missing. Keep other native fields intact.
+		result["gender"] = str(NPC_LOOK[job]["gender"])
+		return result
+	for key in ["gender", "hair", "hair_color", "cloth"]:
+		result[key] = identity[key]
+	return result
 
 
 func _composed_original_sprite(job: String, sprite_id: String) -> RoSprite:

@@ -5,6 +5,26 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 
 
+# Insert immediately after the native Discord option, even on a previously
+# prepared 243003 project. Match the authored callback, not publisher code.
+DISCORD_ROW = ('\topts.append([_discord_icon(), tr("Discord"), '
+               '"Cộng đồng Votri Valley: trò chuyện và góp ý", func():\n'
+               '\t\tget_node("/root/SVVUIAccess").call("_open_discord")])\n')
+SUPPORT_ROW = ('\topts.append([get_node("/root/SVVUIAccess").call("_support_icon"), '
+               '"Ủng hộ", "Ủng hộ Votri Valley · hoàn toàn tự nguyện", func():\n'
+               '\t\tget_node("/root/SVVUIAccess").call("_open_support")])\n')
+
+
+def insert_support_row(source: str) -> str:
+    if source.count(DISCORD_ROW) != 1:
+        raise ValueError("Expected exactly one prepared Discord menu row")
+    if SUPPORT_ROW in source:
+        if source.count(SUPPORT_ROW) != 1 or DISCORD_ROW + SUPPORT_ROW not in source:
+            raise ValueError("Support menu row duplicated or misplaced")
+        return source
+    return source.replace(DISCORD_ROW, DISCORD_ROW + SUPPORT_ROW, 1)
+
+
 def apply(project: Path):
     project = project.resolve(strict=True)
     if not project.is_relative_to(ROOT / "work"):
@@ -41,7 +61,8 @@ def apply(project: Path):
             source, count = re.subn(pattern, replacement, source, count=1, flags=re.S)
             if count != 1:
                 raise ValueError("Missing native friends entry: " + name)
-        path.write_text(source, encoding="utf-8", newline="\n")
+    source = insert_support_row(source)
+    path.write_text(source, encoding="utf-8", newline="\n")
     town = project / "scripts/core/town.gd"
     source = town.read_text(encoding="utf-8")
     hook = '\t_hud.add_child(_hud_chan)\n'

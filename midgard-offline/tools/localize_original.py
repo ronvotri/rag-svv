@@ -63,6 +63,11 @@ UPGRADE_UI_KEYS_0213 = (
     "Every monster you defeat gives +1 max HP for the run, without limit: +1 per kill for the first 250 per level of the upgrade, then +3 every 10. At max: the first 1250.",
 )
 
+SKILL_UI_KEYS_WAVE44 = (
+    "Wizard passive: most of your recharge speed stops shortening cooldowns and becomes skill damage. With lots of recharge (Archmage, Freya) it hits much harder; with little, SP Recovery is better.",
+    "-3.5% cooldown, +4% skill duration and +5% Support skill effect (buffs, heals and barriers; +2.5% on what your buffs give in damage).",
+)
+
 # Some offline-only UI overrides are new strings, absent from upstream en.po.
 # Add these keys to vi.po as well so tr("Guest") does not fall back to English.
 SUPPLEMENTAL_UI_KEYS = (
@@ -84,7 +89,7 @@ SUPPLEMENTAL_UI_KEYS = (
     "Magic skills: +15% damage, +6% area and +0.4% chance to cast twice (max 25%).",
     "A recharging energy shield.",
     "Ice shards fall from the sky: they slow enemies and sometimes freeze them.",
-) + UPGRADE_UI_KEYS_0213
+) + UPGRADE_UI_KEYS_0213 + SKILL_UI_KEYS_WAVE44
 
 # Regression contract for the Collections / Sets screen reported by players.
 # These are descriptions, never names of the original Ragnarok set items.
@@ -193,6 +198,31 @@ def load_translations(dictionary, extra_dictionary=None):
     return translations
 
 
+def is_skill_description(text):
+    return (len(text) >= 24 and len(text.split()) >= 5 and
+            bool(re.search(r"\b(?:skill|passive|cooldown|recharge|damage|autocast|barrier|buff|heal|healing|attack speed|regeneration|duration|critical|status effect)s?\b", text, re.I)))
+
+
+def skill_description_review(entries, translations, preserve):
+    """Advisory review of all catalog generations, not only newly added IDs.
+    Short names are excluded; remaining prose needs human context review.
+    """
+    pattern = re.compile(r"\b(?:skill|passive|cooldown|recharge|damage|autocast|barrier|buff|healing|attack speed|regeneration|duration|critical|status effect)s?\b", re.I)
+    texts = {row.get("en") or row["id"] for row in entries}
+    matches = sorted(text for text in texts if text not in preserve
+                     and 24 <= len(text) and len(text.split()) >= 5
+                     and pattern.search(text))
+    missing = [text for text in matches if not translations.get(text) or translations[text] == text]
+    # A small review queue, not a copy of the recovered catalog. Report count
+    # separately so a bounded result cannot be mistaken for full coverage.
+    return {"candidate_prose_count": len(matches), "missing_prose_count": len(missing),
+            "review_keys": [text for text in missing if len(text) <= 420][:28],
+            "reported_keys": [{"key": key, "in_catalog": key in texts,
+                               "authored": key not in preserve and bool(translations.get(key))
+                               and translations[key] != key} for key in SKILL_UI_KEYS_WAVE44],
+            "complete_translation_claimed": False}
+
+
 def localize(project, dictionary, regular_font=None, bold_font=None, extra_dictionary=None):
     if not (project / "project.godot").is_file():
         raise ValueError("Thư mục không phải project Godot đã khôi phục.")
@@ -227,7 +257,14 @@ def localize(project, dictionary, regular_font=None, bold_font=None, extra_dicti
         output += ["msgid " + json.dumps(entry["id"], ensure_ascii=False), "msgstr " + json.dumps(vietnamese, ensure_ascii=False), ""]
     present_ids = {entry["id"] for entry in entries}
     supplemental_ui_entries = 0
-    for key in SUPPLEMENTAL_UI_KEYS:
+    # Include exact English aliases for translated combat descriptions already
+    # present in the source catalog. Some level-up cards call tr(English)
+    # instead of tr(the original Spanish msgid). Never overwrite a native ID,
+    # include names protected by GameData, or invent translations for missing keys.
+    combat_aliases = sorted({entry.get("en") for entry in entries
+                             if entry.get("en") and is_skill_description(entry["en"])
+                             and translations.get(entry["en"]) and translations[entry["en"]] != entry["en"]})
+    for key in dict.fromkeys((*SUPPLEMENTAL_UI_KEYS, *combat_aliases)):
         value = translations.get(key)
         if value is None or key in present_ids or key in preserve:
             continue
@@ -249,6 +286,7 @@ def localize(project, dictionary, regular_font=None, bold_font=None, extra_dicti
         if source:
             shutil.copyfile(source, project / "assets/ro/fonts" / name)
     report = {"catalog_entries": len(entries), "authored_vietnamese_entries": translated, "fallback_entries": len(entries)-translated, "english_fallback_entries": english_fallback, "source_language_fallback_entries": source_fallback, "complete_translation": translated + preserved == len(entries), "protected_english_entries": preserved, "protected_names_count": len(preserve), "supplemental_ui_entries": supplemental_ui_entries}
+    report["skill_description_review"] = skill_description_review(entries, translations, preserve)
     (project.parent / "localization-report.private.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
 

@@ -6,6 +6,19 @@ var toolbar: GridContainer
 var discord_button: Button
 var _discord_source: Button
 var controller_menu: AcceptDialog
+# Voluntary support details explicitly provided by the project owner.
+const SUPPORT_ACCOUNT := "0161000887445"
+const SUPPORT_BANK := "Vietcombank"
+const SUPPORT_OWNER := "Le Ngoc Hung"
+const SUPPORT_INTRO := "Đây là dự án của Votri Valley, mình làm vẫn sẽ miễn phí.\n\nNhưng nếu bạn thích những gì mình đang làm và muốn giúp mình có thêm thời gian để phát triển, sửa lỗi và làm thêm nhiều dự án mới, bạn có thể ủng hộ tại:"
+var support_dialog: AcceptDialog
+var _support_scroll: ScrollContainer
+var _support_number: LineEdit
+var _support_copy_button: Button
+var _support_status: Label
+var _support_texture: Texture2D
+var _support_browser_callback: JavaScriptObject
+var _support_request := 0
 var _controller_menu_active := false
 var _controller_menu_was_paused := false
 var _fullscreen_menu_allowed: Variant = null
@@ -177,6 +190,95 @@ func _style_discord_button(button: Button) -> void:
 
 func _open_discord() -> void:
 	SVVSocialCleanup._open_discord()
+
+# Small authored heart icon; native town menu still supplies its own style.
+func _support_icon() -> Texture2D:
+	if _support_texture == null:
+		var image := Image.new()
+		image.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><path fill="#e05d79" d="M16 28C10 23 2 17 2 9a8 8 0 0 1 14-5 8 8 0 0 1 14 5c0 8-8 14-14 19Z"/></svg>')
+		_support_texture = ImageTexture.create_from_image(image)
+	return _support_texture
+
+
+func _support_label(parent: Control, value: String, heading: bool = false) -> Label:
+	var label := Label.new()
+	label.text = value
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if heading:
+		label.add_theme_font_size_override("font_size", 19)
+	parent.add_child(label)
+	return label
+
+
+func _open_support() -> void:
+	if not is_instance_valid(support_dialog):
+		support_dialog = AcceptDialog.new()
+		support_dialog.name = "SVVSupportDialog"
+		support_dialog.title = "Ủng hộ Votri Valley"
+		support_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
+		support_dialog.get_ok_button().text = "Đóng"
+		get_tree().root.add_child(support_dialog)
+		_support_scroll = ScrollContainer.new()
+		_support_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		support_dialog.add_child(_support_scroll)
+		var holder := VBoxContainer.new()
+		holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		holder.add_theme_constant_override("separation", 7)
+		_support_scroll.add_child(holder)
+		_support_label(holder, SUPPORT_INTRO)
+		holder.add_child(HSeparator.new())
+		_support_label(holder, "Ngân hàng")
+		_support_label(holder, SUPPORT_BANK, true)
+		_support_label(holder, "Chủ tài khoản")
+		_support_label(holder, SUPPORT_OWNER, true)
+		_support_label(holder, "Số tài khoản")
+		_support_number = LineEdit.new()
+		_support_number.name = "SVVSupportAccount"
+		_support_number.text = SUPPORT_ACCOUNT
+		_support_number.editable = false
+		# Keep manual selection available for touch/mouse if clipboard permission
+		# is denied. Controller navigation goes directly to Copy/Close.
+		_support_number.focus_mode = Control.FOCUS_CLICK
+		holder.add_child(_support_number)
+		_support_copy_button = Button.new()
+		_support_copy_button.name = "SVVSupportCopy"
+		_support_copy_button.text = "Sao chép số tài khoản"
+		_support_copy_button.custom_minimum_size.y = 40
+		_support_copy_button.pressed.connect(_copy_support_account)
+		holder.add_child(_support_copy_button)
+		_support_status = _support_label(holder, "")
+	_support_request += 1
+	_support_status.text = ""
+	var screen := get_viewport().get_visible_rect().size
+	var extent := Vector2i(maxi(1, mini(520, int(screen.x) - 24)), maxi(1, mini(490, int(screen.y) - 24)))
+	_support_scroll.custom_minimum_size = Vector2(maxi(1, extent.x - 36), maxi(1, extent.y - 105))
+	support_dialog.popup_centered(extent)
+	_support_copy_button.grab_focus.call_deferred()
+
+
+func _copy_support_account() -> void:
+	if not is_instance_valid(support_dialog) or not support_dialog.visible:
+		return
+	_support_request += 1
+	if OS.has_feature("web"):
+		_support_status.text = "Đang sao chép…"
+		if _support_browser_callback == null:
+			_support_browser_callback = JavaScriptBridge.create_callback(_support_copy_result)
+		var browser: JavaScriptObject = JavaScriptBridge.get_interface("window")
+		browser._svvSupportCopyResult = _support_browser_callback
+		# Call within the button event so browsers can honor user activation.
+		# Only report success when the clipboard promise resolves.
+		JavaScriptBridge.eval("(async()=>{const id=%d;try{await navigator.clipboard.writeText(%s);window._svvSupportCopyResult(id,true);}catch(e){window._svvSupportCopyResult(id,false);}})()" % [_support_request, JSON.stringify(SUPPORT_ACCOUNT)])
+	else:
+		DisplayServer.clipboard_set(SUPPORT_ACCOUNT)
+		_support_status.text = "Đã sao chép số tài khoản" if DisplayServer.clipboard_get() == SUPPORT_ACCOUNT else "Chưa xác nhận sao chép. Bạn có thể chọn số tài khoản để chép thủ công."
+
+
+func _support_copy_result(args: Array) -> void:
+	if args.size() != 2 or not is_instance_valid(support_dialog) or not support_dialog.visible or int(args[0]) != _support_request:
+		return
+	_support_status.text = "Đã sao chép số tài khoản" if bool(args[1]) else "Trình duyệt chưa cho phép sao chép. Bạn có thể chọn số tài khoản để chép thủ công."
+
 
 func _hide_legacy_strip(backup: BaseButton) -> void:
 	backup.get_parent().hide()
