@@ -1,0 +1,66 @@
+name: Wave 45 - friend encounter foundation
+on:
+  push:
+    branches: [feature/wave45-map-friend-encounters]
+    paths:
+      - '.github/workflows/wave45-friend-foundation.yml'
+      - 'midgard-offline/original-addons/friend_bonds.gd'
+      - 'midgard-offline/review/*friend*wave45*'
+      - 'midgard-offline/review/*friend-bonds*'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wave45-foundation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rules:
+    if: github.ref == 'refs/heads/feature/wave45-map-friend-encounters'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate authored stage parser
+        run: python -m unittest discover -s midgard-offline/review -p test_friend_map_wave45.py
+      - name: Execute relationship and encounter rules in pinned Godot
+        run: python midgard-offline/review/run-friend-bonds-fixtures.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave45-rules-qa
+          path: midgard-offline/work/wave45-friend-bonds-qa.json
+          if-no-files-found: ignore
+          retention-days: 7
+  map-audit:
+    if: github.ref == 'refs/heads/feature/wave45-map-friend-encounters'
+    # Existing draft input requires contents:write to read. Only fetch step
+    # receives GH_TOKEN; no publishing steps and no persistent credentials.
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Retrieve hash-pinned original input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python midgard-offline/tools/fetch-build-input.py
+      - name: Inspect bounded native stage metadata
+        run: python midgard-offline/review/audit-friend-map-wave45.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave45-map-audit
+          path: midgard-offline/work/wave45-map-audit.json
+          if-no-files-found: ignore
+          retention-days: 7

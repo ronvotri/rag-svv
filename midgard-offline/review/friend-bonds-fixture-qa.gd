@@ -1,0 +1,71 @@
+extends SceneTree
+const Rules = preload("res://friend_bonds.gd")
+var failures := 0
+var checks := 0
+
+func _check(condition: bool, label: String) -> void:
+	checks += 1
+	print("FRIEND_BONDS_QA ", "PASS " if condition else "FAIL ", label)
+	if not condition:
+		failures += 1
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	# Fixture IDs intentionally not actual Ragnarok map IDs.
+	var native := {"fixture_start": true, "fixture_forest": true, "fixture_raid": false}
+	var assignments := {"acolyte": "fixture_start", "archer": "fixture_forest", "mage": "fixture_forest", "ninja": "fixture_forest", "gunslinger": "fixture_forest"}
+	var state: Dictionary = Rules.migrate({}, ["swordsman", "unknown"])
+	_check(Rules.MAX_HEARTS == 10 and Rules.MAX_POINTS == 100, "ten_hearts")
+	_check(Rules.hearts(state, "swordsman") == 2 and Rules.profile(state, "swordsman").status == "friend", "legacy_friend_two_hearts")
+	_check(Rules.profile(state, "unknown").is_empty(), "unknown_profile_rejected")
+	_check(Rules.migrate({"version": 99}, []).is_empty(), "future_save_not_overwritten")
+	_check(Rules.migrate(null, []).is_empty(), "invalid_save_not_overwritten")
+	var original: Dictionary = state.duplicate(true)
+	var copy: Dictionary = Rules.migrate(state, ["swordsman"])
+	_check(state == original and copy == state, "migration_idempotent_read_only")
+	_check(Rules.validate_bindings(assignments, native), "verified_stage_binding")
+	_check(not Rules.validate_bindings({"acolyte": "missing"}, native), "unknown_map_rejected")
+	_check(not Rules.validate_bindings({"acolyte": "fixture_raid"}, native), "non_adventure_map_rejected")
+	var summary: Dictionary = Rules.map_summary(state, "fixture_forest", assignments)
+	_check(summary.total == 4 and summary.unmet == 4 and summary.met == 0, "map_discovery_counts")
+	_check(Rules.begin_run(state, 1, "fixture_raid", assignments, native, 0, 0).is_empty(), "raid_cannot_roll")
+	_check(Rules.begin_run(state, 1, "fixture_start", assignments, native, 99, 0).job == "acolyte", "mira_first_guaranteed")
+	_check(not Rules.complete_rescue(state, 1, "mage"), "wrong_npc_rescue_rejected")
+	_check(not Rules.accept_quest(state, "acolyte"), "no_quest_before_meeting")
+	_check(Rules.complete_rescue(state, 1, "acolyte") and Rules.hearts(state, "acolyte") == 1, "rescue_unlocks_meeting_one_heart")
+	_check(not Rules.complete_rescue(state, 1, "acolyte"), "rescue_replay_rejected")
+	_check(Rules.accept_quest(state, "acolyte"), "actual_quest_accept")
+	_check(not Rules.complete_friend_quest(state, "acolyte", false), "objectives_required")
+	_check(Rules.complete_friend_quest(state, "acolyte", true) and Rules.hearts(state, "acolyte") == 2, "quest_friend_two_hearts")
+	_check(not Rules.complete_friend_quest(state, "acolyte", true), "no_duplicate_recruitment")
+	_check(Rules.finish_run(state, 1, true), "finish_first")
+	_check(not Rules.finish_run(state, 1, true), "finish_replay_rejected")
+	_check(Rules.begin_run(state, 1, "fixture_start", assignments, native, 0, 0).is_empty(), "old_run_cannot_reroll")
+	_check(Rules.begin_run(state, 2, "fixture_forest", assignments, native, 0, 0).job == "ninja", "ultra_rare_disjoint_band")
+	# Serial, chosen event and counters survive a JSON round trip.
+	var resumed: Dictionary = Rules.migrate(JSON.parse_string(JSON.stringify(state)), ["acolyte", "swordsman"])
+	_check(Rules.begin_run(resumed, 2, "fixture_forest", assignments, native, 99, 9).job == "ninja", "resume_same_encounter")
+	_check(Rules.begin_run(resumed, 3, "fixture_forest", assignments, native, 20, 0).is_empty(), "active_run_not_replaced")
+	_check(Rules.finish_run(resumed, 2, true), "finish_resumed_run")
+	_check(Rules.chance(resumed, "fixture_forest", "Ultra Rare") == 2 and Rules.chance(resumed, "fixture_forest", "Rare") == 9, "pity_per_rarity")
+	_check(Rules.chance(resumed, "fixture_start", "Rare") == 8, "pity_per_map")
+	_check(Rules.begin_run(resumed, 3, "fixture_forest", assignments, native, 99, 0).job == "", "empty_encounter_is_valid_roll")
+	var before: Dictionary = resumed["misses"].duplicate(true)
+	_check(Rules.finish_run(resumed, 3, false) and resumed["misses"] == before, "abandoned_run_no_pity")
+	for serial in range(4, 120):
+		Rules.begin_run(resumed, serial, "fixture_forest", assignments, native, 99, 0)
+		Rules.finish_run(resumed, serial, true)
+	_check(Rules.chance(resumed, "fixture_forest", "Normal") == 35 and Rules.chance(resumed, "fixture_forest", "Rare") == 25 and Rules.chance(resumed, "fixture_forest", "Ultra Rare") == 15, "bounded_pity")
+	_check(Rules.begin_run(resumed, 120, "fixture_forest", assignments, native, 20, 0).job == "gunslinger", "rare_band")
+	Rules.finish_run(resumed, 120, true)
+	_check(Rules.award_story_bond(resumed, "acolyte", "verified_story_once", 80), "story_award")
+	_check(Rules.hearts(resumed, "acolyte") == 10 and Rules.profile(resumed, "acolyte").relationship == "platonic", "ten_hearts_not_automatic_romance")
+	_check(not Rules.award_story_bond(resumed, "acolyte", "verified_story_once", 80), "duplicate_story_reward_rejected")
+	_check(not Rules.award_story_bond(resumed, "ninja", "not_recruited", 50), "unrecruited_cannot_get_story_award")
+	_check(Rules.award_story_bond(resumed, "acolyte", "another_story", 1000) and Rules.hearts(resumed, "acolyte") == 10, "points_capped")
+	_check(Rules.profile(resumed, "ninja").status == "unmet", "roll_does_not_equal_meeting")
+	_check(Rules.map_summary(resumed, "fixture_start", assignments).friends == 1, "map_friend_count_updates")
+	print("FRIEND_BONDS_QA COMPLETE checks=", checks, " errors=", failures)
+	quit(0 if failures == 0 else 1)
