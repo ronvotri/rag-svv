@@ -1,7 +1,8 @@
 # PC/Android client updates — Wave 43
 
-Implemented in source on 01/12/2026 at the owner's request. No stable update feed,
-public release or Web deployment has been published. This document replaces the
+Implemented in source on 01/12/2026 at the owner's request. The owner has now requested Web publication and GitHub beta packages;
+see GITHUB_RELEASE_GUIDE.md for the current workflow and release evidence.
+A native beta is not a stable update feed. This document replaces the
 earlier plan; do not interpret source implementation as phone acceptance.
 
 ## Player flow
@@ -43,11 +44,12 @@ it does not migrate or modify an unrelated installed player's profile.
 config/client-update-public.pem and .xml are the public trust anchors. The local
 private release key is only in ignored work/client-updates/private/release.pem.
 Back it up securely. Never commit it, print it, rotate it casually, or borrow a
-PKMSVV signing key. Future Cloud release signing needs this SAME key supplied as
-a protected CI secret; no CI secret has been provisioned by this checkpoint.
-The APK signing key is a separate identity: current export helpers still generate
-DEBUG TEST builds. Confirm the actual installed APK identity before a permanent
-Android release. A debug APK is not evidence of release-signing compatibility.
+PKMSVV signing key. The SAME key is now provisioned as protected Actions secret
+SVV_UPDATE_SIGNING_KEY_PEM for the owner-requested Cloud packaging workflow.
+The APK signing key is a separate identity, retained as SVV_ANDROID_KEYSTORE_B64.
+The new workflow exports a release-template APK with that retained project key;
+legacy helpers can still export debug tests. Confirm installed-phone compatibility
+before promoting a beta to stable. See GITHUB_RELEASE_GUIDE.md.
 
 ## Reproduce and release later
 

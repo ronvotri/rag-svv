@@ -1,5 +1,14 @@
 # Tiếp tục phát triển và cập nhật từ Cloud
 
+**Mốc hiện hành 01/12/2026:** Wave 43 đã ghép lên `release/ragnarok-web`,
+nhánh này cũng là mặc định của repo. Chủ dự án đã yêu cầu phát hành Web và
+chuẩn bị xuất PC/Android trực tiếp từ GitHub. Đọc
+[GITHUB_RELEASE_GUIDE.md](GITHUB_RELEASE_GUIDE.md) trước khi dùng các workflow
+lịch sử bên dưới. PC/Android hiện dùng `native-client-release.yml`, chung nền
+0.2.13, khóa ký đã có trong Actions Secrets; native phát hành beta, chưa nghiệm
+thu Android trên máy thật. Không dùng `original-client.yml` nền cũ để xuất bản mới.
+
+
 Nhánh phát hành Web: `release/ragnarok-web`. Đợt phát hành này dùng client
 0.2.13 và co-op từ PR #26, tiếp nối lịch sử nhánh phát hành 0.2.11. Trạng thái
 deploy thực tế phải kiểm tra ở Actions và `https://rag-svv-web.pages.dev/asset-map.json`;
@@ -11,7 +20,7 @@ không coi commit đã push là trang đã đổi bản.
 Tiếp tục dự án https://github.com/ronvotri/rag-svv.
 Lấy release/ragnarok-web làm nền mới nhất, kiểm tra HEAD trước khi sửa.
 Đọc AGENTS.md, midgard-offline/docs/CLOUD_CONTINUE.md,
-OFFLINE_WIFI_COOP.md và SAVE_PORTABILITY.md.
+GITHUB_RELEASE_GUIDE.md, OFFLINE_WIFI_COOP.md và SAVE_PORTABILITY.md.
 
 Giữ client gốc/sprite, Việt hóa, co-op phiêu lưu/Emp/World Boss,
 đồng đội AI, điều khiển tay cầm và save hiện có.

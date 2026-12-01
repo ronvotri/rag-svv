@@ -6,12 +6,12 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ### Bàn giao Codex — ưu tiên hiện hành từ 2026-12-01
 
-- Wave 43 local đang làm trên `work/wave42-local-gameplay`; đọc `midgard-offline/docs/WAVE43_LOCAL_GAMEPLAY.md` để tiếp tục từ checkpoint, không suy ra hoàn thiện từ commit/build. Chỉ dùng client Godot gốc và profile QA riêng. Người dùng chốt co-op offline bằng mã 6 chữ số trên native, World Boss luôn cần Bloody Branch, và đã yêu cầu tích hợp cập nhật PC/Android: source có updater/launcher ký số, xem `midgard-offline/docs/PLANNED_CLIENT_UPDATES.md` về cách build, khóa ký và giới hạn nghiệm thu Android. Chưa có stable update feed được phát hành. Không public deploy trước khi duyệt bản chơi thử.
+- Wave 43 đã ghép từ `work/wave42-local-gameplay` lên nhánh mặc định `release/ragnarok-web`; đọc `midgard-offline/docs/WAVE43_LOCAL_GAMEPLAY.md` để tiếp tục từ checkpoint, không suy ra hoàn thiện từ commit/build. Chỉ dùng client Godot gốc và profile QA riêng. Người dùng chốt co-op offline bằng mã 6 chữ số trên native, World Boss luôn cần Bloody Branch, và đã yêu cầu tích hợp cập nhật PC/Android: source có updater/launcher ký số, xem `midgard-offline/docs/PLANNED_CLIENT_UPDATES.md` về cách build, khóa ký và giới hạn nghiệm thu Android. Ngày 01/12/2026 chủ dự án đã yêu cầu phát hành Web và đưa quy trình đóng gói PC/Android lên GitHub để tiếp tục trên Cloud. Được deploy Web trong đợt này, giữ save/origin. Native phát hành beta, chưa coi Android đã nghiệm thu thiết bị. Đọc `midgard-offline/docs/GITHUB_RELEASE_GUIDE.md`.
 
 - Chủ dự án yêu cầu chuyển phần hoàn thiện gameplay sang Codex tại máy cục bộ, thay cho vòng sửa thử qua Cloud. Chỉ dẫn cũ ưu tiên Cloud ở dưới là lịch sử, không ghi đè yêu cầu mới.
 - Đọc ngay `midgard-offline/docs/CODEX_HANDOFF_WAVE42.md` và `midgard-offline/docs/CODEX_PROMPT_WAVE42.md`. Mốc mã đã kiểm thử: `4050cac33e43961011ba8f02c4c5bdbae18c12f6`, nhánh `feature/activity-balance-wave42`. Nhánh bàn giao tách riêng chỉ thêm tài liệu.
 - Tập trung chơi thử client Godot gốc, tìm nguyên nhân và sửa gameplay, không chạy lại nhiều vòng Cloud chỉ để báo PASS. Không lấy `release/ragnarok-web` (bản public cũ) làm nền thay cho Wave 42. Không dùng prototype HTML/JS.
-- Không tự merge hoặc deploy trong đợt bàn giao; chờ chủ dự án duyệt bản chơi thử. Mọi thay đổi source gốc phải có helper tái lập, không commit project recovered, tài nguyên gốc, binary, profile hoặc bí mật. Không hạ cổng QA để đạt build xanh.
+- Lệnh chờ duyệt deploy ở đợt bàn giao trước đã được chủ dự án thay bằng yêu cầu phát hành ngày 01/12/2026. Nhánh mặc định hiện là `release/ragnarok-web`; không lấy `main` cũ làm nền. Mọi thay đổi source gốc phải có helper tái lập, không commit project recovered, tài nguyên gốc, binary, profile hoặc bí mật. Không hạ cổng QA để đạt build xanh.
 
 ### Ưu tiên hiện tại: client gốc và sprite Ragnarok
 

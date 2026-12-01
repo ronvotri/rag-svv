@@ -4,7 +4,14 @@ Hướng hiện tại là **chuyển client Midgard Survivors gốc sang offline
 
 **Phát triển từ web, không cần Codex desktop:** [ChatGPT web + GitHub Actions](midgard-offline/docs/WEB_GITHUB_DEVELOPMENT.md). Workflow tự lấy bản nền từ nguồn chính thức và tái dựng project trên runner; không phụ thuộc ổ E: hay máy ban đầu.
 
-**Đã build Windows thành công trên GitHub:** [lượt chạy và bản tải](https://github.com/ronvotri/rag-svv/actions/runs/43785523181). Tiếp tục trên nhánh `feature/original-offline`; xem [trạng thái nghiệm thu](midgard-offline/docs/CLOUD_BUILD_VERIFIED.md).
+**Nhánh hiện hành:** `release/ragnarok-web` (nhánh mặc định), client gốc 0.2.13 + Wave 43. Không dùng `main` hoặc workflow legacy làm nền tính năng mới.
+
+- **Chơi Web:** [Votri Valley](https://rag-svv-web.pages.dev/game.html).
+- **Tải PC/Android để chia sẻ:** [GitHub Releases](https://github.com/ronvotri/rag-svv/releases). Chọn bản Votri Valley, tải `VotriValley-PC.zip` hoặc `VotriValley-Android.apk`.
+- **Xuất file từ GitHub:** [Actions — PC and Android packages](https://github.com/ronvotri/rag-svv/actions/workflows/native-client-release.yml), Run workflow trên nhánh hiện hành. Không cần máy Windows ban đầu.
+- **Cách tiếp tục bằng Cloud, build và phát hành:** [Hướng dẫn](midgard-offline/docs/GITHUB_RELEASE_GUIDE.md).
+
+Native đang ở giai đoạn beta; Android chưa nghiệm thu điện thoại thật. Web giữ origin, `game.html` và namespace save hiện có. Save không tự đồng bộ giữa nền tảng.
 
 | Hướng | Mục tiêu | Tài liệu | Trạng thái |
 | --- | --- | --- | --- |
