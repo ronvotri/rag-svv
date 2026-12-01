@@ -1,7 +1,7 @@
 name: Wave 35 - 0.2.13 Web candidate
 on:
   push:
-    branches: [feature/wave35-native-upstream-0213, feature/offline-wifi-coop, feature/ui-polish-wave36, feature/town-ui-final-wave37, feature/coop-ui-wave38, feature/quick-party-wave39, feature/boss-cards-wave40, feature/activity-progression-wave40, feature/activity-balance-wave42]
+    branches: [feature/wave35-native-upstream-0213, feature/offline-wifi-coop, feature/ui-polish-wave36, feature/town-ui-final-wave37, feature/coop-ui-wave38, feature/quick-party-wave39, feature/boss-cards-wave40, feature/activity-progression-wave40, feature/activity-balance-wave42, feature/support-menu-skill-vi-wave44]
     paths:
       - 'midgard-offline/review/**'
       - 'midgard-offline/tools/**'
@@ -41,7 +41,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y xvfb
       - name: Build isolated direct-base candidate with native gameplay acceptance
-        run: python midgard-offline/review/run-web-export-probe.py --upstream-candidate --retain-pages midgard-offline/work/cloud/candidate-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SVV_PINNED_PCK: ${{ github.workspace }}/midgard-offline/work/pinned-input/source-0213.pck
+        run: |
+          python midgard-offline/tools/fetch-build-input.py
+          python midgard-offline/review/run-web-export-probe.py --upstream-candidate --retain-pages midgard-offline/work/cloud/candidate-pages
       - name: Install compatible Chromium runtime
         run: |
           python -m pip install playwright==1.51.0
