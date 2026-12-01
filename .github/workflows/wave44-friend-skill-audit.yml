@@ -1,0 +1,39 @@
+name: Wave 44 - bounded skill and NPC appearance source audit
+on:
+  push:
+    branches: [work/wave44-friend-skill-audit]
+    paths:
+      - '.github/workflows/wave44-friend-skill-audit.yml'
+      - 'midgard-offline/review/audit-friend-skill-wave44.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-audit:
+    if: github.ref == 'refs/heads/work/wave44-friend-skill-audit'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile audit
+        run: python -m py_compile midgard-offline/review/audit-friend-skill-wave44.py
+      - name: Retrieve hash-pinned draft input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python midgard-offline/tools/fetch-build-input.py
+      - name: Review exact remaining prose and native appearance API
+        run: python midgard-offline/review/audit-friend-skill-wave44.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave44-friend-skill-audit
+          path: midgard-offline/work/wave44-friend-skill-audit.json
+          if-no-files-found: ignore
+          retention-days: 3
