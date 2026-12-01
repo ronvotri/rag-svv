@@ -191,14 +191,13 @@ func _run() -> void:
 			check(await wait_for(func(): return not SVVCoopActivities.last_receipt.is_empty() or not world.running, 150), "native_boss_combat_finished")
 		if not SVVCoopActivities.last_receipt.is_empty():
 			check(SVVCoopActivities.last_receipt.get("ok", false), "personal_reward_saved")
+			# Replay the actual settled result, not reconstructed score/checks
+			# from a Festival that may already have been reset by the end UI.
+			var proof: Dictionary = SVVCoopActivities._last_native_result.duplicate(true)
+			check(SVVCoopActivities.Rewards._valid_result(activity, proof), "replay_uses_native_completed_result")
 			var wallet: int = Save.zeny()
 			Save.load_profile()
 			check(Save.zeny() == wallet and wallet > 0, "encrypted_reward_survives_reload")
-			var proof: Dictionary = {"humans": 2, "bots": 2}
-			if activity == "festival":
-				proof.merge({"completed": true, "seconds": 60.0, "checks": int(world.festival.checks), "damage": float(world.festival.score())})
-			else:
-				proof.merge({"victory": true, "native_death": true, "boss_id": "baphomet", "boss_hp": 0.0, "player_alive": true})
 			var repeated: Dictionary = SVVCoopActivities.Rewards.settle(Save, activity, SVVCoopActivities.token, proof)
 			check(repeated.get("reason", "") == "already_settled" and Save.zeny() == wallet, "result_cannot_pay_twice")
 		else:
