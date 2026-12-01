@@ -92,3 +92,53 @@ phải có nguồn nguyên liệu và đường hoàn thành thật, không ch�
 
 Đây là bản thiết kế được ghi lại để triển khai sau Wave 44. Chưa chốt tỷ lệ,
 map ID, vật phẩm, pet hay mốc thời gian; chưa chỉnh code gameplay.
+
+## Lộ trình mở rộng — tình cảm và kết hôn
+
+Ý tưởng bổ sung của chủ dự án: NPC sau khi gặp, kết bạn và đồng hành có thể
+phát triển tình cảm lâu dài, tiến tới yêu đương và trở thành bạn đời. Đây là
+giai đoạn mở rộng sau khi cơ chế gặp gỡ theo map, nhiệm vụ cá nhân, party
+và nhận diện NPC hoạt động ổn định. Không phải điều kiện bắt buộc để mở
+khóa bạn bè hoặc hoàn thành nội dung Wave 45 ban đầu.
+
+### Thiết kế đề xuất (chưa duyệt chi tiết)
+
+- Các mốc quan hệ: Người xa lạ -> Quen biết -> Bạn bè -> Bạn thân ->
+  Tri kỷ -> Người yêu -> Bạn đời. Từ Tri kỷ, người chơi được chọn tiếp tục
+  tình bạn hoặc bắt đầu tuyến tình cảm. Điểm thân thiết không tự biến
+  tình bạn thành yêu đương. Tỏ tình, đính hôn và kết hôn cần sự kiện,
+  lựa chọn rõ ràng và sự đồng ý của NPC.
+- Tình bạn/tình yêu phát triển qua đồng hành thật, hội thoại, nhiệm vụ riêng,
+  quà phù hợp sở thích, sự kiện cá nhân và hẹn hò; không chỉ cộng tổng số
+  quái hoặc cho phép spam quà. Độ hiếm gặp NPC không quyết định giá trị
+  tình cảm hoặc sức mạnh của bạn đời.
+- Sở thích gợi ý: Mira chữa trị; Alden bảo vệ đồng đội; Eira nghiên cứu
+  phép thuật; Elowen săn quái trong rừng; Riku tìm kho báu; Mino giao
+  thương/sưu tầm; Nao luyện tập; Cole săn MVP; Haneul rèn võ; Kira xây
+  dựng lòng tin và khám phá bí mật; Lumi chăm pet. Đây là gợi ý tình
+  bạn, không mặc định tất cả NPC đều đủ điều kiện yêu đương.
+- Chỉ NPC trưởng thành đã xác định hồ sơ mới có tuyến tình cảm/kết hôn.
+  Không suy tuổi từ nghề hoặc chân dung. Đề xuất cho phép kết hôn bất kể
+  giới tính nhân vật người chơi; giới hạn số bạn đời, vật phẩm cầu hôn,
+  cơ chế chia tay và chi tiết kinh tế chưa chốt.
+- Đề xuất sự kiện cầu hôn và lễ cưới tại nhà thờ Prontera nếu tài nguyên/
+  scene native phù hợp; nhẫn cưới, danh hiệu, hội thoại riêng và nhật ký
+  kỷ niệm, kỹ năng phối hợp vừa phải. Nhà riêng hoặc trang trí để mở rộng
+  sau, không giả định game gốc đã có nhà ở. Không ép cưới để đạt build
+  tối ưu hoặc khóa nội dung chiến đấu.
+- Giữ hồ sơ NPC và ID ổn định xuyên suốt portrait, gặp gỡ, party và lễ
+  cưới. Quan hệ độc lập với điểm kết bạn cũ: người đã có bạn bè giữ
+  nguyên quyền mời, không tự động có người yêu hoặc bạn đời. Dữ liệu
+  quan hệ cần version, giao dịch an toàn, phục hồi qua save/load.
+- Quan hệ thuộc hồ sơ người chơi offline, không bị party ngẫu nhiên
+  Emp/World Boss hay ghép LAN thay đổi. Không thêm phần thưởng lặp,
+  tăng slot party, thay Bloody Branch, reset save, thay ID APK/updater
+  hoặc tự deploy.
+- Cổng QA tương lai: chọn tình bạn, tỏ tình/đồng ý/từ chối, không mất
+  bạn cũ, đủ điều kiện trưởng thành, hẹn hò/kết hôn đồng giới, resume
+  không lặp sự kiện, không ảnh hưởng người chơi LAN và save cũ.
+
+Ưu tiên: hoàn thiện Wave 44 (nhận diện NPC và Việt hóa), Wave 45
+(gặp gỡ theo map, đồng hành và nhiệm vụ riêng), rồi mới mở rộng
+hệ thống tình cảm. Chưa lập trình gameplay tình cảm hay kết hôn;
+các chi tiết trên là đề xuất thiết kế để tiếp tục trao đổi.
