@@ -47,10 +47,15 @@ for comparable combat observations; this is not a human difficulty assessment.
 | Mistress, Swordsman party | — | 78.374s, victory, no script errors |
 
 The first Maya observation ended before a combat report was written (exit 0).
-It is **not** a completed pass or proof of a crash. The batch correctly stopped;
-remaining cases must be rerun. Two-class/six-boss matrix was still in progress
-at this checkpoint. Later evidence should update this section, not silently
-reinterpret this initial checkpoint as complete.
+It was **not** counted as a pass or proof of a crash. The batch correctly stopped.
+The resumed rendered run subsequently completed Maya in **78.212s** and Dark
+Lord in **71.206s**, both victories with zero script errors and the missing-branch
+gate verified. Thus all six bosses now have one completed Swordsman-party
+observation. A repeated Emp completed in 64.776s including countdown.
+
+**The owner asked to stop extended testing and close this preview checkpoint.**
+The remaining second-class/idle/hardware/Web matrix was stopped rather than
+silently counted as passed. Existing evidence remains available for later work.
 
 The six-digit adventure probe passed with two actual native processes:
 discovery, automatic SDP/answer exchange, native hello/roster, four hero slots,
@@ -90,9 +95,11 @@ Raw evidence is local under `work/wave43/sessions/`, `batches/`, and
 `lan-native-qa/`. Keep compact summaries in Git; do not commit recovered source,
 PCKs, original assets, binaries, profiles or signaling payloads.
 
-## Still required before approval
+## Deferred checks, not claims of completion
 
-Finish the matrix and an idle/failure case; manual Emp/Boss play; controller and
+The owner considers the observed preview sufficient to stop this test round.
+Before a later broad platform-completion claim: second-class and idle/failure
+cases; manual Emp/Boss play; controller and
 touch modal checks including the Emp shop/keypad; complete native Save/reward
 regression; local Web gameplay/cache checks; produce the concrete PC preview.
 Real phone, physical controller and two-device Wi-Fi measurements remain
