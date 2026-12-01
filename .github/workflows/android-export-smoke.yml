@@ -41,6 +41,8 @@ jobs:
           (project/'project.godot').write_text('config_version=5\n[application]\nconfig/name="SVV exporter diagnostic"\nrun/main_scene="res://main.tscn"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n')
           (project/'main.tscn').write_text('[gd_scene format=3]\n[node name="Probe" type="Node2D"]\n')
           cloud.configure_android_texture_import(project)
+          addon=project/'addons/svv_offline';addon.mkdir(parents=True)
+          (addon/'client_updates.gd').write_text('extends Node\n')
           key=root/'work/android-smoke-signing.keystore';key.write_bytes(base64.b64decode(os.environ['KEY_B64'],validate=True))
           subprocess.run([sys.executable,str(root/'tools/create-original-android-preset.py'),str(project),'--templates',str(args.templates),'--debug-keystore',str(key)],check=True)
           preset=project/'export_presets.cfg';preset.write_text(preset.read_text().replace('custom_template/release=""','custom_template/release='+json.dumps(str(args.templates/'android_release.apk'))))

@@ -85,6 +85,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.target }}
+          compression-level: 0
           path: |
             midgard-offline/work/native-cloud/${{ matrix.target }}/artifacts/*.zip
             midgard-offline/work/native-cloud/${{ matrix.target }}/artifacts/*.apk
@@ -119,12 +120,13 @@ jobs:
           python midgard-offline/review/run-client-updater-qa.py
           python midgard-offline/tools/build-native-update-package.py --game-dir midgard-offline/work/native-game --output midgard-offline/work/native-package/PC --key midgard-offline/work/native-signing/release.pem
           New-Item -ItemType Directory midgard-offline/work/native-release | Out-Null
-          Compress-Archive midgard-offline/work/native-package/PC/* midgard-offline/work/native-release/VotriValley-PC.zip
+          Compress-Archive midgard-offline/work/native-package/PC/* midgard-offline/work/native-release/VotriValley-PC.zip -CompressionLevel Fastest
           Copy-Item midgard-offline/work/native-package/PC-game.zip midgard-offline/work/native-release/windows-game.zip
           Copy-Item midgard-offline/work/native-package/PC-updates-windows.json midgard-offline/work/native-release/updates-windows.json
       - uses: actions/upload-artifact@v4
         with:
           name: VotriValley-PC
+          compression-level: 0
           path: midgard-offline/work/native-release/*
           retention-days: 30
   publish:
