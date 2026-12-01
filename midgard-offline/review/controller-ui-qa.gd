@@ -279,7 +279,16 @@ func _run() -> void:
 		_check(not SVVLocalCoop.input_box.visible and not SVVLocalCoop.output_box.visible and not SVVLocalCoop.boss_picker.visible, "coop_initial_menu_hides_advanced_controls")
 		SVVLocalCoop.buttons.choose_join.grab_focus()
 		await _press(JOY_BUTTON_A)
-		_check(SVVLocalCoop.input_box.visible and SVVLocalCoop.buttons.join.visible and not SVVLocalCoop.output_box.visible, "coop_join_step_shows_only_input")
+		var manual_join: bool = OS.has_feature("web") or SVVLocalCoop._manual_form
+		var join_input_visible: bool = (SVVLocalCoop.input_box.visible and SVVLocalCoop.buttons.join.visible) if manual_join else (SVVLocalCoop.short_input.visible and SVVLocalCoop.buttons.join_short.visible and not SVVLocalCoop.input_box.visible)
+		_check(join_input_visible and not SVVLocalCoop.output_box.visible, "coop_join_step_shows_only_input")
+		if not manual_join:
+			_check(SVVLocalCoop.short_input.max_length == 6 and SVVLocalCoop.short_pad.visible, "coop_native_join_six_digit_keypad")
+			var first_digit: Button = SVVLocalCoop.short_pad.get_child(0) as Button
+			first_digit.grab_focus()
+			await _press(JOY_BUTTON_A)
+			_check(SVVLocalCoop.short_input.text == "1", "coop_controller_A_enters_room_digit")
+			SVVLocalCoop.short_input.clear()
 		SVVLocalCoop.buttons.back_join.grab_focus()
 		await _press(JOY_BUTTON_A)
 		_check(not SVVLocalCoop.input_box.visible and SVVLocalCoop.buttons.host.visible, "coop_back_to_room_choices")
