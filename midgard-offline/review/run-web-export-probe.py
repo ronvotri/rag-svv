@@ -124,11 +124,14 @@ def main():
                 result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=2400)
             stages = []
             acceptance_markers = {"native_activity": [], "class_navigation": [], "controller_ui": []}
+            coop_markers = []
             error_count = 0
             prepare_steps = []
             branch_fixture_removed = False
             with log_path.open(encoding="utf-8", errors="replace") as log:
                 for line in log:
+                    if line.startswith('COOP_RUNTIME_QA ') and not line.startswith(('COOP_RUNTIME_QA STATUS ', 'COOP_RUNTIME_QA STATE ')):
+                        coop_markers.append(line.strip()[:240])
                     if line.strip() in ("LOCAL_MVP_WEB_STAGE recover", "LOCAL_MVP_WEB_STAGE prepare",
                                         "LOCAL_MVP_WEB_STAGE import", "LOCAL_MVP_WEB_STAGE export"):
                         stages.append(line.strip().split()[-1])
@@ -183,6 +186,7 @@ def main():
                 report["town_ui_acceptance_markers"] = [marker for marker in controller
                     if "town_" in marker or "friend_town_" in marker or "friend_sprites" in marker][:200]
             report["friend_visual_capture_completed"] = (work / "friend-visual-review/portrait-sprite-review.png").is_file() and (work / "friend-visual-review/prontera-npcs.png").is_file()
+            report['coop_acceptance_markers'] = coop_markers[-140:]
             visual_report = work / "friend-visual-review/friend-visual-report.json"
             if visual_report.is_file():
                 report["friend_visual_review"] = json.loads(visual_report.read_text(encoding="utf-8"))

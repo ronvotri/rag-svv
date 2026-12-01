@@ -26,6 +26,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
+    permissions:
+      contents: write
     if: ${{ (github.event_name == 'push' && vars.RAGNAROK_AUTO_DEPLOY_WEB == 'true') || (github.event_name == 'workflow_dispatch' && inputs.redistribution_rights_confirmed == true) }}
     runs-on: ubuntu-latest
     timeout-minutes: 75

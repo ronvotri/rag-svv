@@ -14,6 +14,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   reconstruct:
+    # Draft release assets require repository push access even for download.
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
