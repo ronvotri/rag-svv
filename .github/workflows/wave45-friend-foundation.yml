@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/wave45-friend-foundation.yml'
       - 'midgard-offline/original-addons/friend_bonds.gd'
+      - 'midgard-offline/original-addons/friend_encounter_catalog.gd'
       - 'midgard-offline/review/*friend*wave45*'
       - 'midgard-offline/review/*friend-bonds*'
   workflow_dispatch:

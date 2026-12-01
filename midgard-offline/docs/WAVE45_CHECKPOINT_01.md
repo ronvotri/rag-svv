@@ -36,3 +36,27 @@ runs. Native map event, per-quest objectives and UI are not implemented yet.
 QA: dedicated workflow runs isolated authored GDScript fixtures with pinned
 Godot, plus bounded source map inspection. At commit time no result yet.
 No full game build, no playtest and no release.
+
+## Source and fixture results, 02/12/2026
+
+Run 46724539819 at 20fbb2b completed SUCCESS: 2 synthetic stage-parser
+tests, 40/40 isolated authored Godot rules checks on 4.7.2, native static
+stage audit using the exact hash-verified 0.2.13 input. Found 23 stage keys,
+zero unresolved rows. This is not a playable encounter build.
+
+The follow-up commits the initial distribution of all 11 NPCs among 8 of
+the real stage keys in friend_encounter_catalog.gd; see design table.
+It checks the actual native map-code binding before providing assignments.
+Prontera is also TRAINING_STAGE: require explicit ordinary-adventure
+eligibility even if the stage matches. Added focused fixture checks.
+No live menu or spawn hook yet. Quest item/monster/pet IDs still pending
+native drop/availability inspection. Proposed assignments and odds may be
+tuned; no assumption that all stage unlock routes are verified.
+
+Wave 44 remains separate: source audit identified 203 candidate combat
+strings, including 153 source/UI references. Candidate QA 46721158791
+compiled with zero script errors and passed isolated save fixtures and
+LAN tests, but failed three native raid reward acceptance markers
+(settlement, expected reward, replay) before controller UI or export.
+Do not promote Wave 44 or weaken its gates. The NPC appearance hookup,
+remaining translations, and reward regression must still be addressed.

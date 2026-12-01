@@ -131,10 +131,10 @@ static func chance(state: Dictionary, stage: String, rarity: String) -> int:
 
 
 static func begin_run(state: Dictionary, serial: int, stage: String, assignments: Dictionary,
-		native_stages: Dictionary, roll: int, pick: int) -> Dictionary:
+		native_stages: Dictionary, roll: int, pick: int, ordinary_adventure: bool) -> Dictionary:
 	# serial is monotonic in the future save adapter; a resumed run uses its
 	# original serial. Empty return is invalid, not a successful empty roll.
-	if not _valid(state) or serial <= 0 or stage.is_empty() or roll < 0 or roll >= 100 or pick < 0:
+	if not ordinary_adventure or not _valid(state) or serial <= 0 or stage.is_empty() or roll < 0 or roll >= 100 or pick < 0:
 		return {}
 	if not validate_bindings(assignments, native_stages) or native_stages.get(stage) != true:
 		return {}

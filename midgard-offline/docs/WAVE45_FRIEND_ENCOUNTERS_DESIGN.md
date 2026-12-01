@@ -167,3 +167,30 @@ tuyến tình cảm cho nhân vật trưởng thành đã xác minh và người
 (gặp gỡ theo map, đồng hành và nhiệm vụ riêng), rồi mới mở rộng
 hệ thống tình cảm. Chưa lập trình gameplay tình cảm hay kết hôn;
 các chi tiết trên là đề xuất thiết kế để tiếp tục trao đổi.
+
+## W45-01 — initial map distribution
+
+Static source audit at 20fbb2b, Actions 46724539819: hash-pinned native
+0.2.13 GameData.STAGES yielded 23 stage records and zero unresolved
+entries. Actual map names/IDs below are source-observed; NPC allocation is
+a design decision, not upstream content. Stored and runtime-checked in
+friend_encounter_catalog.gd. These maps have not all been playtested.
+
+| Native map | Stage key | Map resource ID | NPC |
+| --- | --- | --- | --- |
+| Prontera Field | prontera | prt_fild08 | Mira, Nao |
+| Payon Forest | payon | pay_fild07 | Elowen, Lumi |
+| Payon Cave | pay_cave | pay_dun04 | Eira |
+| Orc Village | orc | gef_fild14 | Alden, Mino |
+| Pyramid | pyramid | moc_pryd03 | Riku |
+| Mjolnir Dead Pit | mjolnir | mjo_dun01 | Cole |
+| Turtle Island | turtle | tur_dun02 | Haneul |
+| Niflheim | niflheim | niflheim | Kira |
+
+All 11 keep their existing portraits, names, rarity and job IDs.
+Payon Forest intentionally has a common archer encounter and a rare
+Doram discovery (Ultra Rare); quest may require pet and item later, not
+before the player can ever meet Lumi. Stage binding alone is insufficient:
+native TRAINING_STAGE is prontera, so only eligible ordinary adventure
+runs roll encounters. No changes to training, raid, festival, tower or LAN
+entry routes in this foundation.
