@@ -93,7 +93,8 @@ def main() -> None:
                 raise SystemExit('APK export contains script errors; refusing delivery')
             signer = sdk / 'build-tools' / '36.0.0' / 'lib' / 'apksigner.jar'
             subprocess.run([str(java_home / 'bin' / ('java' + executable)), '-jar', str(signer), 'verify', '--verbose', str(staged_apk)], check=True, env=env)
-            badging = subprocess.check_output([str(sdk / 'build-tools' / '36.0.0' / ('aapt' + executable)), 'dump', 'badging', str(staged_apk)], env=env).decode('utf-8', errors='replace')
+            analyzer = sdk / 'build-tools' / '36.0.0' / ('aapt2' + executable)
+            badging = subprocess.check_output([str(analyzer), 'dump', 'badging', str(staged_apk)], env=env).decode('utf-8', errors='replace')
             (output.parent / 'android-manifest-check.txt').write_text(badging, encoding='utf-8')
             if "package: name='com.votrivalley.midgardsvvoffline'" not in badging:
                 raise SystemExit('Unexpected Android application ID; refusing delivery')
@@ -103,7 +104,7 @@ def main() -> None:
                 raise SystemExit('User-confirmed Android update permission missing; refusing delivery')
             if args.release and 'application-debuggable' in badging:
                 raise SystemExit('Release APK unexpectedly debuggable')
-            tree = subprocess.check_output([str(sdk / 'build-tools' / '36.0.0' / ('aapt' + executable)), 'dump', 'xmltree', str(staged_apk), 'AndroidManifest.xml'], env=env).decode('utf8', errors='replace')
+            tree = subprocess.check_output([str(analyzer), 'dump', 'xmltree', str(staged_apk), '--file', 'AndroidManifest.xml'], env=env).decode('utf8', errors='replace')
             if (project / 'addons/svv_offline/client_updates.gd').exists() and 'com.votrivalley.midgardsvvoffline.fileprovider' not in tree:
                 raise SystemExit('APK update FileProvider authority missing')
             shutil.copyfile(staged_apk, output)
