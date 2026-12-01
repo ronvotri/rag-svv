@@ -369,7 +369,8 @@ func _process(delta: float) -> void:
 	var world := _world()
 	# This is a pre-adventure party setup control, not a gameplay HUD item.
 	# Hide it as soon as a battle starts, restore it in town/lobby.
-	open_button.visible = (world == null or not world.running)
+	# Character selection uses its native rail. Town uses the shared top row.
+	open_button.visible = world != null and not world.running and world.town != null and world.menus != null and str(world.menus.mode()) in ["town", "closed"]
 	if world == null or not world.running or world.net.is_client():
 		support_cooldown_seconds = 0.0
 		support_world_id = 0

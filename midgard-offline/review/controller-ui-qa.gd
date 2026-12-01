@@ -192,7 +192,13 @@ func _run() -> void:
 	await _press(JOY_BUTTON_B)
 	_check(not SVVSaveManager.dialog.visible, "controller_B_closes_save_manager")
 	await _wait()
-	pad.call("_go_to", SVVAssistant.open_button)
+	_check(not SVVAssistant.open_button.is_visible_in_tree(), "friends_no_duplicate_toolbar_entry")
+	var friends_rail: BaseButton
+	for node in world.menus.find_children("*", "BaseButton", true, false):
+		if node.is_visible_in_tree() and str(node.get_meta("rail", "")) == "friends":
+			friends_rail = node
+	_check(is_instance_valid(friends_rail), "native_friends_rail_available")
+	pad.call("_go_to", friends_rail)
 	await _press(JOY_BUTTON_A)
 	_check(SVVAssistant.panel.visible, "controller_A_opens_friends")
 	targets = pad.call("_targets")
@@ -245,6 +251,23 @@ func _run() -> void:
 	_check(not SVVMiraTown.npc_button.visible and SVVCompanionTown.fallback_buttons.values().all(func(b): return not b.visible), "no_town_friend_fallback_buttons")
 	_check(SVVAssistant._friend_profile("acolyte").get("name") == "Mira" and SVVAssistant._portrait_texture("acolyte") != null, "friend_profiles_and_portraits_preserved")
 	_check_no_town_friends("town_initial")
+	_check(not world.town._hud_chan.is_visible_in_tree(), "offline_town_channel_hud_removed")
+	_check(SVVAssistant.open_button.is_visible_in_tree() and not SVVUIAccess.discord_button.is_visible_in_tree(), "town_top_row_friends_and_no_duplicate_discord")
+	world.menus.show_town_menu()
+	await _wait()
+	var menu_copy: String = ""
+	for node in world.menus.find_children("*", "Control", true, false):
+		if node.is_visible_in_tree() and (node is Label or node is Button):
+			menu_copy += tr(str(node.text)) + "\n"
+	_check(not menu_copy.contains("Các kênh") and not menu_copy.contains("Báo lỗi") and not menu_copy.contains("Canales") and not menu_copy.contains("Reportar un problema"), "removed_town_menu_rows_absent")
+	_check(menu_copy.contains("Discord") and menu_copy.contains("Cộng đồng Votri Valley"), "native_menu_retains_owner_discord")
+	await _shot("town-menu-cleanup")
+	world.menus.show_friends()
+	await _wait()
+	_check(SVVAssistant.panel.visible, "town_menu_friends_opens_shared_npc_panel")
+	SVVAssistant._close()
+	world.menus.enter_town_mode()
+	await _wait()
 	# The earlier QA exercised four sizes in character select, but only one
 	# in town. Reproduce the reported city HUD on wide, narrow landscape and
 	# portrait viewports, checking actual native controls after each resize.
@@ -358,6 +381,7 @@ func _run() -> void:
 	_check(is_instance_valid(mvp) and targets.has(mvp), "native_mvp_card_reachable_by_pad")
 	if is_instance_valid(mvp):
 		pad.call("_go_to", mvp)
+		await _shot("native-hub-before-boss")
 		await _press(JOY_BUTTON_A)
 		_check(is_instance_valid(SVVOfflineEvents.shared_mvp_dialog) and SVVOfflineEvents.shared_mvp_dialog.visible, "controller_A_opens_mvp_picker")
 		await _wait()

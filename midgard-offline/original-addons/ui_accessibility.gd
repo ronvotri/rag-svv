@@ -132,10 +132,18 @@ func _install_toolbar() -> void:
 		button.reparent(toolbar)
 		button.focus_mode = Control.FOCUS_ALL
 		SVVAssistant._style_toolbar_button(button)
+		button.add_theme_font_size_override("font_size", 12)
+		for state in ["normal", "hover", "pressed"]:
+			var compact: StyleBoxFlat = button.get_theme_stylebox(state).duplicate() as StyleBoxFlat
+			compact.set_border_width_all(1)
+			compact.set_content_margin_all(3)
+			button.add_theme_stylebox_override(state, compact)
 	toolbar.add_child(discord_button)
+	# The native menu now owns Discord, using the owner's invite link.
+	discord_button.hide()
 	discord_button.focus_mode = Control.FOCUS_ALL
 	SVVSaveManager.open_button.icon = SVVSocialCleanup._make_save_icon()
-	SVVSaveManager.open_button.add_theme_constant_override("icon_max_width", 22)
+	SVVSaveManager.open_button.add_theme_constant_override("icon_max_width", 18)
 	# The canonical save manager owns the sole backup action. Hide the whole
 	# legacy strip, including its animated heart, rather than laying duplicates
 	# over Save/Discord/fullscreen. Existing attribution elsewhere stays intact.
@@ -294,13 +302,13 @@ func _native_toolbar_rects() -> Array[Rect2]:
 
 
 func _toolbar_slot(screen: Vector2, extent: Vector2, occupied: Array[Rect2], town: bool) -> Vector2:
-	# Keep the 64px HTML fullscreen lane. Prefer a separate row below the
-	# native top buttons in town. Try other free rows without covering native
+	# Keep the 64px HTML fullscreen lane. Prefer the same top row as the
+	# native town controls. Try other free rows without covering native
 	# controls. If no slot fits, leave the native sidebar / L3 menu available.
 	var right: float = screen.x - 64.0 - extent.x
 	if right < 8.0:
 		return Vector2.INF
-	var first_y: float = 68.0 if town else 10.0
+	var first_y: float = 8.0
 	var rows: Array[float] = [first_y]
 	for rect in occupied:
 		var y: float = maxf(first_y, rect.end.y + 2.0)
@@ -310,8 +318,17 @@ func _toolbar_slot(screen: Vector2, extent: Vector2, occupied: Array[Rect2], tow
 	# Prefer the right-hand lane throughout; do not jump across the town
 	# just because a different native button momentarily appears.
 	var columns: Array[float] = [right, maxf(8.0, (screen.x - 64.0 - extent.x) * 0.5), 8.0]
-	for x in columns:
-		for y in rows:
+	if town:
+		for rect in occupied:
+			for x in [rect.end.x + 2.0, rect.position.x - extent.x - 2.0]:
+				if x >= 8.0 and x <= right:
+					columns.append(x)
+	columns.sort()
+	columns.reverse()
+	# Try the whole top row before moving down, including space just after
+	# the native left HUD and before the right HUD.
+	for y in rows:
+		for x in columns:
 			if y + extent.y > screen.y - 8.0:
 				continue
 			var candidate := Rect2(Vector2(x, y), extent)
@@ -327,7 +344,7 @@ func _layout() -> void:
 	var world: World = SVVAssistant._world()
 	var town: bool = world != null and world.menus != null and str(world.menus.mode()) in ["town", "closed"]
 	var occupied: Array[Rect2] = _native_toolbar_rects()
-	var preferred: int = 2 if screen.x < 850.0 or town else 4
+	var preferred: int = 2 if screen.x < 850.0 else 4
 	var layouts: Array[int] = []
 	layouts.append(preferred)
 	if preferred == 4:
@@ -338,7 +355,7 @@ func _layout() -> void:
 		toolbar.columns = columns
 		for child in toolbar.get_children():
 			if child is Button:
-				child.custom_minimum_size = Vector2(112 if columns <= 2 else (38 if child == discord_button else 150), 38)
+				child.custom_minimum_size = Vector2(96, 28)
 				child.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		toolbar.reset_size()
 		toolbar.size = toolbar.get_combined_minimum_size()
