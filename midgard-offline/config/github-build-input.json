@@ -1,0 +1,8 @@
+{
+  "repository": "ronvotri/rag-svv",
+  "release_id": 465044226,
+  "asset_id": 818204843,
+  "tag": "build-input-0213",
+  "visibility": "authenticated draft, never publish",
+  "verification": "review/upstream-0.2.13-update.json observed_merged_pck size and sha256"
+}
