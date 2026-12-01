@@ -82,6 +82,16 @@ bản trước để rollback. Android giữ package `com.votrivalley.midgardsvv
 khóa ký và profile `profile_offline` hiện có; mobile release opt-in bật hoạt động
 offline mà không ép chuyển sang profile thử nghiệm. Không gỡ app để cập nhật.
 
+Theo yêu cầu 02/12/2026, danh tính APK được khóa trong
+`config/android-signing-public.json`: package ID, chứng thư ký, profile và namespace.
+`tools/android_update_identity.py` xác minh trước khi xuất; sai khóa/ID, đổi profile,
+đổi đường dẫn hoặc ép cờ QA thì dừng thay vì tạo bản dùng save khác. IP Wi-Fi
+không tham gia chọn save. APK tải thủ công vẫn dùng cơ chế cài đè của Android.
+Audit APK thật 243002: [kết quả](ANDROID_UPDATE_IDENTITY_243002.json),
+[Actions](https://github.com/ronvotri/rag-svv/actions/runs/46701980412).
+Đã đối chiếu APK/package/chứng thư và nguồn định tuyến save; chưa có lượt
+cài đè vật lý trên điện thoại, nên không suy ra đã nghiệm thu mọi APK cũ.
+
 Bản cũ chưa có updater cần nhận bản có updater một lần. Sau đó stable release
 mới sẽ được báo trong game, người chơi chọn tải/cài; Android cần xác nhận hệ thống.
 **Beta không tự trở thành stable feed.** Mất mạng vẫn chơi bản đã cài; tải bản mới

@@ -6,6 +6,8 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ### Bàn giao Codex — ưu tiên hiện hành từ 2026-12-01
 
+- Yêu cầu bổ sung 02/12/2026: APK tải thủ công phải cài đè và tiếp tục đúng save Android. Khóa `com.votrivalley.midgardsvvoffline`, chứng thư ký trong `config/android-signing-public.json`, profile `profile_offline` và namespace save hiện hành. Không thêm hậu tố beta/version vào ID, không đưa IP Wi-Fi vào đường dẫn save, không ép `--offline-test` vào APK. `android_update_identity.py` chặn sai danh tính trước khi xuất. Đã audit APK thật 243002; xem `ANDROID_UPDATE_IDENTITY_243002.json`.
+
 - Wave 43 đã ghép từ `work/wave42-local-gameplay` lên nhánh mặc định `release/ragnarok-web`; đọc `midgard-offline/docs/WAVE43_LOCAL_GAMEPLAY.md` để tiếp tục từ checkpoint, không suy ra hoàn thiện từ commit/build. Chỉ dùng client Godot gốc và profile QA riêng. Người dùng chốt co-op offline bằng mã 6 chữ số trên native, World Boss luôn cần Bloody Branch, và đã yêu cầu tích hợp cập nhật PC/Android: source có updater/launcher ký số, xem `midgard-offline/docs/PLANNED_CLIENT_UPDATES.md` về cách build, khóa ký và giới hạn nghiệm thu Android. Ngày 01/12/2026 chủ dự án đã yêu cầu phát hành Web và đưa quy trình đóng gói PC/Android lên GitHub để tiếp tục trên Cloud. Được deploy Web trong đợt này, giữ save/origin. Native phát hành beta, chưa coi Android đã nghiệm thu thiết bị. Đọc `midgard-offline/docs/GITHUB_RELEASE_GUIDE.md`.
 
 - Chủ dự án yêu cầu chuyển phần hoàn thiện gameplay sang Codex tại máy cục bộ, thay cho vòng sửa thử qua Cloud. Chỉ dẫn cũ ưu tiên Cloud ở dưới là lịch sử, không ghi đè yêu cầu mới.
