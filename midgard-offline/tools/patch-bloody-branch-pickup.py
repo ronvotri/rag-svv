@@ -97,3 +97,96 @@ def apply(project: Path):
     changed, info = inspect(project)
     (project / "scripts/core/main.gd").write_text(changed, encoding="utf-8", newline="\n")
     return info
+
+
+QA_DROP_NAME = "_svv_qa_spawn_native_branch"
+
+def _split_arguments(raw: str):
+    """Split one native call/signature without exporting its source."""
+    parts, start, depth, quote, escaped = [], 0, 0, "", False
+    for i, ch in enumerate(raw):
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+        elif ch in "\"'":
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(raw[start:i].strip())
+            start = i + 1
+        if depth < 0:
+            raise ValueError("Native drop argument grouping drift")
+    if quote or depth:
+        raise ValueError("Native drop argument grouping drift")
+    parts.append(raw[start:].strip())
+    if any(not value for value in parts):
+        raise ValueError("Empty native drop argument")
+    return parts
+
+
+def qa_drop_fixture(source: str):
+    """Return ephemeral helper based on actual authored native drop calls.
+
+    This bypasses ONLY randomized drop selection in the test. It never calls
+    _collect, use_branch or the admission-credit hook. The actual game must
+    create a pickup and collect it through its ordinary update loop.
+    """
+    if QA_DROP_NAME in source:
+        raise ValueError("Unexpected retained native QA drop helper")
+    drop, end = method(source, "_drop_specials")
+    native, _ = method(source, "_drop_item")
+    params = _split_arguments(native.group(1))
+    pos_indexes = []
+    for i, param in enumerate(params):
+        declaration = param.split("=", 1)[0].strip()
+        if re.fullmatch(r"[A-Za-z_]\w*\s*:\s*Vector3", declaration):
+            pos_indexes.append(i)
+    if not pos_indexes:
+        pos_indexes = [i for i, param in enumerate(params)
+                       if re.fullmatch(r"(?:pos|position|at|where|point|p)(?:\s*:\s*Vector3)?",
+                                       param.split("=", 1)[0].strip())]
+    if len(pos_indexes) != 1:
+        raise ValueError("Native drop position contract not unique")
+    pos = pos_indexes[0]
+    body = source[drop.end():end]
+    calls = {}
+    # Single-line native calls with both the branch icon and discriminator.
+    # Other arguments must be pure literal values or constant references.
+    for kind in ("bloody", "dead"):
+        matches = [m.group(1) for m in re.finditer(r"(?m)^[ \t]*_drop_item\(([^\r\n]*)\)[ \t]*(?:#.*)?$", body)
+                   if re.search(r'["\']item_' + kind + r'_branch["\']', m.group(1))]
+        if len(matches) != 1:
+            raise ValueError("Native " + kind + " drop call not unique")
+        args = _split_arguments(matches[0])
+        if pos >= len(args) or len(args) > len(params):
+            raise ValueError("Native drop argument count drift")
+        if not any(value in ('"' + kind + '"', "'" + kind + "'") for value in args):
+            raise ValueError("Native drop discriminator drift")
+        args[pos] = "player.position"
+        for i, value in enumerate(args):
+            if i == pos:
+                continue
+            if not re.fullmatch(r"""(?:"[^"\\]*"|'[^'\\]*'|[+-]?\d+(?:\.\d+)?|true|false|null|[A-Z_][A-Z_0-9]*|(?:GameData|Vector3|Color)\.[A-Z_][A-Z_0-9]*)""", value):
+                raise ValueError("Native drop requires unverified fixture argument")
+        calls[kind] = "_drop_item(" + ", ".join(args) + ")"
+    return '''
+# Ephemeral candidate QA only; removed byte-for-byte before export.
+func _svv_qa_spawn_native_branch(kind: String) -> bool:
+	if OS.has_feature("web") or Save._name != "profile_offline_test" or not OS.get_cmdline_user_args().has("--native-activity-gameplay-qa") or not OS.get_cmdline_user_args().has("--offline-test") or not running or training or festival_mode or net.mode != "" or not is_instance_valid(player):
+		return false
+	match kind:
+		"bloody":
+			''' + calls["bloody"] + '''
+		"dead":
+			''' + calls["dead"] + '''
+		_:
+			return false
+	return true
+'''

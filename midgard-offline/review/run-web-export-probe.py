@@ -116,6 +116,7 @@ def main():
             acceptance_markers = {"native_activity": [], "class_navigation": [], "controller_ui": []}
             error_count = 0
             prepare_steps = []
+            branch_fixture_removed = False
             with log_path.open(encoding="utf-8", errors="replace") as log:
                 for line in log:
                     if line.strip() in ("LOCAL_MVP_WEB_STAGE recover", "LOCAL_MVP_WEB_STAGE prepare",
@@ -126,6 +127,8 @@ def main():
                                         "LOCAL_MVP_PREPARE_STEP localization", "LOCAL_MVP_PREPARE_STEP preview_config",
                                         "LOCAL_MVP_PREPARE_STEP export_presets"):
                         prepare_steps.append(line.strip().split()[-1])
+                    if line.strip() == "SVV_NATIVE_BRANCH_FIXTURE_REMOVED":
+                        branch_fixture_removed = True
                     if line.startswith("SVV_RAID_STATS_CONTRACT "):
                         try:
                             contract = json.loads(line.split(" ", 1)[1])
@@ -157,6 +160,13 @@ def main():
                     if marker.startswith(("NATIVE_ACTIVITY_GAMEPLAY_QA PASS quick_", "NATIVE_ACTIVITY_GAMEPLAY_QA FAIL quick_"))][:40]
                 report["raid_phase_acceptance_markers"] = [marker for marker in acceptance_markers["native_activity"]
                     if marker.startswith(("NATIVE_ACTIVITY_GAMEPLAY_QA PASS raid_", "NATIVE_ACTIVITY_GAMEPLAY_QA FAIL raid_", "NATIVE_ACTIVITY_GAMEPLAY_QA RAID_ROSTER ", "NATIVE_ACTIVITY_GAMEPLAY_QA RAID_BALANCE ", "NATIVE_ACTIVITY_GAMEPLAY_QA RAID_OPENING ", "NATIVE_ACTIVITY_GAMEPLAY_QA RAID_PROGRESS ", "NATIVE_ACTIVITY_GAMEPLAY_QA RAID_TERMINAL "))][:40]
+                report["native_branch_pickup_acceptance"] = {
+                    "markers": [marker for marker in acceptance_markers["native_activity"]
+                                if marker.startswith(("NATIVE_ACTIVITY_GAMEPLAY_QA PASS branch_native_", "NATIVE_ACTIVITY_GAMEPLAY_QA FAIL branch_native_", "NATIVE_ACTIVITY_GAMEPLAY_QA BRANCH_NATIVE_RESULT "))][:30],
+                    "fixture_removed": branch_fixture_removed,
+                    "passed": branch_fixture_removed and
+                    "NATIVE_ACTIVITY_GAMEPLAY_QA PASS branch_native_pickup_survives_reload" in acceptance_markers["native_activity"] and
+                    not any(marker.startswith("NATIVE_ACTIVITY_GAMEPLAY_QA FAIL branch_native_") for marker in acceptance_markers["native_activity"])}
                 controller = acceptance_markers["controller_ui"]
                 report["wave40_ui_acceptance_markers"] = [marker for marker in controller
                     if any(key in marker for key in ("boss_cards_", "controller_opens_six_boss_cards", "controller_selects_osiris_card", "offline_boss_confirm_", "coop_offline_activity_choices_", "reported_copy_", "discord_high_contrast_surface"))][:60]
@@ -211,6 +221,8 @@ def main():
                 report["authored_script_diagnostics"] = diagnostics[:40]
             if result.returncode or error_count:
                 raise ValueError("Web export failed")
+            if args_cli.upstream_candidate and not report["native_branch_pickup_acceptance"]["passed"]:
+                raise ValueError("Native branch pickup/reload acceptance missing")
             report["stage"] = "verify_export"
             files = {}
             for name in ("index.html", "index.js", "index.wasm", "index.pck"):

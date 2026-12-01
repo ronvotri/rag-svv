@@ -437,6 +437,69 @@ func _raid_phase_playtest(world: World, cid: String) -> void:
 	_check(JSON.parse_string(JSON.stringify(Save.tower_builds())) == before_builds and Save.setting("svv_offline_party", []) == before_roster, "raid_saved_builds_and_roster_preserved")
 
 
+
+# The builder adds a temporary helper using the exact native _drop_specials
+# -> _drop_item arguments. It forces only which item drops for this QA,
+# not the collection, summon, entry balance, persistence or result.
+func _branch_native_pickup(world: World, cid: String) -> void:
+	_check(not world.running and not SVVCoopActivities.active and not RunSave.exists(), "branch_native_fresh_adventure_ready")
+	_check(world.has_method("_svv_qa_spawn_native_branch"), "branch_native_fixture_available")
+	if world.running or SVVCoopActivities.active or RunSave.exists() or not world.has_method("_svv_qa_spawn_native_branch"):
+		return
+	var starting: int = int(SVVCoopActivities.entry_balance().branches)
+	world.enter_town(cid)
+	await _wait(0.3)
+	world.menus.auto_pick = true
+	world.coop_classes.clear()
+	world.training = false
+	world.festival_mode = false
+	world.set_stage("prontera")
+	world.start_run(cid)
+	Engine.time_scale = 1.0
+	var deadline: int = Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < deadline and (not world.running or not is_instance_valid(world.player) or world.map == null or get_tree().paused):
+		await get_tree().process_frame
+	var entered: bool = world.running and is_instance_valid(world.player) and not world.training and not world.festival_mode and world.net.mode == ""
+	_check(entered, "branch_native_adventure_entered")
+	if not entered:
+		return
+	world.autopilot = false
+	for kind in ["dead", "bloody"]:
+		var before_count: int = world.pickups.size()
+		var before_credit: int = int(SVVCoopActivities.entry_balance().branches)
+		var dropped: bool = bool(world.call("_svv_qa_spawn_native_branch", kind))
+		_check(dropped and world.pickups.size() == before_count + 1, "branch_native_" + kind + "_drop_created")
+		_check(int(SVVCoopActivities.entry_balance().branches) == before_credit, "branch_native_" + kind + "_drop_alone_no_credit")
+		if not dropped or world.pickups.size() != before_count + 1:
+			return
+		var pickup: Variant = world.pickups.back()
+		deadline = Time.get_ticks_msec() + 15000
+		var collected := false
+		while Time.get_ticks_msec() < deadline and world.running:
+			var found := false
+			for current in world.pickups:
+				if is_same(current, pickup):
+					found = true
+					break
+			if not found:
+				collected = true
+				break
+			await get_tree().process_frame
+		_check(collected, "branch_native_" + kind + "_actual_pickup_removed")
+		await _wait(0.8)
+		var expected: int = before_credit + (1 if kind == "bloody" else 0)
+		_check(int(SVVCoopActivities.entry_balance().branches) == expected, "branch_native_" + kind + "_exact_credit")
+		if not collected or not world.running:
+			return
+	await _wait(0.5)
+	_check(int(SVVCoopActivities.entry_balance().branches) == starting + 1, "branch_native_no_duplicate_credit")
+	Save.flush()
+	Save.load_profile()
+	_check(int(SVVCoopActivities.entry_balance().branches) == starting + 1, "branch_native_pickup_survives_reload")
+	_check(SVVCoopActivities.boss_unlocked("baphomet"), "branch_native_earned_admission_unlocks_picker")
+	print("NATIVE_ACTIVITY_GAMEPLAY_QA BRANCH_NATIVE_RESULT ", JSON.stringify({"controlled_native_drop": true, "actual_pickup": true, "before": starting, "after_reload": int(SVVCoopActivities.entry_balance().branches)}))
+
+
 func _run() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	if Save._name != "profile_offline_test" or not args.has("--offline-test") or not args.has("--offline-native-destinations") or not args.has("--native-activity-gameplay-qa"):
@@ -502,6 +565,7 @@ func _run() -> void:
 		if expected[key] != after[key]:
 			print("NATIVE_ACTIVITY_GAMEPLAY_QA PROGRESS_DIFF ", JSON.stringify({"field": key, "expected": expected[key], "after": after[key]}))
 	await _raid_phase_playtest(world, "mage")
+	await _branch_native_pickup(world, "mage")
 	_check(world.net.mode == "" and world.net.eos() == null and not world.cloud._enabled() and not Leaderboard.enabled(), "all_activities_remain_offline")
 	print("NATIVE_ACTIVITY_GAMEPLAY_QA COMPLETE errors=", errors.size())
 	get_tree().quit(0 if errors.is_empty() else 1)

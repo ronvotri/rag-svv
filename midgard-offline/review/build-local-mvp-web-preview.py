@@ -232,14 +232,28 @@ def build(args):
                 directory = profile / variable.lower()
                 directory.mkdir(parents=True, exist_ok=True)
                 env[variable] = str(directory)
-            result = subprocess.run([str(godot), "--headless", "--path", str(project),
-                "res://addons/svv_offline/qa/native_activity_gameplay_qa.tscn", "--", "--offline-test",
-                "--offline-native-destinations", "--native-activity-gameplay-qa", "--no-native"],
-                env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=540)
+            # A controlled native drop is not a granted ticket. Inject only
+            # the exact existing drop call in a disposable test project, run
+            # native pickup/ledger acceptance, then restore identical bytes.
+            pickup_patch = load("patch-bloody-branch-pickup")
+            main_script = project / "scripts/core/main.gd"
+            original_main = main_script.read_bytes()
+            qa_drop = pickup_patch.qa_drop_fixture(original_main.decode("utf-8"))
+            try:
+                main_script.write_bytes(original_main + b"\n" + qa_drop.encode("utf-8"))
+                result = subprocess.run([str(godot), "--headless", "--path", str(project),
+                    "res://addons/svv_offline/qa/native_activity_gameplay_qa.tscn", "--", "--offline-test",
+                    "--offline-native-destinations", "--native-activity-gameplay-qa", "--no-native"],
+                    env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+            finally:
+                main_script.write_bytes(original_main)
+            if main_script.read_bytes() != original_main or pickup_patch.QA_DROP_NAME.encode("utf-8") in main_script.read_bytes():
+                raise ValueError("QA native branch drop fixture survived cleanup")
+            print("SVV_NATIVE_BRANCH_FIXTURE_REMOVED", flush=True)
             for line in result.stdout.splitlines():
                 if line.startswith("NATIVE_ACTIVITY_GAMEPLAY_QA "):
                     print(line, flush=True)
-            if result.returncode or "SCRIPT ERROR:" in result.stdout + result.stderr or "NATIVE_ACTIVITY_GAMEPLAY_QA COMPLETE errors=0" not in result.stdout:
+            if result.returncode or "SCRIPT ERROR:" in result.stdout + result.stderr or "NATIVE_ACTIVITY_GAMEPLAY_QA COMPLETE errors=0" not in result.stdout or "NATIVE_ACTIVITY_GAMEPLAY_QA PASS branch_native_pickup_survives_reload" not in result.stdout:
                 raise ValueError("Candidate native gameplay/save acceptance failed; refusing export")
         if candidate:
             result = subprocess.run([str(godot), "--headless", "--path", str(project),
