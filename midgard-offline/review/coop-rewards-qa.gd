@@ -55,6 +55,14 @@ func _run() -> void:
 	var first: Dictionary = Rules.plan(profile, "festival", _token(DAY, 1), _festival(), DAY)
 	_check(first.get("ok", false) and first.reward.zeny == 15000 and first.profile.materials.oridecon == 3 and Rules.emp_points(first.profile) == 30, "festival_first_payout")
 	_check(profile == before, "pure_plan_preserves_input")
+	var reloaded: Dictionary = JSON.parse_string(JSON.stringify(first.profile))
+	_check(typeof(reloaded.settings[Rules.KEY].schema) == TYPE_FLOAT, "native_json_reloads_schema_as_float")
+	_check(Rules.plan(reloaded, "festival", _token(DAY, 1), _festival(), DAY).get("reason") == "already_settled", "json_reload_preserves_duplicate_guard")
+	_check(Rules.plan(reloaded, "festival", _token(DAY, 2), _festival(), DAY).get("ok", false), "json_reload_allows_next_earned_reward")
+	for bad_schema in [1.5, 3, "2", true]:
+		var corrupted: Dictionary = reloaded.duplicate(true)
+		corrupted.settings[Rules.KEY].schema = bad_schema
+		_check(not Rules.plan(corrupted, "festival", _token(DAY, 2), _festival(), DAY).get("ok", false), "invalid_json_schema_rejected_" + str(typeof(bad_schema)))
 	var low: Dictionary = _festival()
 	low.checks = 1
 	var high: Dictionary = _festival()

@@ -75,7 +75,9 @@ static func _valid_result(activity: String, result: Dictionary) -> bool:
 static func _valid_ledger(ledger: Dictionary, day: int, selected_activity: String = "") -> bool:
 	if ledger.is_empty():
 		return true
-	if ledger.get("schema") not in [1, SCHEMA] or not _whole(ledger.get("latest_day"), 0, 0x7fffffff):
+	# Native encrypted Save uses JSON: numeric schema values reload as float.
+	# Array membership is type-strict in Godot, unlike numeric == comparison.
+	if not _whole(ledger.get("schema"), 1, SCHEMA) or int(ledger.schema) not in [1, SCHEMA] or not _whole(ledger.get("latest_day"), 0, 0x7fffffff):
 		return false
 	var legacy: bool = int(ledger.schema) == 1
 	var raw_latest: Variant = {"festival": int(ledger.latest_day), "world_boss": int(ledger.latest_day)} if legacy else ledger.get("latest_days", {})
