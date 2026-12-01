@@ -27,7 +27,7 @@ func _run() -> void:
 		_check(is_instance_valid(backup) and str(backup.name) == "SVVSaveBackupButton" and backup.text == "Sao lưu", "web_backup_replaces_coffee_in_preview")
 		_check(is_instance_valid(SVVUIAccess.toolbar) and not backup.is_visible_in_tree(), "legacy_strip_replaced_by_one_toolbar")
 		if is_instance_valid(SVVUIAccess.toolbar):
-			_check(SVVUIAccess.discord_button.is_visible_in_tree() and SVVSaveManager.open_button.get_parent() == SVVUIAccess.toolbar, "one_backup_button_and_discord_in_shared_toolbar")
+			_check(not SVVUIAccess.discord_button.is_visible_in_tree() and not SVVAssistant.open_button.is_visible_in_tree() and SVVSaveManager.open_button.get_parent() == SVVUIAccess.toolbar, "one_backup_button_no_duplicate_discord_or_friends")
 			SVVSaveManager.open_button.pressed.emit()
 			await get_tree().process_frame
 			_check(is_instance_valid(SVVSaveManager.dialog) and SVVSaveManager.dialog.visible, "backup_button_opens_real_save_manager")

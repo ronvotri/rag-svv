@@ -4,6 +4,11 @@ Nhánh hiện hành / mặc định: **release/ragnarok-web**. Client Godot gố
 Wave 43, Emp/World Boss, bot, Wi-Fi native 6 số và updater PC/Android.
 Không dùng prototype hoặc `main` cũ. Repo chỉ chứa addon, bản dịch và công cụ.
 
+Giao diện mới nhất và bằng chứng kiểm tra: `UI_CLEANUP_243003.md`.
+Bạn bè ở rail chọn nhân vật dùng bảng NPC; trong Prontera, Điểm đến /
+Bạn bè / Sao lưu là ba nút nhỏ canh sát cụm HUD bên phải. Discord của
+chủ dự án nằm trong trình đơn gốc; không khôi phục thanh kênh online.
+
 ## Chơi và chia sẻ
 
 - Web: https://rag-svv-web.pages.dev/game.html
