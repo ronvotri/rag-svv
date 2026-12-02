@@ -6,6 +6,7 @@ on:
       - '.github/workflows/wave45-friend-journal.yml'
       - 'midgard-offline/original-addons/friend_journal.gd'
       - 'midgard-offline/original-addons/friend_elowen_quest.gd'
+      - 'midgard-offline/original-addons/friend_eira_quest.gd'
       - 'midgard-offline/original-addons/friend_encounter_scheduler.gd'
       - 'midgard-offline/tools/patch-friend-journal-wave45.py'
       - 'midgard-offline/review/*friend-journal*'

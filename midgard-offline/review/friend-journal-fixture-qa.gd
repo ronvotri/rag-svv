@@ -5,6 +5,7 @@ const Quest = preload("friend_mira_quest.gd")
 const Journal = preload("friend_journal.gd")
 const Hunt = preload("friend_elowen_quest.gd")
 const Scheduler = preload("friend_encounter_scheduler.gd")
+const Research = preload("friend_eira_quest.gd")
 var errors := 0
 var checks := 0
 var selected := ""
@@ -153,6 +154,7 @@ func _run() -> void:
 	_check(Journal.grid_caption(rows, "payon") == "Bạn 0/2" and Journal.grid_caption(rows, "unknown").is_empty(), "compact_map_counter")
 	_test_elowen()
 	_test_scheduler(native, classes)
+	_eira_rules(native, classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -325,3 +327,96 @@ func _test_scheduler(native: Dictionary, classes: Dictionary) -> void:
 	receipt = Scheduler.plan_start(profile, state, 3, ctx, 0, 0)
 	_check(receipt.get("ok", false) and receipt.get("decision", {}).get("job") == "archer" and Hunt.active(receipt.state, 3, "pay_cave", false), "schedule_elowen_second_chapter_new_map")
 	_check(receipt.profile.settings.untouched == 42 and receipt.profile.other_root and receipt.profile.settings.svv_offline_party.is_empty() and receipt.profile.settings[Quest.LEGACY_FRIENDS] == legacy, "schedule_preserves_other_profile_and_party")
+
+
+func _eira_rules(native: Dictionary, classes: Dictionary) -> void:
+	# Pure isolated fixture. No NPC, native inventory or gameplay mutation.
+	var stages: Dictionary = native.duplicate(true)
+	stages["pay_cave"]["unlock"] = "payon"
+	stages["pay_cave"]["spawns"] = ["horong", "skeleton"]
+	var monsters := {"horong":{"hp":100}, "skeleton":{"hp":100}}
+	_check(Research.native_contract(stages, monsters), "eira_native_contract_fixture")
+	var wrong: Dictionary = stages.duplicate(true)
+	wrong["pay_cave"]["spawns"] = ["skeleton"]
+	_check(not Research.native_contract(wrong, monsters), "eira_missing_native_target_rejected")
+	wrong = stages.duplicate(true)
+	wrong["pay_cave"]["unlock"] = "prontera"
+	_check(not Research.native_contract(wrong, monsters), "eira_unlock_contract_drift")
+	var state := Bonds.migrate({}, ["swordsman"])
+	var ctx := _schedule_context(native, classes, "pay_cave")
+	ctx["enabled_jobs"] = ["mage"]
+	var profile := _schedule_profile(state, ["swordsman"])
+	_check(Scheduler.assignments(state, profile, ctx).is_empty(), "eira_not_enabled_in_scheduler")
+	# Simulate a future preselected eligible run for rule tests only.
+	var roll := Bonds.begin_run(state, 1, "pay_cave", {"mage":"pay_cave"}, {"pay_cave":true}, 0, 0, true)
+	if not _check(roll.get("job") == "mage", "eira_fixture_selected"):
+		return
+	profile = _schedule_profile(state, ["swordsman"])
+	profile["settings"]["svv_offline_party"] = ["swordsman"]
+	profile["materials"] = {"fixture_item":7}
+	var initial := profile.duplicate(true)
+	_check(not Research.plan(profile, state, "kill", 1, "pay_cave", true, "eira_horong_1", "horong").get("ok", false), "eira_no_kill_before_meeting")
+	_check(not Research.plan(profile, state, "collect", 1, "pay_cave", true, "eira_crystal_1").get("ok", false), "eira_no_item_before_meeting")
+	_check(not Research.plan(profile, state, "meet", 1, "payon", true).get("ok", false), "eira_wrong_map_rejected")
+	_check(not Research.plan(profile, state, "meet", 1, "pay_cave", false).get("ok", false), "eira_ineligible_encounter_rejected")
+	var receipt := Research.plan(profile, state, "meet", 1, "pay_cave", true)
+	if not _check(receipt.get("ok", false) and Bonds.hearts(receipt.state, "mage") == 1 and not receipt.profile.settings[Quest.LEGACY_FRIENDS].has("mage"), "eira_meet_one_heart_not_friend"):
+		return
+	_check(Quest.same(profile, initial), "eira_plans_do_not_mutate_input")
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Research.plan(profile, state, "meet", 1, "pay_cave", true).get("ok", false), "eira_meeting_replay_rejected")
+	_check(not Research.plan(profile, state, "collect", 1, "pay_cave", true, "eira_horong_1").get("ok", false), "eira_kill_token_not_item")
+	_check(not Research.plan(profile, state, "collect", 1, "pay_cave", true, "eira_crystal_1", "horong").get("ok", false), "eira_drop_not_crystal_interaction")
+	_check(not Research.plan(profile, state, "kill", 1, "pay_cave", true, "eira_horong_1", "skeleton").get("ok", false), "eira_wrong_species_rejected")
+	receipt = Research.plan(profile, state, "collect", 1, "pay_cave", true, "eira_crystal_1")
+	if not _check(receipt.get("ok", false) and Research.remaining_reagents(receipt.state).size() == 1 and Research.remaining_targets(receipt.state).size() == 3, "eira_item_before_kills_valid"):
+		return
+	var stale := state.duplicate(true)
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Research.plan(profile, stale, "kill", 1, "pay_cave", true, "eira_horong_1", "horong").get("ok", false), "eira_stale_checkpoint_rejected")
+	_check(not Research.plan(profile, state, "collect", 1, "pay_cave", true, "eira_crystal_1").get("ok", false), "eira_crystal_replay_rejected")
+	receipt = Research.plan(profile, state, "kill", 1, "pay_cave", true, "eira_horong_1", "horong")
+	if not _check(receipt.get("ok", false) and Research.remaining_targets(receipt.state).size() == 2 and Research.remaining_reagents(receipt.state).size() == 1, "eira_kill_and_items_independent"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Research.plan(profile, state, "kill", 1, "pay_cave", true, "eira_horong_1", "horong").get("ok", false), "eira_kill_replay_rejected")
+	receipt = Research.plan(profile, state, "abandon", 1, "pay_cave", false)
+	if not _check(receipt.get("ok", false) and receipt.state.active_run.is_empty() and receipt.state.misses.is_empty(), "eira_abandon_no_pity"):
+		return
+	profile = JSON.parse_string(JSON.stringify(receipt.profile))
+	state = Bonds.migrate(profile.settings[Quest.KEY], profile.settings[Quest.LEGACY_FRIENDS])
+	_check(Research.remaining_targets(state).size() == 2 and Research.remaining_reagents(state).size() == 1, "eira_partial_progress_survives_reload")
+	_check(not Research.plan(profile, state, "collect", 1, "pay_cave", true, "eira_crystal_2").get("ok", false), "eira_closed_serial_cannot_collect")
+	roll = Bonds.begin_run(state, 2, "pay_cave", {"mage":"pay_cave"}, {"pay_cave":true}, 0, 0, true)
+	if not _check(roll.get("job") == "mage", "eira_new_adventure_fixture"):
+		return
+	profile.settings[Quest.KEY] = state.duplicate(true)
+	receipt = Research.plan(profile, state, "meet", 2, "pay_cave", true)
+	if not _check(receipt.get("ok", false) and Bonds.hearts(receipt.state, "mage") == 1 and Research.remaining_targets(receipt.state).size() == 2, "eira_reencounter_preserves_progress"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	for token in Research.remaining_targets(state):
+		receipt = Research.plan(profile, state, "kill", 2, "pay_cave", true, token, Research.TARGETS[token])
+		if not _check(receipt.get("ok", false), "eira_remaining_native_target_" + str(token)):
+			return
+		profile = receipt.profile
+		state = receipt.state
+	_check(not Research.ready(state, 2, "pay_cave") and not Research.plan(profile, state, "turn_in", 2, "pay_cave", true).get("ok", false), "eira_all_kills_missing_item_cannot_recruit")
+	receipt = Research.plan(profile, state, "collect", 2, "pay_cave", true, "eira_crystal_2")
+	if not _check(receipt.get("ok", false) and Research.ready(receipt.state, 2, "pay_cave"), "eira_all_objectives_ready"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Research.plan(profile, state, "turn_in", 2, "pay_cave", true)
+	if not _check(receipt.get("ok", false) and receipt.profile.settings[Quest.LEGACY_FRIENDS].has("mage") and Bonds.hearts(receipt.state, "mage") == 2 and Research.record(receipt.state).get("delivered") == true and Research.record(receipt.state).get("collected", []).is_empty(), "eira_atomic_recruit_consumes_quest_crystals"):
+		return
+	_check(receipt.profile.settings.svv_offline_party == ["swordsman"] and receipt.profile.materials == {"fixture_item":7}, "eira_preserves_saved_party_and_native_inventory")
+	_check(not Research.plan(receipt.profile, receipt.state, "turn_in", 2, "pay_cave", true).get("ok", false), "eira_turn_in_no_duplicate_friend")
+	_check(Research.detail(receipt.state).contains("Đã hoàn thành"), "eira_completed_journal_text")
+	var broken: Dictionary = state.duplicate(true)
+	broken[Research.KEY]["collected"] = ["eira_crystal_1", "eira_crystal_1"]
+	_check(Research.record(broken).is_empty(), "eira_malformed_duplicate_record_rejected")
