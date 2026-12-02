@@ -1,0 +1,163 @@
+extends Node
+## W45-12: ordinary native adventure lifecycle, installed only in disposable QA.
+## Persist the decision once before opening its encounter. Never draw on a
+## resume, unlock a map, replace party members or write a normal profile.
+const Scheduler = preload("friend_encounter_scheduler.gd")
+const Catalog = preload("friend_encounter_catalog.gd")
+const Bonds = preload("friend_bonds.gd")
+const Quest = preload("friend_mira_quest.gd")
+const Hunt = preload("friend_elowen_quest.gd")
+const MiraNative = preload("friend_encounter_native.gd")
+const ElowenNative = preload("friend_elowen_native.gd")
+const SNAPSHOT_KEY := "svv_w45_schedule"
+var world: World
+var armed := false
+var resumed := false
+var snapshot: Dictionary = {}
+var decision: Dictionary = {}
+var adapter: CanvasLayer
+var status := "idle"
+var reason := ""
+
+func arm(w: World, native_snapshot: Dictionary, is_resume: bool) -> void:
+	world = w
+	snapshot = native_snapshot.duplicate(true)
+	resumed = is_resume
+	armed = true
+	status = "armed"
+
+func _scope() -> bool:
+	var args := OS.get_cmdline_user_args()
+	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--friend-encounter-qa") and args.has("--friend-schedule-qa")
+
+func _ordinary() -> bool:
+	return _scope() and is_instance_valid(world) and world.running and is_instance_valid(world.player) and world.map != null and not world.training and not world.festival_mode and not world.showcase and world.tower_start == 0 and not world.raid.active() and not world.morroc.active() and world.net.mode == "" and world.net.eos() == null and not world.cloud._enabled() and Catalog.STAGE_DATA.has(str(world.stage_id)) and str(world.map.map_name) == str(Catalog.STAGE_DATA[str(world.stage_id)]["map"]) and world.is_stage_exported(str(world.stage_id)) and world.is_stage_unlocked(str(world.stage_id))
+
+func _context() -> Dictionary:
+	var companions: Array = []
+	for hero in world.heroes:
+		if is_instance_valid(hero) and hero != world.player:
+			companions.append(str(hero.class_id))
+	var enabled: Array = ["acolyte"]
+	if Hunt.native_contract(GameData.STAGES, GameData.MONSTERS):
+		enabled.append("archer")
+	return {"stage":str(world.stage_id), "ordinary":_ordinary(), "online":false, "unlocked":world.is_stage_unlocked(str(world.stage_id)), "exported":world.is_stage_exported(str(world.stage_id)), "hero_count":world.heroes.size(), "companion_jobs":companions, "stages":GameData.STAGES, "classes":GameData.CLASSES, "enabled_jobs":enabled}
+
+func _state() -> Dictionary:
+	return Scheduler._state(Save.data)
+
+func _stop(why: String) -> void:
+	armed = false
+	status = "skipped"
+	reason = why
+	print("W45_SCHEDULE_STATUS ", why)
+
+func _process(_delta: float) -> void:
+	if not armed or not _scope() or not is_instance_valid(world):
+		return
+	# Do not roll while the native opening selection or resume is paused.
+	if get_tree().paused:
+		return
+	armed = false
+	if not _ordinary():
+		_stop("not_ordinary_unlocked_adventure")
+		return
+	_start_decision()
+
+func _start_decision() -> void:
+	var state := _state()
+	if state.is_empty():
+		_stop("invalid_relationship_profile")
+		return
+	var old := Scheduler._stored_decision(state)
+	var serial: int = 0
+	if resumed:
+		var block: Variant = snapshot.get(SNAPSHOT_KEY, {})
+		if not block is Dictionary or old.is_empty() or not Quest.same(block, old) or block.get("stage") != str(world.stage_id):
+			_stop("resume_without_matching_schedule")
+			return
+		serial = int(old["serial"])
+	else:
+		# A fresh native run is different from a resume. Retire an unfinished
+		# previous scheduler decision without pity; never migrate a foreign
+		# or malformed active record by guessing its owner.
+		if not state["active_run"].is_empty():
+			if not Scheduler._same_active(state, old):
+				_stop("foreign_active_run")
+				return
+			var ended := Scheduler.settle_finish(Save, state, int(old["serial"]), str(old["stage"]), false)
+			if not ended.get("ok", false):
+				_stop("old_run_close_failed")
+				return
+			state = ended["state"]
+		serial = int(state["last_run_serial"]) + 1
+	var receipt := Scheduler.settle_start(Save, state, serial, _context())
+	if not receipt.get("ok", false):
+		_stop("scheduler_" + str(receipt.get("reason", "")))
+		return
+	decision = receipt["decision"]
+	state = receipt["state"]
+	status = str(receipt["status"])
+	world.set_meta("svv_w45_run_serial", serial)
+	if resumed and snapshot.has(MiraNative.SNAPSHOT_KEY) and decision["job"] == "acolyte":
+		adapter = MiraNative.new()
+		add_child(adapter)
+		if not adapter.restore_guest(world, state, snapshot):
+			_stop("mira_restore_failed")
+		return
+	if resumed and snapshot.has(Hunt.SNAPSHOT_KEY) and decision["job"] == "archer":
+		adapter = ElowenNative.new()
+		add_child(adapter)
+		if not adapter.restore_guest(world, snapshot):
+			_stop("elowen_restore_failed")
+		return
+	if status == "closed" or str(decision["job"]).is_empty():
+		return
+	# An old snapshot that lacks a committed guest must not recreate a
+	# later guest checkpoint as a fresh meeting. Leave progress intact.
+	if resumed and state["active_run"].get("rescued") == true and Bonds.profile(state, str(decision["job"])).get("status") == "quest":
+		_stop("resume_missing_guest_snapshot")
+		return
+	if decision["job"] == "acolyte":
+		adapter = MiraNative.new()
+		add_child(adapter)
+		if not adapter.begin(world, state, serial, true):
+			_stop("mira_spawn_failed")
+	elif decision["job"] == "archer":
+		adapter = ElowenNative.new()
+		add_child(adapter)
+		if not adapter.begin(world, serial, false, true):
+			_stop("elowen_spawn_failed")
+
+func snapshot_decision() -> Dictionary:
+	if not _scope() or decision.is_empty():
+		return {}
+	# Snapshot identity is not objective credit. Validate against the latest
+	# relationship save and retain closed decisions for completed guests.
+	var current := Scheduler._stored_decision(_state())
+	return decision.duplicate(true) if Quest.same(current, decision) else {}
+
+func finish(verified_victory: bool, preserve_suspend: bool = false) -> void:
+	armed = false
+	if not _scope() or decision.is_empty():
+		retire()
+		return
+	var keep: bool = false
+	if preserve_suspend and RunSave.exists():
+		var disk: Variant = RunSave.info().get(SNAPSHOT_KEY, {})
+		keep = disk is Dictionary and Quest.same(disk, decision)
+	if not keep:
+		var state := _state()
+		var result := Scheduler.settle_finish(Save, state, int(decision["serial"]), str(decision["stage"]), verified_victory and _ordinary())
+		if not result.get("ok", false):
+			reason = "finish_" + str(result.get("reason", ""))
+			print("W45_SCHEDULE_STATUS ", reason)
+	retire()
+
+func retire() -> void:
+	armed = false
+	if is_instance_valid(adapter):
+		adapter.set("phase", "ended")
+		adapter.set_process(false)
+		adapter.hide()
+	status = "retired"

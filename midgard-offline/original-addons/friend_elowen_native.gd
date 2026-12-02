@@ -22,6 +22,7 @@ var panel: PanelContainer
 var prompt: Label
 var action: Button
 var direct_fixture := false
+var managed_schedule := false
 var fixture_batch_limit := 0
 
 func _ready() -> void:
@@ -46,7 +47,7 @@ func _ready() -> void:
 
 func _isolated() -> bool:
 	var args := OS.get_cmdline_user_args()
-	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--elowen-native-qa")
+	return Save._name == "profile_offline_test" and args.has("--offline-test") and (args.has("--elowen-native-qa") or args.has("--friend-schedule-qa"))
 
 func _allowed(w: World) -> bool:
 	if not _isolated() or not is_instance_valid(w) or not w.running or w.training or w.festival_mode or w.net.mode != "" or w.net.eos() != null or w.cloud._enabled() or w.map == null or not is_instance_valid(w.player):
@@ -99,11 +100,12 @@ func _settle(event: String, token: String = "", monster: String = "") -> bool:
 	state = receipt["state"]
 	return true
 
-func begin(w: World, run_serial: int, fixture: bool = false) -> bool:
+func begin(w: World, run_serial: int, fixture: bool = false, scheduled: bool = false) -> bool:
 	if phase != "idle" or not _isolated() or not is_instance_valid(w) or not Hunt.native_contract(GameData.STAGES, GameData.MONSTERS):
 		return false
 	world = w
 	direct_fixture = fixture
+	managed_schedule = scheduled
 	# A separately named test-only case creates one real enemy before
 	# suspend, so the next process must restore the remaining two.
 	fixture_batch_limit = 1 if fixture and OS.get_cmdline_user_args().has("--elowen-partial-spawn-fixture") else 0
@@ -137,7 +139,11 @@ func begin(w: World, run_serial: int, fixture: bool = false) -> bool:
 	marker.position = Vector3(0, 1.5, 0)
 	npc.add_child(marker)
 	roster = w.coop_classes.duplicate()
-	if not _settle("begin"):
+	if scheduled:
+		if not Hunt.active(state, serial, stage, false) or state["active_run"].get("scheduler_version") != 1 or state["active_run"].get("rescued") == true:
+			npc.queue_free()
+			return _fail("invalid_scheduled_choice")
+	elif not _settle("begin"):
 		npc.queue_free()
 		return false
 	phase = "waiting"
@@ -231,6 +237,7 @@ func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> boo
 		if hero != w.player and is_instance_valid(hero) and str(hero.class_id) == JOB:
 			return false
 	var block: Dictionary = snapshot[Hunt.SNAPSHOT_KEY]
+	managed_schedule = snapshot.has("svv_w45_schedule") and OS.get_cmdline_user_args().has("--friend-schedule-qa")
 	serial = int(block["serial"])
 	var hero_record: Dictionary = block["hero"]
 	var saved_phase: String = str(block["phase"])
@@ -285,7 +292,7 @@ func _process(_delta: float) -> void:
 	if not _allowed(world):
 		# Leaving a suspended adventure must not erase its active serial.
 		var suspended: bool = RunSave.exists() and Hunt.snapshot_matches(state, RunSave.info(), stage)
-		if phase in ["waiting", "hunt"] and Hunt.active(state, serial, stage, false) and not suspended:
+		if phase in ["waiting", "hunt"] and Hunt.active(state, serial, stage, false) and not suspended and not managed_schedule:
 			_settle("abandon")
 		phase = "ended"
 		panel.hide()

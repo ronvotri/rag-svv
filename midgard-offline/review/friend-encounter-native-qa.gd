@@ -6,6 +6,8 @@ const Bonds = preload("res://addons/svv_offline/friend_bonds.gd")
 const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
 const Hunt = preload("res://addons/svv_offline/friend_elowen_quest.gd")
 const Elowen = preload("res://addons/svv_offline/friend_elowen_native.gd")
+const Scheduler = preload("res://addons/svv_offline/friend_encounter_scheduler.gd")
+const Runtime = preload("res://addons/svv_offline/friend_encounter_runtime.gd")
 var errors: Array[String] = []
 
 func _ready() -> void:
@@ -29,6 +31,9 @@ func _run() -> void:
 	if Save._name != "profile_offline_test" or not args.has("--offline-test") or not args.has("--friend-encounter-qa"):
 		_check(false, "isolated_flags")
 		_finish()
+		return
+	if args.has("--friend-schedule-qa"):
+		await _schedule_native(args.has("--friend-schedule-resume-qa"))
 		return
 	if args.has("--elowen-resume-qa"):
 		await _elowen_resume()
@@ -496,11 +501,25 @@ func _check_preparation_captions(w: World) -> void:
 		if script != null and not screen_scripts.has(script.resource_path):
 			screen_scripts.append(script.resource_path)
 	print("W45_NATIVE_QA SELECTOR ", JSON.stringify({"grid":visible_grid,"previews":visible_previews,"visible_script_paths":screen_scripts.slice(0,30)}))
-	# Report real route coverage separately: a different native picker may
-	# delegate to another custom Control; never claim a draw hook is visible
-	# merely because its source compiled.
-	if not visible_grid.is_empty():
-		_check(visible_grid.get("prontera") == "Bạn 1/2" and visible_grid.get("payon") == "Bạn 0/2", "native_selector_drawn_correct_counters")
+	var real_world_selector: Control
+	for node in w.menus.find_children("*", "Control", true, false):
+		var script: Script = node.get_script()
+		if node.is_visible_in_tree() and script != null and script.resource_path == "res://scripts/ui/world_select.gd":
+			real_world_selector = node as Control
+			break
+	if _check(is_instance_valid(real_world_selector), "native_actual_world_selector"):
+		var prontera_visible := false
+		for node in real_world_selector.find_children("*", "Label", true, false):
+			if node.is_visible_in_tree() and node.get_meta("svv_friend_stage", "") == "prontera":
+				prontera_visible = node.get_meta("svv_friend_count", "") == "Bạn 1/2" and node.text.begins_with("Bạn 1/2 · ") and node.size.x > 0.0 and node.size.y > 0.0 and node.mouse_filter == Control.MOUSE_FILTER_IGNORE
+		_check(prontera_visible, "native_selector_visible_prontera_counter")
+		# Exercise the actual card factory for locked Payon without modifying
+		# native map unlocks or simulating a successful region navigation.
+		var payon_card: Control = real_world_selector.call("_map_card", "payon")
+		if _check(is_instance_valid(payon_card), "native_selector_payon_card_factory"):
+			var counter: Label = payon_card.find_child("SVVFriendMapCounter", true, false) as Label
+			_check(is_instance_valid(counter) and counter.text.begins_with("Bạn 0/2 · ") and counter.get_meta("svv_friend_stage", "") == "payon", "native_selector_payon_card_counter")
+			payon_card.free()
 	for stage in ["prontera", "payon"]:
 		w.menus.show_prep(stage)
 		await _wait(0.3)
@@ -681,5 +700,88 @@ func _elowen_resume() -> void:
 	_check(Hunt.record(Save.setting(Quest.KEY, {})).get("chapter") == 1, "elowen_persistent_chapter_payon")
 	if _check(RunSave.save(w), "elowen_completed_chapter_snapshot"):
 		_check(Hunt.snapshot_matches(encounter.state, RunSave.info(), "payon"), "elowen_completed_snapshot_does_not_restart_hunt")
+	Save.flush()
+	_finish()
+
+
+func _wait_schedule_runtime(w: World) -> Node:
+	var deadline: int = Time.get_ticks_msec() + 25000
+	while Time.get_ticks_msec() < deadline:
+		var runtime: Node = w.get_node_or_null("SVVW45Runtime")
+		if is_instance_valid(runtime) and runtime.get("status") not in ["idle", "armed"]:
+			return runtime
+		await get_tree().process_frame
+	return null
+
+
+func _schedule_native(resume: bool) -> void:
+	# Native lifecycle tests use an independent disk profile. Do not force
+	# map unlock, encounter roll or combat outcomes.
+	Save.set_setting("privacy_seen", true)
+	Save.set_setting("onboarded", true)
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await _wait(0.8)
+	w.menus.auto_pick = true
+	if resume:
+		if not _check(RunSave.exists(), "schedule_native_restart_has_run"):
+			_finish()
+			return
+		var before: Dictionary = RunSave.info()
+		var old: Dictionary = before.get(Runtime.SNAPSHOT_KEY, {})
+		if not _check(not old.is_empty() and old.get("job") == "acolyte" and int(old.get("serial", 0)) == 1, "schedule_native_restart_saved_decision"):
+			_finish()
+			return
+		if not _check(RunSave.resume(w), "schedule_native_resume_original_route"):
+			_finish()
+			return
+		w.menus.close()
+		get_tree().paused = false
+		var runtime: Node = await _wait_schedule_runtime(w)
+		if not _check(is_instance_valid(runtime) and runtime.get("status") == "existing" and Quest.same(runtime.get("decision"), old), "schedule_native_resume_same_decision"):
+			_finish()
+			return
+		var adapter: Node = runtime.get("adapter")
+		_check(is_instance_valid(adapter) and adapter.get("phase") == "waiting" and is_instance_valid(adapter.get("npc")) and w.heroes.size() == 1, "schedule_native_resume_same_npc_no_guest")
+		# Explicitly discard the old suspended run, then leave through town.
+		RunSave.clear()
+		w.enter_town("mage")
+		await _wait(0.4)
+		var state := Scheduler._state(Save.data)
+		_check(state["active_run"].is_empty() and int(state["last_run_serial"]) == 1 and state["misses"].is_empty(), "schedule_native_town_abandon_no_pity")
+		w.menus.auto_pick = true
+		w.training = false
+		w.festival_mode = false
+		w.set_stage("prontera")
+		w.start_run("mage")
+		runtime = await _wait_schedule_runtime(w)
+		_check(is_instance_valid(runtime) and runtime.get("status") == "new" and int(runtime.get("decision", {}).get("serial", 0)) == 2 and runtime.get("decision", {}).get("job") == "acolyte", "schedule_native_new_adventure_next_serial")
+		Save.flush()
+		_finish()
+		return
+	if not _check(not RunSave.exists() and Scheduler._state(Save.data).get("active_run", {}).is_empty(), "schedule_native_fresh_profile"):
+		_finish()
+		return
+	w.enter_town("mage")
+	await _wait(0.4)
+	w.menus.auto_pick = true
+	w.coop_classes.clear()
+	w.training = false
+	w.festival_mode = false
+	w.set_stage("prontera")
+	w.start_run("mage")
+	var runtime: Node = await _wait_schedule_runtime(w)
+	if not _check(is_instance_valid(runtime) and runtime.get("status") == "new" and runtime.get("decision", {}).get("job") == "acolyte", "schedule_native_start_automatically_spawns"):
+		if is_instance_valid(runtime):
+			print("W45_NATIVE_QA REASON ", runtime.get("reason"))
+		_finish()
+		return
+	var adapter: Node = runtime.get("adapter")
+	_check(is_instance_valid(adapter) and adapter.get("phase") == "waiting" and is_instance_valid(adapter.get("npc")) and w.heroes.size() == 1, "schedule_native_waiting_real_npc")
+	var state := Scheduler._state(Save.data)
+	_check(Bonds.hearts(state, "acolyte") == 0 and state["active_run"].get("scheduler_version") == 1 and int(state["active_run"].get("serial", 0)) == 1, "schedule_native_persisted_before_meeting")
+	w.autopilot = false
+	if _check(RunSave.save(w), "schedule_native_waiting_suspend"):
+		_check(Quest.same(RunSave.info().get(Runtime.SNAPSHOT_KEY, {}), runtime.get("decision")), "schedule_native_snapshot_durable_decision")
 	Save.flush()
 	_finish()

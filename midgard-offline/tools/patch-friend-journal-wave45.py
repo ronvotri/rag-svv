@@ -290,6 +290,37 @@ def transform_preview(source):
     return source[:header.end()] + body + source[stop:]
 
 
+def transform_world_selector(source):
+    """Actual native world_select map card. Reuse its existing map-code line."""
+    import re
+    header = re.search(r"(?m)^func _map_card\(sid\s*:\s*String\)[^\n]*:\s*\n", source)
+    if not header or "SVVFriendMapCounter" in source:
+        raise ValueError("Actual native map card contract changed")
+    end = re.search(r"(?m)^(?:static )?func ", source[header.end():])
+    stop = header.end() + end.start() if end else len(source)
+    body = source[header.end():stop]
+    title = "\tcol.add_child(UiKit.label(tr(str(st.name)), 15, UiKit.TEXT, true))\n"
+    lines = list(re.finditer(r"(?m)^\tcol\.add_child\(UiKit\.label\([^\n]*str\(st\.get\([^\n]*, 11, Color\(0\.45, 0\.35, 0\.7\)\)\)[ \t]*$", body))
+    if body.count(title) != 1 or len(lines) != 1 or "GameData.STAGES[sid]" not in body or "b.pressed.connect" not in body:
+        raise ValueError("Audited map card label/selection anchors changed")
+    line = lines[0]
+    addition = '''
+	var svv_counter: String = SVVAssistant.journal_grid_caption(sid)
+	if not svv_counter.is_empty():
+		var svv_map_code := col.get_child(col.get_child_count() - 1) as Label
+		if is_instance_valid(svv_map_code):
+			svv_map_code.name = "SVVFriendMapCounter"
+			svv_map_code.text = svv_counter + " · " + svv_map_code.text
+			svv_map_code.tooltip_text = SVVAssistant.journal_stage_caption(sid)
+			svv_map_code.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			svv_map_code.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			svv_map_code.set_meta("svv_friend_stage", sid)
+			svv_map_code.set_meta("svv_friend_count", svv_counter)
+'''
+    body = body[:line.end()] + addition + body[line.end():]
+    return source[:header.end()] + body + source[stop:]
+
+
 def install(project):
     project = Path(project).resolve()
     if "work" not in project.parts or not (project / "project.godot").is_file():
@@ -305,6 +336,8 @@ def install(project):
     selected = transform_selector(selector.read_text(encoding="utf-8"))
     preview = project / "scripts/ui/stage_preview.gd"
     previewed = transform_preview(preview.read_text(encoding="utf-8"))
+    world_selector = project / "scripts/ui/world_select.gd"
+    world_selected = transform_world_selector(world_selector.read_text(encoding="utf-8"))
     for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_journal", "friend_elowen_quest"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     assistant.write_text(changed, encoding="utf-8", newline="\n")
@@ -312,3 +345,4 @@ def install(project):
     access.write_text(accessible, encoding="utf-8", newline="\n")
     selector.write_text(selected, encoding="utf-8", newline="\n")
     preview.write_text(previewed, encoding="utf-8", newline="\n")
+    world_selector.write_text(world_selected, encoding="utf-8", newline="\n")

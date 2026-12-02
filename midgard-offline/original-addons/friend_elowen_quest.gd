@@ -179,7 +179,7 @@ static func plan(profile: Dictionary, expected: Dictionary, event: String, seria
 	return {"ok":true, "profile":next, "state":state}
 
 static func settle(save: Node, expected: Dictionary, event: String, serial: int, stage: String, eligible: bool = false, token: String = "", monster: String = "") -> Dictionary:
-	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not OS.get_cmdline_user_args().has("--offline-test") or not OS.get_cmdline_user_args().has("--elowen-native-qa"):
+	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not OS.get_cmdline_user_args().has("--offline-test") or not (OS.get_cmdline_user_args().has("--elowen-native-qa") or OS.get_cmdline_user_args().has("--friend-schedule-qa")):
 		return Mira.reject("isolated_profile_required")
 	var importer: Node = save.get_node_or_null("/root/SVVSaveManager")
 	if is_instance_valid(importer) and importer.get("import_in_progress") == true:

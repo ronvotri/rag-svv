@@ -98,10 +98,12 @@ def main():
                                  ("native_recruited_journal", ["--friend-journal-final-qa"]),
                                  ("elowen_forest_suspend", ["--elowen-native-qa", "--elowen-direct-map-fixture", "--elowen-partial-spawn-fixture"]),
                                  ("elowen_forest_resume", ["--elowen-native-qa", "--elowen-direct-map-fixture", "--elowen-resume-qa"]),
-                                 ("elowen_cave", ["--elowen-native-qa", "--elowen-direct-map-fixture", "--elowen-cave-qa"])]:
-                if phase.startswith("elowen_"):
+                                 ("elowen_cave", ["--elowen-native-qa", "--elowen-direct-map-fixture", "--elowen-cave-qa"]),
+                                 ("schedule_start", ["--friend-schedule-qa"]),
+                                 ("schedule_resume", ["--friend-schedule-qa", "--friend-schedule-resume-qa"])]:
+                if phase.startswith(("elowen_", "schedule_")):
                     for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
-                        location = work / "elowen-profile" / key.lower()
+                        location = work / ("elowen-profile" if phase.startswith("elowen_") else "schedule-profile") / key.lower()
                         location.mkdir(parents=True, exist_ok=True)
                         env[key] = str(location)
                 report["stage"] = phase
@@ -149,7 +151,13 @@ def main():
                         "elowen_resume_regular_roster", "elowen_wrong_snapshot_serial_rejected",
                         "elowen_restore_native_guest", "elowen_restored_guest_identity_hp",
                         "elowen_restore_replay_rejected", "elowen_only_two_missing_targets_respawn",
-                        "elowen_completed_snapshot_does_not_restart_hunt"]
+                        "elowen_completed_snapshot_does_not_restart_hunt",
+                        "native_actual_world_selector", "native_selector_visible_prontera_counter",
+                        "native_selector_payon_card_counter", "schedule_native_start_automatically_spawns",
+                        "schedule_native_persisted_before_meeting", "schedule_native_snapshot_durable_decision",
+                        "schedule_native_resume_original_route", "schedule_native_resume_same_decision",
+                        "schedule_native_resume_same_npc_no_guest", "schedule_native_town_abandon_no_pity",
+                        "schedule_native_new_adventure_next_serial"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")
             report["native_encounter_passed"] = True

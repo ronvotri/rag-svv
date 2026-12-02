@@ -76,6 +76,29 @@ func unrelated():
         with self.assertRaises(ValueError):
             MOD.transform_preview(changed)
 
+    def test_actual_world_card_preserves_stage_route_and_label_height(self):
+        source = '''func _map_card(sid: String) -> Control:
+	var st: Dictionary = GameData.STAGES[sid]
+	b.pressed.connect(func(): selected.emit(sid))
+	col.add_child(UiKit.label(tr(str(st.name)), 15, UiKit.TEXT, true))
+	col.add_child(UiKit.label("%s" % str(st.get("map", "")), 11, Color(0.45, 0.35, 0.7)))
+	col.add_child(UiKit.label("MVP", 11, UiKit.MUTED))
+	return b
+func _tower_card():
+	pass
+'''
+        changed = MOD.transform_world_selector(source)
+        self.assertIn("SVVAssistant.journal_grid_caption(sid)", changed)
+        self.assertIn('svv_map_code.name = "SVVFriendMapCounter"', changed)
+        self.assertIn('svv_map_code.text = svv_counter + " · " + svv_map_code.text', changed)
+        self.assertIn("b.pressed.connect(func(): selected.emit(sid))", changed)
+        self.assertTrue(changed.endswith("func _tower_card():\n\tpass\n"))
+        self.assertEqual(changed.count("col.add_child("), source.count("col.add_child("))
+        with self.assertRaises(ValueError):
+            MOD.transform_world_selector(changed)
+        with self.assertRaises(ValueError):
+            MOD.transform_world_selector(source.replace("0.35, 0.7", "0.35, 0.8"))
+
     def test_preparation_hook_scoped_to_real_stage_function(self):
         source = ('func show_prep(stage_id: String) -> void:\n'
                   '\tvar st: Dictionary = GameData.STAGES[stage_id]\n'

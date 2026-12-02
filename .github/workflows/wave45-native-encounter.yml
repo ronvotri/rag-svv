@@ -8,6 +8,8 @@ on:
       - 'midgard-offline/original-addons/friend_mira_quest.gd'
       - 'midgard-offline/original-addons/friend_elowen_quest.gd'
       - 'midgard-offline/original-addons/friend_elowen_native.gd'
+      - 'midgard-offline/original-addons/friend_encounter_scheduler.gd'
+      - 'midgard-offline/original-addons/friend_encounter_runtime.gd'
       - 'midgard-offline/original-addons/friend_journal.gd'
       - 'midgard-offline/tools/patch-friend-journal-wave45.py'
       - 'midgard-offline/tools/patch-friend-encounter-wave45.py'

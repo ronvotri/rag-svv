@@ -29,6 +29,42 @@ class NativeSlicePatch(unittest.TestCase):
         with self.assertRaises(ValueError):
             MOD.patch_appearance("func setup():\n\tpass\n")
 
+    def test_lifecycle_only_actual_native_start_finish_town(self):
+        source = '''func start_run(class_id: String):
+	running = true
+func _end_run(victory: bool):
+	running = false
+func enter_town(class_id: String):
+	running = false
+func unrelated():
+	running = true
+'''
+        changed = MOD.patch_lifecycle(source)
+        self.assertIn("running = true\n\t_svv_w45_runtime_start()", changed)
+        self.assertIn("_svv_w45_runtime_finish(victory, false)\n\trunning = false", changed)
+        self.assertIn("_svv_w45_runtime_finish(false, true)\n\trunning = false", changed)
+        self.assertIn('args.has("--friend-schedule-qa")', changed)
+        self.assertIn("func unrelated():\n\trunning = true", changed)
+        with self.assertRaises(ValueError):
+            MOD.patch_lifecycle(changed)
+        with self.assertRaises(ValueError):
+            MOD.patch_lifecycle(source.replace("func _end_run", "func unrelated_end"))
+
+    def test_schedule_snapshot_only_save_and_resume(self):
+        source = '''static func save(w: World):
+	d["offline_party"] = offline_party
+static func resume(w: World):
+	w.start_run(str(d["class"]))
+static func other():
+	pass
+'''
+        changed = MOD.patch_schedule_snapshot(source)
+        self.assertIn('d["svv_w45_schedule"] = svv_decision', changed)
+        self.assertIn('w.set_meta("svv_w45_resume_pending", d.duplicate(true))', changed)
+        self.assertTrue(changed.endswith("static func other():\n\tpass\n"))
+        with self.assertRaises(ValueError):
+            MOD.patch_schedule_snapshot(changed)
+
     def test_missing_party_anchor_rejected(self):
         with self.assertRaises(ValueError):
             MOD.patch_party("func _add_party_hero():\n\tpass\n")

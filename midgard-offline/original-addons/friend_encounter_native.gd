@@ -108,7 +108,7 @@ func _fail(reason: String) -> bool:
 		npc = null
 	return false
 
-func begin(w: World, bonds: Dictionary, serial: int) -> bool:
+func begin(w: World, bonds: Dictionary, serial: int, scheduled: bool = false) -> bool:
 	if _used or not _allowed(w) or get_tree().paused:
 		return false
 	# The next wave will connect persistent run serials and the resume
@@ -118,8 +118,12 @@ func begin(w: World, bonds: Dictionary, serial: int) -> bool:
 	if assignments.is_empty() or bonds.is_empty():
 		return false
 	saved_state = bonds.duplicate(true)
-	var roll: Dictionary = Bonds.begin_run(bonds, serial, STAGE, assignments, allowed, 99, 0, true)
-	if roll.is_empty() or roll.get("job") != JOB or bool(roll.get("rescued", false)):
+	var roll: Dictionary = bonds.get("active_run", {}).duplicate(true) if scheduled else Bonds.begin_run(bonds, serial, STAGE, assignments, allowed, 99, 0, true)
+	if roll.is_empty() or roll.get("job") != JOB or int(roll.get("serial", -1)) != serial or roll.get("stage") != STAGE:
+		return false
+	if scheduled and roll.get("scheduler_version") != 1:
+		return false
+	if bool(roll.get("rescued", false)) and (not scheduled or Bonds.profile(bonds, JOB).get("status") != "met"):
 		return false
 	_used = true
 	world = w
@@ -153,8 +157,10 @@ func begin(w: World, bonds: Dictionary, serial: int) -> bool:
 	last_roster = world.coop_classes.duplicate()
 	if not _persist():
 		return false
-	phase = "waiting"
-	prompt.text = "Có tiếng cầu cứu gần đây! Hãy tìm Mira."
+	phase = "rescued" if roll.get("rescued", false) else "waiting"
+	prompt.text = "Mira: Cho tôi đi cùng nhé?" if phase == "rescued" else "Có tiếng cầu cứu gần đây! Hãy tìm Mira."
+	if phase == "rescued":
+		action.text = "Mời Mira đồng hành"
 	panel.show()
 	action.hide()
 	return true

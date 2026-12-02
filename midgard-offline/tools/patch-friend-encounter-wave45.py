@@ -74,6 +74,79 @@ def patch_run_save(source):
     return source.replace(anchor, addition + anchor, 1)
 
 
+def _patch_method(source, name, anchor, addition):
+    header = re.search(r"(?m)^(?:static )?func " + re.escape(name) + r"\([^\n]*\)[^\n]*:\s*\n", source)
+    if not header:
+        raise ValueError("Missing native lifecycle method " + name)
+    end = re.search(r"(?m)^(?:static )?func ", source[header.end():])
+    stop = header.end() + end.start() if end else len(source)
+    body = source[header.end():stop]
+    if body.count(anchor) != 1:
+        raise ValueError("Ambiguous native lifecycle anchor " + name)
+    return source[:header.end()] + body.replace(anchor, addition, 1) + source[stop:]
+
+
+def patch_lifecycle(source):
+    if "svv_w45_runtime_start" in source:
+        raise ValueError("Lifecycle already patched")
+    source = _patch_method(source, "start_run", "\trunning = true\n",
+                           "\trunning = true\n\t_svv_w45_runtime_start()\n")
+    source = _patch_method(source, "_end_run", "\trunning = false\n",
+                           "\t_svv_w45_runtime_finish(victory, false)\n\trunning = false\n")
+    source = _patch_method(source, "enter_town", "\trunning = false\n",
+                           "\t_svv_w45_runtime_finish(false, true)\n\trunning = false\n")
+    return source + '''
+func _svv_w45_runtime_enabled() -> bool:
+	var args := OS.get_cmdline_user_args()
+	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--friend-encounter-qa") and args.has("--friend-schedule-qa")
+
+func _svv_w45_runtime_start() -> void:
+	if not _svv_w45_runtime_enabled():
+		return
+	var previous := get_node_or_null("SVVW45Runtime")
+	if is_instance_valid(previous):
+		previous.call("retire")
+		remove_child(previous)
+		previous.queue_free()
+	var script: Script = load("res://addons/svv_offline/friend_encounter_runtime.gd")
+	var runtime: Node = script.new()
+	runtime.name = "SVVW45Runtime"
+	add_child(runtime)
+	var is_resume: bool = has_meta("svv_w45_resume_pending")
+	var snapshot: Dictionary = get_meta("svv_w45_resume_pending", {})
+	if is_resume:
+		remove_meta("svv_w45_resume_pending")
+	runtime.call("arm", self, snapshot, is_resume)
+
+func _svv_w45_runtime_finish(victory: bool, preserve_suspend: bool) -> void:
+	if not _svv_w45_runtime_enabled():
+		return
+	var runtime := get_node_or_null("SVVW45Runtime")
+	if is_instance_valid(runtime):
+		runtime.call("finish", victory, preserve_suspend)
+'''
+
+
+def patch_schedule_snapshot(source):
+    if '"svv_w45_schedule"' in source:
+        raise ValueError("Schedule snapshot already patched")
+    source = _patch_method(source, "save", '\td["offline_party"] = offline_party\n',
+                            '''	d["offline_party"] = offline_party
+	var svv_runtime := w.get_node_or_null("SVVW45Runtime")
+	if is_instance_valid(svv_runtime):
+		var svv_decision: Dictionary = svv_runtime.call("snapshot_decision")
+		if not svv_decision.is_empty():
+			d["svv_w45_schedule"] = svv_decision
+''')
+    return _patch_method(source, "resume", '\tw.start_run(str(d["class"]))\n',
+                         '''	if w._svv_w45_runtime_enabled():
+		w.set_meta("svv_w45_resume_pending", d.duplicate(true))
+	w.start_run(str(d["class"]))
+	if w.has_meta("svv_w45_resume_pending"):
+		w.remove_meta("svv_w45_resume_pending")
+''')
+
+
 def install(project):
     project = Path(project).resolve()
     if "work" not in project.parts or not (project / "project.godot").is_file():
@@ -82,8 +155,8 @@ def install(project):
     player = project / "scripts/core/player.gd"
     enemy = project / "scripts/core/enemy.gd"
     run_save = project / "scripts/core/run_save.gd"
-    new_run_save = patch_run_save(run_save.read_text(encoding="utf-8"))
-    new_main = patch_party(main.read_text(encoding="utf-8"))
+    new_run_save = patch_schedule_snapshot(patch_run_save(run_save.read_text(encoding="utf-8")))
+    new_main = patch_lifecycle(patch_party(main.read_text(encoding="utf-8")))
     new_player = patch_appearance(player.read_text(encoding="utf-8"))
     spec = importlib.util.spec_from_file_location("native_death_observer", ROOT / "tools/run-world-boss-map-qa.py")
     observer = importlib.util.module_from_spec(spec)
@@ -95,7 +168,7 @@ def install(project):
     for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy), (run_save, new_run_save)]:
         path.write_text(content, encoding="utf-8", newline="\n")
     addon = project / "addons/svv_offline"
-    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native"):
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     shutil.copyfile(ROOT / "review/friend-encounter-native-qa.gd", addon / "qa/friend_encounter_native_qa.gd")
     (addon / "qa/friend_encounter_native_qa.tscn").write_text(
