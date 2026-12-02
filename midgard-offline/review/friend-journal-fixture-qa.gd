@@ -9,6 +9,8 @@ const Research = preload("friend_eira_quest.gd")
 const Rescue = preload("friend_lumi_quest.gd")
 const Escort = preload("friend_nao_quest.gd")
 const EscortTracker = preload("friend_nao_escort_tracker.gd")
+const Defense = preload("friend_alden_quest.gd")
+const DefenseTracker = preload("friend_alden_defense_tracker.gd")
 var errors := 0
 var checks := 0
 var selected := ""
@@ -162,6 +164,7 @@ func _run() -> void:
 	_eira_schedule_rules(native, classes)
 	_lumi_schedule_rules(native, classes)
 	_nao_rules(native, classes)
+	_alden_rules(native, classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -866,3 +869,178 @@ func _nao_rules(native: Dictionary, classes: Dictionary) -> void:
 	_check(Escort.snapshot_matches(state,snapshot,"prontera"), "nao_snapshot_native_class")
 	snapshot[Escort.SNAPSHOT_KEY]["hero"]["class"] = "novice"
 	_check(not Escort.snapshot_matches(state,snapshot,"prontera"), "nao_snapshot_reject_placeholder_class")
+
+
+func _alden_zone(serial: int, wave: int) -> Dictionary:
+	return {"verified_native":true,"ordinary":true,"zone_valid":true,"serial":serial,"stage":"orc","wave":wave,"guest_job":"swordsman","guest_instance":21,"player_alive":true,"guest_alive":true,"player_distance":2.0,"guest_distance":3.0,"hold_seconds":2.0}
+
+func _alden_death(serial: int, wave: int, token: String, monster: String, instance: int = 31) -> Dictionary:
+	var result := _alden_zone(serial,wave)
+	result.merge({"combat_death":true,"quest_spawn":true,"token":token,"monster":monster,"enemy_instance":instance},true)
+	return result
+
+func _alden_rules(native: Dictionary, classes: Dictionary) -> void:
+	# Synthetic IDs deliberately separate from publisher source. Real
+	# contract will be checked against actual GameData in native QA.
+	var stages: Dictionary = native.duplicate(true)
+	stages["orc"]["unlock"] = "pay_cave"
+	stages["orc"]["boss"] = "fixture_mvp"
+	stages["orc"]["spawns"] = [{"id":"fixture_strong"},{"id":"fixture_weak"},{"id":"fixture_mid"},{"id":"fixture_mvp"},{"id":"fixture_dummy"},{"id":"fixture_mini"},{"id":"fixture_invalid"}]
+	var monsters := {
+		"fixture_weak":{"hp":100.0},
+		"fixture_mid":{"hp":200.0},
+		"fixture_strong":{"hp":400.0},
+		"fixture_mvp":{"hp":19000.0,"mvp":true,"boss":"mvp"},
+		"fixture_dummy":{"hp":99999.0,"dummy":true},
+		"fixture_mini":{"hp":999.0,"boss":"mini"},
+		"fixture_invalid":{"hp":0.0},
+		"fixture_outside":{"hp":9000.0}
+	}
+	var lineup := Defense.native_lineup(stages,monsters)
+	_check(lineup == {"scout":"fixture_weak","raider":"fixture_mid","commander":"fixture_strong"}, "alden_selects_three_ordinary_native_spawn_roles")
+	var invalid := stages.duplicate(true)
+	invalid["orc"]["unlock"] = "prontera"
+	_check(Defense.native_lineup(invalid,monsters).is_empty(), "alden_wrong_unlock_contract_rejected")
+	invalid = stages.duplicate(true)
+	invalid["orc"]["spawns"] = ["fixture_weak","fixture_mvp"]
+	_check(Defense.native_lineup(invalid,monsters).is_empty(), "alden_missing_ordinary_species_no_fallback")
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	profile["materials"] = {"fixture_material":7}
+	profile["settings"]["svv_offline_party"] = ["mage"]
+	var original: Dictionary = profile.duplicate(true)
+	var ctx := _schedule_context(native,classes,"orc")
+	ctx["enabled_jobs"] = ["swordsman"]
+	_check(not Scheduler.assignments(state,profile,ctx).has("swordsman"), "alden_not_scheduled_before_native_validation")
+	var tracker = DefenseTracker.new()
+	var center := Vector3.ZERO
+	_check(not tracker.bind(1,21,1,center,false), "alden_invalid_map_zone_rejected")
+	_check(tracker.bind(1,21,1,center,true), "alden_zone_binds_live_guest")
+	_check(tracker.sample(1,21,"orc",center,Vector3(13,0,0),true,true,true,0.25).is_empty(), "alden_guest_outside_resets_hold")
+	_check(tracker.sample(1,21,"orc",center,center,true,false,true,0.25).is_empty(), "alden_downed_guest_resets_hold")
+	_check(tracker.sample(1,21,"orc",center,center,true,true,false,0.25).is_empty(), "alden_paused_game_no_hold")
+	_check(tracker.sample(1,22,"orc",center,center,true,true,true,0.25).is_empty(), "alden_wrong_live_guest_rejected")
+	_check(tracker.sample(2,21,"orc",center,center,true,true,true,0.25).is_empty(), "alden_old_run_rejected")
+	_check(tracker.sample(1,21,"orc",center,center,true,true,true,2.0).is_empty(), "alden_oversized_frame_rejected")
+	var ready: Dictionary = {}
+	for i in 7:
+		ready = tracker.sample(1,21,"orc",center,center,true,true,true,0.25)
+	_check(is_equal_approx(tracker.hold,1.75), "alden_ready_hold_not_yet_complete")
+	var receipt := Defense.plan(profile,state,"begin_fixture",1,"orc",true,stages,monsters)
+	if not _check(receipt.get("ok",false), "alden_isolated_encounter_selected"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Defense.plan(profile,state,"open_wave",1,"orc",true,stages,monsters,"","",_alden_zone(1,1)).get("ok",false), "alden_wave_cannot_start_before_meeting")
+	receipt = Defense.plan(profile,state,"meet",1,"orc",true,stages,monsters)
+	if not _check(receipt.get("ok",false) and Bonds.hearts(receipt.state,"swordsman") == 1 and not receipt.profile.settings[Quest.LEGACY_FRIENDS].has("swordsman"), "alden_meet_one_heart_not_recruited"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(Defense.record(state).lineup == lineup and Defense.remaining_targets(state).is_empty(), "alden_lineup_durable_no_targets_before_wave")
+	_check(not Defense.plan(profile,state,"open_wave",1,"orc",true,stages,monsters,"","",ready).get("ok",false), "alden_hold_short_rejected")
+	ready = tracker.sample(1,21,"orc",center,center,true,true,true,0.25)
+	receipt = Defense.plan(profile,state,"open_wave",1,"orc",true,stages,monsters,"","",ready)
+	if not _check(receipt.get("ok",false) and Defense.remaining_targets(receipt.state).size() == 2, "alden_first_wave_two_scouts"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Defense.plan(profile,state,"open_wave",1,"orc",true,stages,monsters,"","",ready).get("ok",false), "alden_duplicate_wave_start_rejected")
+	var token := "alden_scout_1"
+	var mob := "fixture_weak"
+	var evidence := _alden_death(1,1,token,mob)
+	var wrong := evidence.duplicate(true)
+	wrong["quest_spawn"] = false
+	_check(not Defense.plan(profile,state,"kill",1,"orc",true,stages,monsters,token,mob,wrong).get("ok",false), "alden_ordinary_world_kill_no_credit")
+	wrong = evidence.duplicate(true)
+	wrong["combat_death"] = false
+	_check(not Defense.plan(profile,state,"kill",1,"orc",true,stages,monsters,token,mob,wrong).get("ok",false), "alden_despawn_no_credit")
+	wrong = evidence.duplicate(true)
+	wrong["guest_alive"] = false
+	_check(not Defense.plan(profile,state,"kill",1,"orc",true,stages,monsters,token,mob,wrong).get("ok",false), "alden_death_when_guest_downed_no_credit")
+	wrong = evidence.duplicate(true)
+	wrong["player_distance"] = 13.0
+	_check(not Defense.plan(profile,state,"kill",1,"orc",true,stages,monsters,token,mob,wrong).get("ok",false), "alden_outside_defense_no_credit")
+	wrong = evidence.duplicate(true)
+	wrong["enemy_instance"] = 0
+	_check(not Defense.plan(profile,state,"kill",1,"orc",true,stages,monsters,token,mob,wrong).get("ok",false), "alden_missing_enemy_instance_no_credit")
+	_check(not Defense.plan(profile,state,"kill",1,"orc",true,stages,monsters,"alden_commander","fixture_strong",_alden_death(1,3,"alden_commander","fixture_strong")).get("ok",false), "alden_cannot_skip_to_commander")
+	_check(not Defense.plan(profile,state,"kill",1,"orc",true,stages,monsters,token,"fixture_mid",_alden_death(1,1,token,"fixture_mid")).get("ok",false), "alden_wrong_species_rejected")
+	receipt = Defense.plan(profile,state,"kill",1,"orc",true,stages,monsters,token,mob,evidence)
+	if not _check(receipt.get("ok",false) and Defense.remaining_targets(receipt.state).size() == 1, "alden_confirmed_native_token_progress"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Defense.plan(profile,state,"kill",1,"orc",true,stages,monsters,token,mob,evidence).get("ok",false), "alden_duplicate_token_rejected")
+	var roundtrip: Variant = JSON.parse_string(JSON.stringify(state))
+	_check(roundtrip is Dictionary and Defense.record(roundtrip).wave_open and Defense.remaining_targets(roundtrip).size() == 1, "alden_partial_wave_save_roundtrip")
+	token = "alden_scout_2"
+	receipt = Defense.plan(profile,state,"kill",1,"orc",true,stages,monsters,token,mob,_alden_death(1,1,token,mob,32))
+	if not _check(receipt.get("ok",false) and Defense.record(receipt.state).cleared == 1 and not Defense.record(receipt.state).wave_open, "alden_first_wave_clears_atomically"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(Defense.remaining_targets(state).is_empty(), "alden_no_next_wave_spawn_before_ready")
+	_check(not Defense.plan(profile,state,"open_wave",1,"orc",true,stages,monsters,"","",_alden_zone(1,3)).get("ok",false), "alden_wrong_wave_readiness_rejected")
+	receipt = Defense.plan(profile,state,"open_wave",1,"orc",true,stages,monsters,"","",_alden_zone(1,2))
+	if not _check(receipt.get("ok",false) and Defense.remaining_targets(receipt.state).size() == 3, "alden_second_wave_three_enemies"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	token = "alden_raider_1"
+	mob = "fixture_mid"
+	receipt = Defense.plan(profile,state,"kill",1,"orc",true,stages,monsters,token,mob,_alden_death(1,2,token,mob))
+	if not _check(receipt.get("ok",false), "alden_second_wave_partial"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var info := {"name":"Alden","rarity":"Normal","role":"Kiếm Sĩ"}
+	var row := Journal.entry("swordsman",info,"Kiếm Sĩ",state,Catalog.resolve(stages),[],[],{},{},[])
+	_check(row.detail.contains("Đợt đã giữ: 1/3") and row.detail.contains("1/3 mục tiêu") and row.action == "wait", "alden_journal_actual_wave_progress")
+	receipt = Defense.plan(profile,state,"abandon",1,"orc",false,{},{})
+	if not _check(receipt.get("ok",false) and receipt.state.misses.is_empty() and Defense.record(receipt.state).cleared == 1 and Defense.record(receipt.state).killed.is_empty(), "alden_abandon_keeps_only_cleared_waves"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var changed := monsters.duplicate(true)
+	changed["fixture_weak"]["hp"] = 800.0
+	_check(not Defense.plan(profile,state,"begin_fixture",2,"orc",true,stages,changed).get("ok",false), "alden_changed_native_lineup_fails_closed")
+	receipt = Defense.plan(profile,state,"begin_fixture",2,"orc",true,stages,monsters)
+	if not _check(receipt.get("ok",false), "alden_reencounter_after_abandon"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Defense.plan(profile,state,"meet",2,"orc",true,stages,monsters)
+	if not _check(receipt.get("ok",false) and Bonds.hearts(receipt.state,"swordsman") == 1 and Defense.record(receipt.state).cleared == 1, "alden_reencounter_retains_cleared_prefix"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Defense.plan(profile,state,"open_wave",2,"orc",true,stages,monsters,"","",_alden_zone(1,2)).get("ok",false), "alden_stale_run_readiness_rejected")
+	for wave in [2,3]:
+		receipt = Defense.plan(profile,state,"open_wave",2,"orc",true,stages,monsters,"","",_alden_zone(2,wave))
+		if not _check(receipt.get("ok",false) and Defense.remaining_targets(receipt.state).size() == 3, "alden_open_retried_wave_" + str(wave)):
+			return
+		profile = receipt.profile
+		state = receipt.state
+		var targets: Dictionary = Defense.remaining_targets(state)
+		if wave == 3:
+			_check(targets.get("alden_commander") == lineup.commander and not targets.values().has("fixture_mvp"), "alden_final_commander_not_mvp")
+		var instance := 40
+		for key in targets:
+			instance += 1
+			receipt = Defense.plan(profile,state,"kill",2,"orc",true,stages,monsters,key,targets[key],_alden_death(2,wave,key,targets[key],instance))
+			if not _check(receipt.get("ok",false), "alden_defeat_" + str(key)):
+				return
+			profile = receipt.profile
+			state = receipt.state
+		if wave == 2:
+			_check(not profile.settings[Quest.LEGACY_FRIENDS].has("swordsman") and Bonds.hearts(state,"swordsman") == 1, "alden_two_waves_not_recruited")
+	_check(Defense.record(state).delivered and Defense.record(state).cleared == 3 and Bonds.hearts(state,"swordsman") == 2 and profile.settings[Quest.LEGACY_FRIENDS].count("swordsman") == 1 and state.active_run.is_empty(), "alden_final_wave_atomically_recruits")
+	_check(Quest.same(profile.materials,original.materials) and profile.settings.svv_offline_party == original.settings.svv_offline_party, "alden_inventory_and_roster_unchanged")
+	_check(not Defense.plan(profile,state,"kill",2,"orc",true,stages,monsters,"alden_commander",lineup.commander,_alden_death(2,3,"alden_commander",lineup.commander)).get("ok",false), "alden_final_wave_replay_rejected")
+	row = Journal.entry("swordsman",info,"Kiếm Sĩ",state,Catalog.resolve(stages),["swordsman"],[],{},{},[])
+	_check(row.action == "party" and row.hearts == 2 and row.detail.contains("Đã hoàn thành Phòng tuyến cuối cùng."), "alden_completed_journal_invitable")
+	var malformed := state.duplicate(true)
+	malformed[Defense.KEY]["cleared"] = 2
+	_check(Defense.record(malformed).is_empty(), "alden_inconsistent_completion_rejected")
+	_check(not Defense.plan(_schedule_profile(Bonds.fresh(),[],{"swordsman":{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,"orc",true,stages,monsters).get("ok",false), "alden_legacy_pending_preserved")
