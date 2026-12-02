@@ -24,7 +24,9 @@ def transform(source):
                           'const JournalCatalog = preload("res://addons/svv_offline/friend_encounter_catalog.gd")\n'
                           'const JournalHunt = preload("res://addons/svv_offline/friend_elowen_quest.gd")\n'
                           'const JournalResearch = preload("res://addons/svv_offline/friend_eira_quest.gd")\n'
-                          'const JournalRescue = preload("res://addons/svv_offline/friend_lumi_quest.gd")\n')
+                          'const JournalRescue = preload("res://addons/svv_offline/friend_lumi_quest.gd")\n'
+                          'const JournalDefense = preload("res://addons/svv_offline/friend_alden_quest.gd")\n'
+                          'const JournalCargo = preload("res://addons/svv_offline/friend_mino_quest.gd")\n')
     source = replace_once(source, 'title.text = "Bằng hữu Midgard"', 'title.text = "Sổ tay Bạn bè"')
     source = replace_once(source, 'roster_heading.text = "Cư dân Midgard · chọn NPC để xem nhiệm vụ"',
                           'roster_heading.text = "Cư dân Midgard · nơi gặp và tình bạn"')
@@ -154,6 +156,10 @@ func _journal_rows() -> Array[Dictionary]:
 			enabled.append("doram")
 		if GameData.CLASSES.has("super_novice") and not SVVCompanionTown._first_original_sprite("novice").is_empty():
 			enabled.append("novice")
+		if GameData.CLASSES.has("swordsman") and not JournalDefense.native_lineup(GameData.STAGES,GameData.MONSTERS).is_empty() and not SVVCompanionTown._first_original_sprite("swordsman").is_empty():
+			enabled.append("swordsman")
+		if JournalCargo.native_contract(GameData.STAGES,GameData.CLASSES) and not SVVCompanionTown._first_original_sprite("merchant").is_empty():
+			enabled.append("merchant")
 	var rows: Array[Dictionary] = []
 	available_ids = Journal.roster_ids(GameData.CLASSES, FRIEND_PROFILES, unlocked, quests)
 	for job in available_ids:

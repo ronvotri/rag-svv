@@ -174,7 +174,8 @@ def main():
                                  ("alden_suspend", ["--alden-native-qa", "--alden-direct-map-fixture", "--alden-partial-spawn-fixture"]),
                                  ("alden_resume", ["--alden-native-qa", "--alden-direct-map-fixture", "--alden-resume-qa"]),
                                  ("mino_suspend", ["--mino-native-qa", "--mino-direct-map-fixture"]),
-                                 ("mino_resume", ["--mino-native-qa", "--mino-direct-map-fixture", "--mino-resume-qa"])]:
+                                 ("mino_resume", ["--mino-native-qa", "--mino-direct-map-fixture", "--mino-resume-qa"]),
+                                 ("orclocked_gate", ["--friend-schedule-qa", "--orc-locked-schedule-qa"])]:
                 group = phase_group(phase)
                 if group in failed_groups:
                     report["skipped_phases"].append({"phase": phase, "reason": "earlier dependent phase failed"})
@@ -191,7 +192,7 @@ def main():
                     scene = "friend_nao_native_probe"
                 if phase.startswith("alden_"):
                     scene = "friend_alden_native_probe"
-                if phase.startswith("mino_"):
+                if phase.startswith(("mino_", "orclocked_")):
                     scene = "friend_mino_native_probe"
                 result = run(["res://addons/svv_offline/qa/" + scene + ".tscn", "--",
                               "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)
@@ -289,7 +290,8 @@ def main():
                         "mino_native_first_delivery", "mino_native_carry_not_delivery", "mino_native_suspend", "mino_native_separate_snapshot",
                         "mino_native_restart_disk", "mino_native_wrong_cargo_snapshot_rejected", "mino_native_restore_carry_and_missing_sites",
                         "mino_native_restore_identity_hp", "mino_native_second_delivery", "mino_native_final_delivery",
-                        "mino_native_completion_persistent", "mino_native_completed_snapshot"]
+                        "mino_native_completion_persistent", "mino_native_completed_snapshot",
+                        "orc_locked_native_gate", "orc_locked_managed_runtime_rejects", "orc_locked_no_guest_or_relationship_write"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")
             report["native_encounter_passed"] = True

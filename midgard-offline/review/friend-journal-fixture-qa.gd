@@ -170,6 +170,7 @@ func _run() -> void:
 	_mino_rules(native, classes)
 	_nao_schedule_rules(native, classes)
 	_guard_rules()
+	_orc_schedule_rules(native,classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -924,7 +925,7 @@ func _alden_rules(native: Dictionary, classes: Dictionary) -> void:
 	var original: Dictionary = profile.duplicate(true)
 	var ctx := _schedule_context(native,classes,"orc")
 	ctx["enabled_jobs"] = ["swordsman"]
-	_check(not Scheduler.assignments(state,profile,ctx).has("swordsman"), "alden_not_scheduled_before_native_validation")
+	_check(not Scheduler.assignments(state,profile,ctx).has("swordsman"), "alden_missing_monster_contract_not_scheduled")
 	var tracker = DefenseTracker.new()
 	var center := Vector3.ZERO
 	_check(not tracker.bind(1,21,1,center,false), "alden_invalid_map_zone_rejected")
@@ -1092,8 +1093,8 @@ func _mino_rules(native: Dictionary, classes: Dictionary) -> void:
 	profile["settings"]["svv_offline_party"] = ["mage"]
 	var original: Dictionary = profile.duplicate(true)
 	var ctx := _schedule_context(stages,classes,"orc")
-	ctx["enabled_jobs"] = ["merchant"]
-	_check(not Scheduler.assignments(state,profile,ctx).has("merchant"), "mino_not_scheduled_before_native_qa")
+	ctx["enabled_jobs"] = []
+	_check(not Scheduler.assignments(state,profile,ctx).has("merchant"), "mino_disabled_adapter_not_scheduled")
 	var token: String = Cargo.CRATES[1]
 	var pickup := _mino_evidence(1,token,"crate")
 	var deposit := _mino_evidence(1,token,"wagon")
@@ -1331,3 +1332,125 @@ func _guard_rules() -> void:
 	Guard.clear(non_spatial)
 	_check(non_spatial.has_meta(Guard.META) and Guard.goal_for(non_spatial,3,"orc") == Vector3.INF and not Guard.guide(non_spatial,3,"orc",at,6.0,3.0),"guard_non_spatial_node_untouched")
 	non_spatial.queue_free()
+
+
+func _orc_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
+	# Synthetic spawn metadata exercises the shared transaction rules.
+	# Actual Orc species and death callbacks are independently native-tested.
+	var stages := native.duplicate(true)
+	stages["orc"]["unlock"] = "pay_cave"
+	stages["orc"]["boss"] = "fixture_mvp"
+	stages["orc"]["spawns"] = ["fixture_scout","fixture_raider","fixture_commander","fixture_mvp"]
+	var monsters := {"fixture_scout":{"hp":18},"fixture_raider":{"hp":42},"fixture_commander":{"hp":60},"fixture_mvp":{"hp":19000,"mvp":true}}
+	var ctx := _schedule_context(stages,classes,"orc")
+	ctx["enabled_jobs"] = [Defense.JOB,Cargo.JOB]
+	ctx["monsters"] = monsters
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	_check(Scheduler.assignments(state,profile,ctx) == {"swordsman":"orc","merchant":"orc"},"orc_schedule_two_verified_candidates")
+	var locked := ctx.duplicate(true)
+	locked["unlocked"] = false
+	_check(Scheduler.assignments(state,profile,locked).is_empty() and not Scheduler.plan_start(profile,state,1,locked,0,0).get("ok",false),"orc_schedule_locked_map_no_roll")
+	var special := ctx.duplicate(true)
+	special["ordinary"] = false
+	_check(Scheduler.assignments(state,profile,special).is_empty(),"orc_schedule_special_mode_blocked")
+	var count := {Defense.JOB:0,Cargo.JOB:0,"":0}
+	# Enumerate both choices at each rarity roll: 10% / 10% / 80%.
+	for roll in range(100):
+		for pick in [0,1]:
+			var result := Scheduler.plan_start(profile,state,1,ctx,roll,pick)
+			if result.get("ok",false):
+				count[result.decision.job] += 1
+	_check(count == {Defense.JOB:20,Cargo.JOB:20,"":160},"orc_schedule_shared_twenty_percent_not_double")
+	var no_alden := _schedule_profile(Bonds.migrate({},[Defense.JOB]),[Defense.JOB])
+	_check(Scheduler.assignments(Scheduler._state(no_alden),no_alden,ctx) == {Cargo.JOB:"orc"},"orc_schedule_recruited_alden_excluded")
+	var old := _schedule_profile(state,[],{Cargo.JOB:{"kills_at_start":0,"runs_at_start":0}})
+	_check(Scheduler.assignments(state,old,ctx) == {Defense.JOB:"orc"},"orc_schedule_old_merchant_quest_preserved")
+	var party_ctx := ctx.duplicate(true)
+	party_ctx["hero_count"] = 2
+	party_ctx["companion_jobs"] = [Defense.JOB]
+	_check(Scheduler.assignments(state,profile,party_ctx) == {Cargo.JOB:"orc"},"orc_schedule_no_duplicate_guest")
+	var missing := ctx.duplicate(true)
+	missing["monsters"] = {}
+	_check(Scheduler.assignments(state,profile,missing) == {Cargo.JOB:"orc"},"orc_schedule_missing_spawn_only_blocks_alden")
+	var receipt := Scheduler.plan_start(profile,state,1,ctx,0,0)
+	if not _check(receipt.get("ok",false) and receipt.decision.job == Defense.JOB and receipt.state.active_run.scheduler_version == 1 and Defense.record(receipt.state).lineup == Defense.native_lineup(stages,monsters),"orc_schedule_durable_alden_lineup"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var resumed := Scheduler.plan_start(profile,state,1,ctx,99,1)
+	_check(resumed.get("status") == "existing" and resumed.decision == receipt.decision and resumed.profile == profile,"orc_schedule_no_reroll_on_resume")
+	receipt = Defense.plan(profile,state,"meet",1,"orc",true,stages,monsters)
+	if not _check(receipt.get("ok",false) and Bonds.hearts(receipt.state,Defense.JOB) == 1,"orc_schedule_alden_adopts_choice"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Defense.plan(profile,state,"open_wave",1,"orc",true,stages,monsters,"","",_alden_zone(1,1))
+	if not _check(receipt.get("ok",false),"orc_schedule_alden_wave_one_opens"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var instance := 60
+	for token in Defense.remaining_targets(state):
+		instance += 1
+		var mob: String = Defense.remaining_targets(state)[token]
+		receipt = Defense.plan(profile,state,"kill",1,"orc",true,stages,monsters,token,mob,_alden_death(1,1,token,mob,instance))
+		if not _check(receipt.get("ok",false),"orc_schedule_alden_first_" + str(token)):
+			return
+		profile = receipt.profile
+		state = receipt.state
+	receipt = Defense.plan(profile,state,"open_wave",1,"orc",true,stages,monsters,"","",_alden_zone(1,2))
+	if not _check(receipt.get("ok",false),"orc_schedule_alden_wave_two_opens"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var token := "alden_raider_1"
+	var mob := "fixture_raider"
+	receipt = Defense.plan(profile,state,"kill",1,"orc",true,stages,monsters,token,mob,_alden_death(1,2,token,mob))
+	if not _check(receipt.get("ok",false),"orc_schedule_alden_partial_second"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var before := profile.duplicate(true)
+	receipt = Scheduler.plan_finish(profile,state,1,"orc",false)
+	if not _check(receipt.get("ok",false) and receipt.state.active_run.is_empty() and Defense.record(receipt.state).cleared == 1 and not Defense.record(receipt.state).wave_open and Defense.record(receipt.state).killed.is_empty() and receipt.state.misses.is_empty(),"orc_schedule_abandon_alden_keeps_only_finished_wave"):
+		return
+	_check(Quest.same(profile,before),"orc_schedule_finish_is_transactional")
+	profile = receipt.profile
+	state = receipt.state
+	_check(Scheduler.plan_finish(profile,state,1,"orc",false).get("status") == "closed","orc_schedule_alden_finish_idempotent")
+	receipt = Scheduler.plan_start(profile,state,2,ctx,0,1)
+	if not _check(receipt.get("ok",false) and receipt.decision.job == Cargo.JOB and Cargo.record(receipt.state).returned.is_empty(),"orc_schedule_mino_selected_next_run"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Cargo.plan(profile,state,"meet",2,"orc",true)
+	if not _check(receipt.get("ok",false) and Bonds.hearts(receipt.state,Cargo.JOB) == 1,"orc_schedule_mino_adopts_choice"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	token = Cargo.CRATES[0]
+	receipt = Cargo.plan(profile,state,"pickup",2,"orc",true,token,_mino_evidence(2,token,"crate"))
+	if not _check(receipt.get("ok",false),"orc_schedule_mino_first_carry"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Cargo.plan(profile,state,"return",2,"orc",true,token,_mino_evidence(2,token,"wagon"))
+	if not _check(receipt.get("ok",false),"orc_schedule_mino_first_delivery"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	token = Cargo.CRATES[1]
+	receipt = Cargo.plan(profile,state,"pickup",2,"orc",true,token,_mino_evidence(2,token,"crate"))
+	if not _check(receipt.get("ok",false),"orc_schedule_mino_second_carry"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Scheduler.plan_finish(profile,state,2,"orc",false)
+	if not _check(receipt.get("ok",false) and receipt.state.active_run.is_empty() and Cargo.record(receipt.state).returned == [Cargo.CRATES[0]] and Cargo.carrying_token(receipt.state).is_empty() and receipt.state.misses.is_empty(),"orc_schedule_abandon_mino_drops_only_unreturned_carry"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(Defense.record(state).cleared == 1 and Bonds.hearts(state,Defense.JOB) == 1 and Bonds.hearts(state,Cargo.JOB) == 1 and profile.settings[Quest.LEGACY_FRIENDS].is_empty(),"orc_schedule_two_quest_records_independent")
+	receipt = Scheduler.plan_start(profile,state,3,ctx,0,1)
+	_check(receipt.get("ok",false) and receipt.decision.job == Cargo.JOB and Cargo.ground_tokens(receipt.state).size() == 2,"orc_schedule_return_for_remaining_cargo")

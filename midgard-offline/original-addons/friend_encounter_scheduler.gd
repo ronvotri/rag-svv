@@ -10,7 +10,9 @@ const KEY := "encounter_schedule_v1"
 const Research = preload("friend_eira_quest.gd")
 const Rescue = preload("friend_lumi_quest.gd")
 const Escort = preload("friend_nao_quest.gd")
-const IMPLEMENTED := ["acolyte", "archer", "mage", "doram", "novice"]
+const Defense = preload("friend_alden_quest.gd")
+const Cargo = preload("friend_mino_quest.gd")
+const IMPLEMENTED := ["acolyte", "archer", "mage", "doram", "novice", "swordsman", "merchant"]
 const OLD_QUESTS := "svv_friend_quests"
 
 static func _state(profile: Dictionary) -> Dictionary:
@@ -90,6 +92,20 @@ static func assignments(state: Dictionary, profile: Dictionary, context: Diction
 			if not legacy is Array or legacy.has(Escort.NATIVE_JOB) or escort.is_empty() or escort.get("delivered", false) or (row.get("status") == "quest" and not state.has(Escort.KEY)) or not Escort.native_contract(context["stages"], classes):
 				continue
 			result[job] = Escort.STAGE
+		elif job == Defense.JOB:
+			var monsters: Variant = context.get("monsters",{})
+			if not monsters is Dictionary:
+				continue
+			var lineup := Defense.native_lineup(context["stages"],monsters)
+			var defense := Defense.record(state)
+			if lineup.is_empty() or defense.is_empty() or defense.get("delivered",false) or (row.get("status") == "quest" and not state.has(Defense.KEY)) or (not defense["lineup"].is_empty() and not Mira.same(defense["lineup"],lineup)):
+				continue
+			result[job] = Defense.STAGE
+		elif job == Cargo.JOB:
+			var cargo := Cargo.record(state)
+			if cargo.is_empty() or cargo.get("delivered",false) or (row.get("status") == "quest" and not state.has(Cargo.KEY)) or not Cargo.native_contract(context["stages"],classes):
+				continue
+			result[job] = Cargo.STAGE
 	return result
 
 static func _receipt(profile: Dictionary, state: Dictionary, decision: Dictionary, status: String, changed: bool) -> Dictionary:
@@ -165,6 +181,18 @@ static func plan_start(profile: Dictionary, expected: Dictionary, serial: int, c
 		if escort.is_empty() or escort.get("delivered", false):
 			return Mira.reject("invalid_escort")
 		state[Escort.KEY] = escort
+	elif job == Defense.JOB:
+		var defense := Defense.record(state)
+		var lineup := Defense.native_lineup(context["stages"],context.get("monsters",{}))
+		if defense.is_empty() or defense.get("delivered",false) or lineup.is_empty():
+			return Mira.reject("invalid_defense")
+		defense["lineup"] = lineup
+		state[Defense.KEY] = defense
+	elif job == Cargo.JOB:
+		var cargo := Cargo.record(state)
+		if cargo.is_empty() or cargo.get("delivered",false):
+			return Mira.reject("invalid_cargo")
+		state[Cargo.KEY] = cargo
 	state["active_run"]["scheduler_version"] = 1
 	var decision := {"version":1, "serial":serial, "stage":stage, "job":job}
 	state[KEY] = decision
@@ -179,7 +207,17 @@ static func plan_finish(profile: Dictionary, expected: Dictionary, serial: int, 
 		return Mira.reject("wrong_run")
 	if state["active_run"].is_empty() and int(state["last_run_serial"]) == serial:
 		return _receipt(profile, state, decision, "closed", false)
-	if not _same_active(state, decision) or not Bonds.finish_run(state, serial, verified_clear):
+	if not _same_active(state, decision):
+		return Mira.reject("finish_rejected")
+	var job: String = str(decision["job"])
+	var finished: bool
+	if job == Defense.JOB:
+		finished = Defense.finish_attempt(state,serial,stage,verified_clear)
+	elif job == Cargo.JOB:
+		finished = Cargo.finish_attempt(state,serial,stage,verified_clear)
+	else:
+		finished = Bonds.finish_run(state,serial,verified_clear)
+	if not finished:
 		return Mira.reject("finish_rejected")
 	return _receipt(profile, state, decision, "closed", true)
 

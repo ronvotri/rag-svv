@@ -176,7 +176,7 @@ static func _kill(state: Dictionary, serial: int, stage: String, token: String, 
 	state[KEY] = row
 	return true
 
-static func _retire(state: Dictionary, serial: int, stage: String) -> bool:
+static func finish_attempt(state: Dictionary, serial: int, stage: String, qualified: bool) -> bool:
 	if not active(state, serial, stage, false):
 		return false
 	if state.has(KEY):
@@ -186,7 +186,10 @@ static func _retire(state: Dictionary, serial: int, stage: String) -> bool:
 		row["wave_open"] = false
 		row["killed"] = []
 		state[KEY] = row
-	return Bonds.finish_run(state, serial, false)
+	return Bonds.finish_run(state, serial, qualified)
+
+static func _retire(state: Dictionary, serial: int, stage: String) -> bool:
+	return finish_attempt(state,serial,stage,false)
 
 static func plan(profile: Dictionary, expected: Dictionary, event: String, serial: int, stage: String, eligible: bool, stages: Dictionary, monsters: Dictionary, token: String = "", monster: String = "", evidence: Dictionary = {}) -> Dictionary:
 	var settings: Variant = profile.get("settings", {})
@@ -247,8 +250,14 @@ static func detail(state: Dictionary) -> String:
 # QA-only encrypted save transaction and guest snapshot contract.
 static func settle(save: Node, expected: Dictionary, event: String, serial: int, stage: String, eligible: bool, stages: Dictionary, monsters: Dictionary, token: String = "", monster: String = "", evidence: Dictionary = {}) -> Dictionary:
 	var args := OS.get_cmdline_user_args()
-	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not args.has("--offline-test") or not args.has("--friend-encounter-qa") or not args.has("--alden-native-qa") or not args.has("--alden-direct-map-fixture"):
+	var managed: bool = args.has("--friend-schedule-qa") and args.has("--friend-encounter-qa")
+	var direct: bool = args.has("--alden-native-qa") and args.has("--alden-direct-map-fixture") and args.has("--friend-encounter-qa")
+	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not args.has("--offline-test") or not (managed or direct):
 		return Mira.reject("isolated_alden_profile_required")
+	# Scheduler owns normal retirement; an explicit task failure can
+	# close its own encounter without pity. Scheduler finish is idempotent.
+	if managed and (event == "begin_fixture" or not active(expected,serial,stage,false) or expected["active_run"].get("scheduler_version") != 1):
+		return Mira.reject("managed_scheduler_owns_run")
 	var importer: Node = save.get_node_or_null("/root/SVVSaveManager")
 	if is_instance_valid(importer) and importer.get("import_in_progress") == true:
 		return Mira.reject("import_in_progress")

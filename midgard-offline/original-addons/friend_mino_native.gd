@@ -28,6 +28,7 @@ var panel: PanelContainer
 var prompt: Label
 var action: Button
 var direct_fixture := false
+var managed_schedule := false
 
 func _ready() -> void:
 	# Reset the continuous hold even while native menus pause the tree.
@@ -51,9 +52,13 @@ func _ready() -> void:
 	add_child(panel)
 	panel.hide()
 
+func _scheduler_scope() -> bool:
+	var args := OS.get_cmdline_user_args()
+	return args.has("--friend-encounter-qa") and args.has("--friend-schedule-qa")
+
 func _isolated() -> bool:
 	var args := OS.get_cmdline_user_args()
-	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--friend-encounter-qa") and args.has("--mino-native-qa") and args.has("--mino-direct-map-fixture")
+	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--friend-encounter-qa") and (_scheduler_scope() or (args.has("--mino-native-qa") and args.has("--mino-direct-map-fixture")))
 
 func _allowed(w: World) -> bool:
 	if not _isolated() or not is_instance_valid(w) or not w.running or w.training or w.festival_mode or w.showcase or w.tower_start != 0 or w.raid.active() or w.morroc.active() or w.net.mode != "" or w.net.eos() != null or w.cloud._enabled() or w.map == null or not is_instance_valid(w.player):
@@ -129,9 +134,12 @@ func _settle(event: String, token: String = "", evidence: Dictionary = {}) -> bo
 		guest.set_meta("svv_w45_mino_cargo",Cargo.record(state))
 	return true
 
-func begin(w: World, run_serial: int, fixture: bool = false) -> bool:
+func begin(w: World, run_serial: int, fixture: bool = false, scheduled: bool = false) -> bool:
 	if phase != "idle" or not _isolated() or not is_instance_valid(w) or not Cargo.native_contract(GameData.STAGES,GameData.CLASSES):
 		return false
+	if scheduled != _scheduler_scope() or (scheduled and fixture):
+		return false
+	managed_schedule = scheduled
 	world = w
 	direct_fixture = fixture
 	stage = str(w.stage_id)
@@ -165,7 +173,11 @@ func begin(w: World, run_serial: int, fixture: bool = false) -> bool:
 	label.position = Vector3(0, 1.5, 0)
 	npc.add_child(label)
 	roster = w.coop_classes.duplicate()
-	if not _settle("begin_fixture"):
+	if managed_schedule:
+		if not Cargo.active(state,serial,stage,false) or state["active_run"].get("scheduler_version") != 1 or state["active_run"].get("rescued") == true:
+			npc.queue_free()
+			return _fail("invalid_scheduled_choice")
+	elif not _settle("begin_fixture"):
 		npc.queue_free()
 		return false
 	phase = "waiting"
@@ -413,6 +425,9 @@ func _drop() -> bool:
 func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> bool:
 	if phase != "idle" or not _isolated() or not is_instance_valid(w) or not Cargo.native_contract(GameData.STAGES,GameData.CLASSES):
 		return false
+	managed_schedule = _scheduler_scope()
+	if managed_schedule != snapshot.has("svv_w45_schedule") or (managed_schedule and fixture):
+		return false
 	world = w
 	direct_fixture = fixture
 	stage = str(w.stage_id)
@@ -446,7 +461,7 @@ func _process(_delta: float) -> void:
 		return
 	if not _allowed(world):
 		var suspended: bool = RunSave.exists() and Cargo.snapshot_matches(state,RunSave.info(),stage)
-		if phase in ["waiting","cargo","failed"] and Cargo.active(state,serial,stage,false) and not suspended:
+		if phase in ["waiting","cargo","failed"] and Cargo.active(state,serial,stage,false) and not suspended and not managed_schedule:
 			_settle("abandon")
 		phase = "ended"
 		set_process(false)

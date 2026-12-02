@@ -16,6 +16,10 @@ const LumiNative = preload("friend_lumi_native.gd")
 const LumiPet = preload("friend_lumi_pet_native.gd")
 const Escort = preload("friend_nao_quest.gd")
 const NaoNative = preload("friend_nao_native.gd")
+const Defense = preload("friend_alden_quest.gd")
+const AldenNative = preload("friend_alden_native.gd")
+const Cargo = preload("friend_mino_quest.gd")
+const MinoNative = preload("friend_mino_native.gd")
 const SNAPSHOT_KEY := "svv_w45_schedule"
 var world: World
 var armed := false
@@ -54,7 +58,11 @@ func _context(serial: int) -> Dictionary:
 		enabled.append("doram")
 	if Escort.native_contract(GameData.STAGES, GameData.CLASSES) and not SVVCompanionTown._first_original_sprite(Escort.JOB).is_empty():
 		enabled.append(Escort.JOB)
-	return {"stage":str(world.stage_id), "ordinary":_ordinary(), "online":false, "unlocked":world.is_stage_unlocked(str(world.stage_id)), "exported":world.is_stage_exported(str(world.stage_id)), "hero_count":world.heroes.size(), "companion_jobs":companions, "stages":GameData.STAGES, "classes":GameData.CLASSES, "enabled_jobs":enabled, "run_serial":serial, "pet_evidence":LumiPet.evidence(world, serial)}
+	if GameData.CLASSES.has(Defense.JOB) and not Defense.native_lineup(GameData.STAGES,GameData.MONSTERS).is_empty() and not SVVCompanionTown._first_original_sprite(Defense.JOB).is_empty():
+		enabled.append(Defense.JOB)
+	if Cargo.native_contract(GameData.STAGES,GameData.CLASSES) and not SVVCompanionTown._first_original_sprite(Cargo.JOB).is_empty():
+		enabled.append(Cargo.JOB)
+	return {"stage":str(world.stage_id), "ordinary":_ordinary(), "online":false, "unlocked":world.is_stage_unlocked(str(world.stage_id)), "exported":world.is_stage_exported(str(world.stage_id)), "hero_count":world.heroes.size(), "companion_jobs":companions, "stages":GameData.STAGES, "classes":GameData.CLASSES, "monsters":GameData.MONSTERS, "enabled_jobs":enabled, "run_serial":serial, "pet_evidence":LumiPet.evidence(world, serial)}
 
 func _state() -> Dictionary:
 	return Scheduler._state(Save.data)
@@ -114,7 +122,7 @@ func _start_decision() -> void:
 	world.set_meta("svv_w45_run_serial", serial)
 	if resumed:
 		var guest_count := 0
-		var owners := {MiraNative.SNAPSHOT_KEY:"acolyte", Hunt.SNAPSHOT_KEY:"archer", Research.SNAPSHOT_KEY:"mage", Rescue.SNAPSHOT_KEY:"doram", Escort.SNAPSHOT_KEY:"novice"}
+		var owners := {MiraNative.SNAPSHOT_KEY:"acolyte", Hunt.SNAPSHOT_KEY:"archer", Research.SNAPSHOT_KEY:"mage", Rescue.SNAPSHOT_KEY:"doram", Escort.SNAPSHOT_KEY:"novice", Defense.SNAPSHOT_KEY:"swordsman", Cargo.SNAPSHOT_KEY:"merchant"}
 		for key in owners:
 			if snapshot.has(key):
 				guest_count += 1
@@ -151,6 +159,18 @@ func _start_decision() -> void:
 		if not bool(adapter.call("restore_guest", world, snapshot)):
 			_stop("nao_restore_failed")
 		return
+	if resumed and snapshot.has(Defense.SNAPSHOT_KEY) and decision["job"] == Defense.JOB:
+		adapter = AldenNative.new()
+		add_child(adapter)
+		if not bool(adapter.call("restore_guest",world,snapshot,false)):
+			_stop("alden_restore_failed")
+		return
+	if resumed and snapshot.has(Cargo.SNAPSHOT_KEY) and decision["job"] == Cargo.JOB:
+		adapter = MinoNative.new()
+		add_child(adapter)
+		if not bool(adapter.call("restore_guest",world,snapshot,false)):
+			_stop("mino_restore_failed")
+		return
 	if status == "closed" or str(decision["job"]).is_empty():
 		return
 	# An old snapshot that lacks a committed guest must not recreate a
@@ -183,6 +203,16 @@ func _start_decision() -> void:
 		add_child(adapter)
 		if not bool(adapter.call("begin", world, serial, true)):
 			_stop("nao_spawn_failed")
+	elif decision["job"] == Defense.JOB:
+		adapter = AldenNative.new()
+		add_child(adapter)
+		if not bool(adapter.call("begin",world,serial,false,true)):
+			_stop("alden_spawn_failed")
+	elif decision["job"] == Cargo.JOB:
+		adapter = MinoNative.new()
+		add_child(adapter)
+		if not bool(adapter.call("begin",world,serial,false,true)):
+			_stop("mino_spawn_failed")
 
 func snapshot_decision() -> Dictionary:
 	if not _scope() or decision.is_empty():

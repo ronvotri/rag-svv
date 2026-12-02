@@ -49,6 +49,10 @@ func _approach(w: World, encounter, node: Node3D, event: String, token: String) 
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
+	if args.has("--orc-locked-schedule-qa"):
+		await _locked_schedule()
+		_finish()
+		return
 	if not _check(Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--mino-native-qa") and args.has("--mino-direct-map-fixture"),"mino_native_isolated"):
 		_finish()
 		return
@@ -153,3 +157,36 @@ func _run() -> void:
 			_check(Cargo.snapshot_matches(encounter.state,snapshot,"orc") and snapshot.get("offline_party",[]).is_empty(),"mino_native_separate_snapshot")
 		Save.flush()
 	_finish()
+
+
+func _locked_schedule() -> void:
+	# Deliberately load the locked native stage on a disposable save to
+	# prove the managed runtime refuses it. This is NOT an unlock fixture.
+	if not _check(Save._name == "profile_offline_test" and OS.get_cmdline_user_args().has("--friend-schedule-qa"),"orc_locked_scope"):
+		return
+	Save.set_setting("privacy_seen",true)
+	Save.set_setting("onboarded",true)
+	var original: Dictionary = Bonds.migrate(Save.setting(Quest.KEY,{}),Save.setting(Quest.LEGACY_FRIENDS,[]))
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await _wait(0.8)
+	w.menus.auto_pick = true
+	w.enter_town("mage")
+	await _wait(0.5)
+	w.coop_classes.clear()
+	if not _check(not w.is_stage_unlocked("orc") and w.is_stage_exported("orc"),"orc_locked_native_gate"):
+		return
+	w.training = false
+	w.festival_mode = false
+	w.set_stage("orc")
+	w.start_run("mage")
+	var deadline: int = Time.get_ticks_msec() + 25000
+	var runtime: Node = null
+	while Time.get_ticks_msec() < deadline:
+		runtime = w.get_node_or_null("SVVW45Runtime")
+		if is_instance_valid(runtime) and str(runtime.get("status")) == "skipped":
+			break
+		await get_tree().process_frame
+	w.autopilot = false
+	_check(is_instance_valid(runtime) and runtime.get("reason") == "not_ordinary_unlocked_adventure" and runtime.get("adapter") == null,"orc_locked_managed_runtime_rejects")
+	_check(Quest.same(Bonds.migrate(Save.setting(Quest.KEY,{}),Save.setting(Quest.LEGACY_FRIENDS,[])),original) and w.heroes.size() == 1,"orc_locked_no_guest_or_relationship_write")
