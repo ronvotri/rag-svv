@@ -8,6 +8,7 @@ const Mira = preload("friend_mira_quest.gd")
 const JOB := "mage"
 const STAGE := "pay_cave"
 const KEY := "eira_research_v1"
+const SNAPSHOT_KEY := "svv_w45_eira_guest"
 const TARGETS := {"eira_horong_1":"horong", "eira_horong_2":"horong", "eira_skeleton":"skeleton"}
 const REAGENTS := ["eira_crystal_1", "eira_crystal_2"]
 
@@ -141,6 +142,10 @@ static func plan(profile: Dictionary, expected: Dictionary, event: String, seria
 		return Mira.reject("stale_or_invalid_checkpoint")
 	var ok := false
 	match event:
+		"begin_fixture":
+			if eligible and stage == STAGE and token.is_empty() and monster.is_empty() and state["active_run"].is_empty():
+				var chosen := Bonds.begin_run(state, serial, STAGE, {JOB:STAGE}, {STAGE:true}, 0, 0, true)
+				ok = chosen.get("job") == JOB
 		"meet":
 			ok = eligible and token.is_empty() and monster.is_empty() and _meet(state, serial, stage)
 		"kill", "collect":
@@ -168,3 +173,66 @@ static func detail(state: Dictionary) -> String:
 	if row["delivered"]:
 		return "Đã hoàn thành Thí nghiệm dang dở."
 	return "Thí nghiệm dang dở · Payon Cave\nTinh thể ma lực: %d/2\nQuái nhiệm vụ: %d/3\nThu thập tinh thể trong hang và cùng Eira dọn quái." % [row["collected"].size(), row["killed"].size()]
+
+
+# Native direct-map QA adapter only. Real player saves and other fixtures
+# cannot use this transaction. No scheduler activation in this checkpoint.
+static func settle(save: Node, expected: Dictionary, event: String, serial: int, stage: String, eligible: bool, token: String = "", monster: String = "") -> Dictionary:
+	var args := OS.get_cmdline_user_args()
+	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not args.has("--offline-test") or not args.has("--eira-native-qa") or not args.has("--eira-direct-map-fixture"):
+		return Mira.reject("isolated_eira_profile_required")
+	var importer: Node = save.get_node_or_null("/root/SVVSaveManager")
+	if is_instance_valid(importer) and importer.get("import_in_progress") == true:
+		return Mira.reject("import_in_progress")
+	save.call("flush")
+	if save.get("_dirty") == true or not save.get("data") is Dictionary:
+		return Mira.reject("save_not_ready")
+	var previous: Dictionary = save.get("data").duplicate(true)
+	var receipt := plan(previous, expected, event, serial, stage, eligible, token, monster)
+	if not receipt.get("ok", false):
+		return receipt
+	save.set("data", receipt["profile"])
+	save.set("_dirty", true)
+	save.call("flush")
+	if save.get("_dirty") == true:
+		save.set("data", previous)
+		return Mira.reject("save_failed")
+	if save.has_signal("changed"):
+		save.emit_signal("changed")
+	receipt.erase("profile")
+	return receipt
+
+static func snapshot_phase(state: Dictionary, serial: int, stage: String) -> String:
+	if not Bonds._valid(state) or not state.has(KEY) or serial <= 0 or stage != STAGE:
+		return ""
+	var row := record(state)
+	if row.is_empty():
+		return ""
+	var status: String = str(Bonds.profile(state, JOB).get("status", ""))
+	if active(state, serial, stage) and status == "quest" and not row["delivered"]:
+		return "research"
+	if state["active_run"].is_empty() and int(state["last_run_serial"]) == serial and status == "friend" and row["delivered"]:
+		return "friend"
+	return ""
+
+static func snapshot_matches(state: Dictionary, snapshot: Dictionary, stage: String) -> bool:
+	var block: Variant = snapshot.get(SNAPSHOT_KEY, {})
+	if not block is Dictionary or block.get("schema") != 1 or block.get("stage") != STAGE or stage != STAGE:
+		return false
+	var number: Variant = block.get("serial")
+	if not (number is int or number is float) or not is_finite(float(number)) or float(number) != floorf(float(number)) or float(number) <= 0.0:
+		return false
+	var expected := snapshot_phase(state, int(number), stage)
+	if expected.is_empty() or block.get("phase") != expected:
+		return false
+	var hero: Variant = block.get("hero")
+	if not hero is Dictionary or hero.get("class") != JOB:
+		return false
+	var hp: Variant = hero.get("offline_hp")
+	var downed: Variant = hero.get("offline_downed")
+	var revive: Variant = hero.get("offline_revive_t")
+	if not (hp is int or hp is float) or not is_finite(float(hp)) or float(hp) < 0.0 or not downed is bool:
+		return false
+	if not (revive is int or revive is float) or not is_finite(float(revive)) or float(revive) < 0.0:
+		return false
+	return downed or float(hp) > 0.0

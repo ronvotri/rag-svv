@@ -33,7 +33,7 @@ def patch_appearance(source):
         raise ValueError("Native appearance assignment changed or already patched")
     addition = (
         '\tvar svv_w45_guest: String = str(get_meta("svv_w45_guest_job", ""))\n'
-        '\tif svv_w45_guest in ["acolyte", "archer"]:\n'
+        '\tif svv_w45_guest in ["acolyte", "archer", "mage"]:\n'
         '\t\tvar svv_w45_identity: Dictionary = SVVCompanionTown._resolved_look(svv_w45_guest)\n'
         '\t\tif not svv_w45_identity.is_empty():\n'
         '\t\t\tappearance = appearance.duplicate(true)\n'
@@ -57,7 +57,7 @@ def patch_run_save(source):
         '\t\tif offline_hero.has_meta("svv_w45_guest_job"):\n'
         '\t\t\tvar svv_w45_serial: int = int(w.get_meta("svv_w45_run_serial", 0))\n'
         '\t\t\tvar svv_w45_job: String = str(offline_hero.get_meta("svv_w45_guest_job", ""))\n'
-        '\t\t\tif svv_w45_serial <= 0 or d.has("svv_w45_guest") or d.has("svv_w45_elowen_guest"):\n'
+        '\t\t\tif svv_w45_serial <= 0 or d.has("svv_w45_guest") or d.has("svv_w45_elowen_guest") or d.has("svv_w45_eira_guest"):\n'
         '\t\t\t\treturn false\n'
         '\t\t\tif svv_w45_job == "acolyte":\n'
         '\t\t\t\td["svv_w45_guest"] = {"schema": 1, "serial": svv_w45_serial, "hero": offline_record}\n'
@@ -67,6 +67,11 @@ def patch_run_save(source):
         '\t\t\t\tif svv_w45_stage not in ["payon", "pay_cave"] or svv_w45_phase not in ["hunt", "chapter_done"]:\n'
         '\t\t\t\t\treturn false\n'
         '\t\t\t\td["svv_w45_elowen_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": svv_w45_stage, "phase": svv_w45_phase, "hero": offline_record}\n'
+        '\t\t\telif svv_w45_job == "mage":\n'
+        '\t\t\t\tvar svv_eira_phase: String = str(offline_hero.get_meta("svv_w45_eira_phase", ""))\n'
+        '\t\t\t\tif str(w.stage_id) != "pay_cave" or svv_eira_phase not in ["research", "friend"]:\n'
+        '\t\t\t\t\treturn false\n'
+        '\t\t\t\td["svv_w45_eira_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": "pay_cave", "phase": svv_eira_phase, "hero": offline_record}\n'
         '\t\t\telse:\n'
         '\t\t\t\treturn false\n'
         '\t\t\tcontinue\n'
@@ -171,7 +176,7 @@ def install(project):
     for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy), (run_save, new_run_save)]:
         path.write_text(content, encoding="utf-8", newline="\n")
     addon = project / "addons/svv_offline"
-    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime"):
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime", "friend_eira_quest", "friend_eira_native"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     shutil.copyfile(ROOT / "review/friend-encounter-native-qa.gd", addon / "qa/friend_encounter_native_qa.gd")
     shutil.copyfile(ROOT / "review/friend-encounter-native-load-probe.gd", addon / "qa/wave45_load_probe.gd")

@@ -414,7 +414,7 @@ func _eira_rules(native: Dictionary, classes: Dictionary) -> void:
 	receipt = Research.plan(profile, state, "turn_in", 2, "pay_cave", true)
 	if not _check(receipt.get("ok", false) and receipt.profile.settings[Quest.LEGACY_FRIENDS].has("mage") and Bonds.hearts(receipt.state, "mage") == 2 and Research.record(receipt.state).get("delivered") == true and Research.record(receipt.state).get("collected", []).is_empty(), "eira_atomic_recruit_consumes_quest_crystals"):
 		return
-	_check(receipt.profile.settings.svv_offline_party == ["swordsman"] and receipt.profile.materials == {"fixture_item":7}, "eira_preserves_saved_party_and_native_inventory")
+	_check(receipt.profile.settings.svv_offline_party == ["swordsman"] and Quest.same(receipt.profile.materials, initial.materials), "eira_preserves_saved_party_and_native_inventory")
 	_check(not Research.plan(receipt.profile, receipt.state, "turn_in", 2, "pay_cave", true).get("ok", false), "eira_turn_in_no_duplicate_friend")
 	_check(Research.detail(receipt.state).contains("Đã hoàn thành"), "eira_completed_journal_text")
 	var broken: Dictionary = state.duplicate(true)

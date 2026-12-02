@@ -152,10 +152,12 @@ def main():
                                  ("elowen_forest_resume", ["--elowen-native-qa", "--elowen-direct-map-fixture", "--elowen-resume-qa"]),
                                  ("elowen_cave", ["--elowen-native-qa", "--elowen-direct-map-fixture", "--elowen-cave-qa"]),
                                  ("schedule_start", ["--friend-schedule-qa"]),
-                                 ("schedule_resume", ["--friend-schedule-qa", "--friend-schedule-resume-qa"])]:
-                if phase.startswith(("elowen_", "schedule_")):
+                                 ("schedule_resume", ["--friend-schedule-qa", "--friend-schedule-resume-qa"]),
+                                 ("eira_suspend", ["--eira-native-qa", "--eira-direct-map-fixture", "--eira-partial-spawn-fixture"]),
+                                 ("eira_resume", ["--eira-native-qa", "--eira-direct-map-fixture", "--eira-resume-qa"])]:
+                if phase.startswith(("elowen_", "schedule_", "eira_")):
                     for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
-                        location = work / ("elowen-profile" if phase.startswith("elowen_") else "schedule-profile") / key.lower()
+                        location = work / (phase.split("_", 1)[0] + "-profile") / key.lower()
                         location.mkdir(parents=True, exist_ok=True)
                         env[key] = str(location)
                 report["stage"] = phase
@@ -214,7 +216,12 @@ def main():
                         "schedule_native_persisted_before_meeting", "schedule_native_snapshot_durable_decision",
                         "schedule_native_resume_original_route", "schedule_native_resume_same_decision",
                         "schedule_native_resume_same_npc_no_guest", "schedule_native_town_abandon_no_pity",
-                        "schedule_native_new_adventure_next_serial"]
+                        "schedule_native_new_adventure_next_serial",
+                        "eira_actual_native_target_contract", "eira_native_composed_sprite", "eira_native_guest_identity",
+                        "eira_independent_real_crystal_pickup", "eira_real_first_kill", "eira_native_suspend",
+                        "eira_restart_partial_disk", "eira_restore_only_missing_objectives", "eira_restored_native_hp_level",
+                        "eira_real_remaining_kills", "eira_kills_missing_crystal_not_ready", "eira_final_real_crystal_ready",
+                        "eira_native_turn_in_recruits", "eira_native_persistent_completion", "eira_completed_snapshot_matches"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")
             report["native_encounter_passed"] = True

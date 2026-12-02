@@ -15,6 +15,8 @@ func _probe() -> void:
 		"res://addons/svv_offline/friend_encounter_native.gd",
 		"res://addons/svv_offline/friend_elowen_native.gd",
 		"res://addons/svv_offline/friend_encounter_runtime.gd",
+		"res://addons/svv_offline/friend_eira_quest.gd",
+		"res://addons/svv_offline/friend_eira_native.gd",
 		"res://addons/svv_offline/qa/friend_encounter_native_qa.gd",
 	]
 	for path in paths:

@@ -22,7 +22,7 @@ class NativeSlicePatch(unittest.TestCase):
 
     def test_appearance_is_scoped_and_copied(self):
         changed = MOD.patch_appearance("func setup():\n\tappearance = profile.look\n\t_build_visual()\n")
-        self.assertIn('if svv_w45_guest in ["acolyte", "archer"]:', changed)
+        self.assertIn('if svv_w45_guest in ["acolyte", "archer", "mage"]:', changed)
         self.assertIn('SVVCompanionTown._resolved_look(svv_w45_guest)', changed)
         self.assertIn("appearance = appearance.duplicate(true)", changed)
         self.assertTrue(changed.endswith("\t_build_visual()\n"))
@@ -109,7 +109,9 @@ static func other():
         self.assertIn('elif svv_w45_job == "archer":', changed)
         self.assertIn('d["svv_w45_elowen_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": svv_w45_stage, "phase": svv_w45_phase, "hero": offline_record}', changed)
         self.assertIn('svv_w45_stage not in ["payon", "pay_cave"]', changed)
-        self.assertIn('d.has("svv_w45_guest") or d.has("svv_w45_elowen_guest")', changed)
+        self.assertIn('d.has("svv_w45_guest") or d.has("svv_w45_elowen_guest") or d.has("svv_w45_eira_guest")', changed)
+        self.assertIn('elif svv_w45_job == "mage":', changed)
+        self.assertIn('d["svv_w45_eira_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": "pay_cave", "phase": svv_eira_phase, "hero": offline_record}', changed)
         self.assertIn('\t\t\tcontinue\n\t\toffline_party.append(offline_record)', changed)
         self.assertTrue(changed.endswith('\td["offline_party"] = offline_party\n\treturn true\n'))
         with self.assertRaises(ValueError):

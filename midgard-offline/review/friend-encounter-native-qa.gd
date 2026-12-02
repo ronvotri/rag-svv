@@ -7,6 +7,8 @@ const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
 const Hunt = preload("res://addons/svv_offline/friend_elowen_quest.gd")
 const Elowen = preload("res://addons/svv_offline/friend_elowen_native.gd")
 const Scheduler = preload("res://addons/svv_offline/friend_encounter_scheduler.gd")
+const Research = preload("res://addons/svv_offline/friend_eira_quest.gd")
+const Eira = preload("res://addons/svv_offline/friend_eira_native.gd")
 const SCHEDULE_SNAPSHOT_KEY := "svv_w45_schedule"
 var errors: Array[String] = []
 
@@ -39,6 +41,9 @@ func _run() -> void:
 	if Save._name != "profile_offline_test" or not args.has("--offline-test") or not args.has("--friend-encounter-qa"):
 		_check(false, "isolated_flags")
 		_finish()
+		return
+	if args.has("--eira-native-qa"):
+		await _eira_native(args.has("--eira-resume-qa"))
 		return
 	if args.has("--friend-schedule-qa"):
 		await _schedule_native(args.has("--friend-schedule-resume-qa"))
@@ -801,4 +806,123 @@ func _schedule_native(resume: bool) -> void:
 	if _check(RunSave.save(w), "schedule_native_waiting_suspend"):
 		_check(Quest.same(RunSave.info().get(SCHEDULE_SNAPSHOT_KEY, {}), _runtime_decision(runtime)), "schedule_native_snapshot_durable_decision")
 	Save.flush()
+	_finish()
+
+
+func _eira_native(resume: bool) -> void:
+	Save.set_setting("privacy_seen", true)
+	Save.set_setting("onboarded", true)
+	var state: Dictionary = Bonds.migrate(Save.setting(Quest.KEY, {}), Save.setting(Quest.LEGACY_FRIENDS, []))
+	if not _check(Research.native_contract(GameData.STAGES, GameData.MONSTERS), "eira_actual_native_target_contract"):
+		_finish()
+		return
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await _wait(0.8)
+	w.menus.auto_pick = true
+	var encounter = Eira.new()
+	add_child(encounter)
+	var deadline: int
+	if resume:
+		if not _check(RunSave.exists() and Research.remaining_targets(state).size() == 2 and Research.remaining_reagents(state).size() == 1, "eira_restart_partial_disk"):
+			_finish()
+			return
+		var snapshot: Dictionary = RunSave.info()
+		var block: Dictionary = snapshot.get(Research.SNAPSHOT_KEY, {})
+		if not _check(Research.snapshot_matches(state, snapshot, "pay_cave") and snapshot.get("offline_party", []).is_empty(), "eira_snapshot_separate_guest"):
+			_finish()
+			return
+		if not _check(RunSave.resume(w), "eira_resume_native_route"):
+			_finish()
+			return
+		w.menus.close()
+		get_tree().paused = false
+		w.autopilot = false
+		var wrong: Dictionary = snapshot.duplicate(true)
+		wrong[Research.SNAPSHOT_KEY]["serial"] = 99
+		_check(not encounter.restore_guest(w, wrong, true) and w.heroes.size() == 1, "eira_wrong_serial_no_guest")
+		if not _check(encounter.restore_guest(w, snapshot, true) and encounter.targets.size() == 2 and encounter.crystals.size() == 1, "eira_restore_only_missing_objectives"):
+			print("W45_NATIVE_QA REASON ", encounter.reason)
+			_finish()
+			return
+		var saved_hero: Dictionary = block["hero"]
+		_check(w.heroes.size() == 2 and encounter.guest.input is HeroInput.BotHero and encounter.guest.level == int(saved_hero.get("level", -1)) and is_equal_approx(encounter.guest.hp, float(saved_hero["offline_hp"])), "eira_restored_native_hp_level")
+		_check(not encounter.restore_guest(w, snapshot, true) and w.heroes.size() == 2, "eira_restore_replay_rejected")
+	else:
+		if not _check(not RunSave.exists() and state["active_run"].is_empty(), "eira_fresh_isolated_profile"):
+			_finish()
+			return
+		w.enter_town("mage")
+		await _wait(0.5)
+		w.menus.auto_pick = true
+		w.coop_classes.clear()
+		w.training = false
+		w.festival_mode = false
+		w.set_stage("pay_cave")
+		w.start_run("mage")
+		deadline = Time.get_ticks_msec() + 25000
+		while Time.get_ticks_msec() < deadline and (not w.running or not is_instance_valid(w.player) or w.map == null or get_tree().paused):
+			await get_tree().process_frame
+		if not _check(w.running and is_instance_valid(w.player) and w.map != null and str(w.stage_id) == "pay_cave" and not get_tree().paused, "eira_real_pay_cave_fixture"):
+			_finish()
+			return
+		print("W45_NATIVE_QA EIRA_MAP_FIXTURE ", JSON.stringify({"stage":"pay_cave","native_unlocked":w.is_stage_unlocked("pay_cave"),"direct":true}))
+		w.autopilot = false
+		if not _check(encounter.begin(w, 1, true), "eira_native_encounter"):
+			print("W45_NATIVE_QA REASON ", encounter.reason)
+			_finish()
+			return
+		_check(is_instance_valid(encounter.npc) and encounter.npc.sprite.texture != null and str(encounter.npc.get_meta("svv_friend_head", "")).begins_with("head_f_"), "eira_native_composed_sprite")
+		encounter.interact()
+		_check(encounter.phase == "waiting" and w.heroes.size() == 1, "eira_distant_interaction_rejected")
+		w.player.global_position = encounter.point
+		encounter.interact()
+		if not _check(encounter.phase == "research" and encounter.targets.size() == 1 and encounter.crystals.size() == 2 and w.heroes.size() == 2, "eira_guest_real_crystals_and_target"):
+			print("W45_NATIVE_QA REASON ", encounter.reason)
+			_finish()
+			return
+		var look: Dictionary = SVVCompanionTown._resolved_look("mage")
+		_check(encounter.guest.input is HeroInput.BotHero and encounter.guest.appearance.get("gender") == "f" and int(encounter.guest.appearance.get("hair", -1)) == int(look.get("hair", -2)), "eira_native_guest_identity")
+		_check(Bonds.hearts(encounter.state, "mage") == 1 and not Save.setting(Quest.LEGACY_FRIENDS, []).has("mage"), "eira_guest_not_permanent_friend")
+		var token: String = str(encounter.crystals.keys()[0])
+		_check(not encounter._collect_crystal(token), "eira_distant_crystal_rejected")
+		var crystal: Node3D = encounter.crystals[token]
+		w.player.global_position = crystal.global_position
+		if not _check(encounter._collect_crystal(token) and Research.remaining_reagents(encounter.state).size() == 1 and Research.remaining_targets(encounter.state).size() == 3, "eira_independent_real_crystal_pickup"):
+			_finish()
+			return
+		_check(not encounter._collect_crystal(token), "eira_crystal_replay_rejected")
+	w.autopilot = true
+	Engine.time_scale = 2.0
+	deadline = Time.get_ticks_msec() + 100000
+	while Time.get_ticks_msec() < deadline and encounter.phase == "research" and not encounter.targets.is_empty() and w.running and not w.player.downed:
+		await get_tree().process_frame
+	Engine.time_scale = 1.0
+	w.autopilot = false
+	var left: int = 0 if resume else 2
+	if not _check(encounter.phase == "research" and encounter.targets.is_empty() and Research.remaining_targets(encounter.state).size() == left, "eira_real_remaining_kills" if resume else "eira_real_first_kill"):
+		print("W45_NATIVE_QA REASON ", encounter.reason)
+		_finish()
+		return
+	if not resume:
+		if _check(RunSave.save(w), "eira_native_suspend"):
+			_check(Research.snapshot_matches(encounter.state, RunSave.info(), "pay_cave") and not Save.setting(Quest.LEGACY_FRIENDS, []).has("mage"), "eira_native_suspend_guest_not_recruited")
+		Save.flush()
+		_finish()
+		return
+	w.player.global_position = encounter.guest.global_position
+	_check(not Research.ready(encounter.state, 1, "pay_cave"), "eira_kills_missing_crystal_not_ready")
+	var last_token: String = str(encounter.crystals.keys()[0])
+	var last_crystal: Node3D = encounter.crystals[last_token]
+	w.player.global_position = last_crystal.global_position
+	if not _check(encounter._collect_crystal(last_token) and Research.ready(encounter.state, 1, "pay_cave"), "eira_final_real_crystal_ready"):
+		_finish()
+		return
+	w.player.global_position = encounter.guest.global_position
+	encounter.interact()
+	_check(encounter.phase == "friend" and Save.setting(Quest.LEGACY_FRIENDS, []).has("mage") and Bonds.hearts(encounter.state, "mage") == 2 and Research.record(encounter.state).get("collected", []).is_empty() and Save.setting("svv_offline_party", []).is_empty(), "eira_native_turn_in_recruits")
+	Save.flush()
+	_check(Research.record(Save.setting(Quest.KEY, {})).get("delivered") == true, "eira_native_persistent_completion")
+	if _check(RunSave.save(w), "eira_completed_snapshot"):
+		_check(Research.snapshot_matches(encounter.state, RunSave.info(), "pay_cave"), "eira_completed_snapshot_matches")
 	_finish()

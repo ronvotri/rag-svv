@@ -8,6 +8,8 @@ on:
       - 'midgard-offline/original-addons/friend_mira_quest.gd'
       - 'midgard-offline/original-addons/friend_elowen_quest.gd'
       - 'midgard-offline/original-addons/friend_elowen_native.gd'
+      - 'midgard-offline/original-addons/friend_eira_quest.gd'
+      - 'midgard-offline/original-addons/friend_eira_native.gd'
       - 'midgard-offline/original-addons/friend_encounter_scheduler.gd'
       - 'midgard-offline/original-addons/friend_encounter_runtime.gd'
       - 'midgard-offline/original-addons/friend_journal.gd'
