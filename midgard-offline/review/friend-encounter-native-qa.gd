@@ -7,11 +7,19 @@ const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
 const Hunt = preload("res://addons/svv_offline/friend_elowen_quest.gd")
 const Elowen = preload("res://addons/svv_offline/friend_elowen_native.gd")
 const Scheduler = preload("res://addons/svv_offline/friend_encounter_scheduler.gd")
-const Runtime = preload("res://addons/svv_offline/friend_encounter_runtime.gd")
+const SCHEDULE_SNAPSHOT_KEY := "svv_w45_schedule"
 var errors: Array[String] = []
 
 func _ready() -> void:
+	# Keep the original process deadline authoritative; if a coroutine
+	# errors out before _finish, report a useful bounded failure marker.
+	get_tree().create_timer(270.0, true, false, true).timeout.connect(_watchdog)
+	print("W45_NATIVE_QA BOOT")
 	_run.call_deferred()
+
+func _watchdog() -> void:
+	_check(false, "native_qa_watchdog")
+	_finish()
 
 func _check(ok: bool, name: String) -> bool:
 	print("W45_NATIVE_QA ", "PASS " if ok else "FAIL ", name)
@@ -728,7 +736,7 @@ func _schedule_native(resume: bool) -> void:
 			_finish()
 			return
 		var before: Dictionary = RunSave.info()
-		var old: Dictionary = before.get(Runtime.SNAPSHOT_KEY, {})
+		var old: Dictionary = before.get(SCHEDULE_SNAPSHOT_KEY, {})
 		if not _check(not old.is_empty() and old.get("job") == "acolyte" and int(old.get("serial", 0)) == 1, "schedule_native_restart_saved_decision"):
 			_finish()
 			return
@@ -782,6 +790,6 @@ func _schedule_native(resume: bool) -> void:
 	_check(Bonds.hearts(state, "acolyte") == 0 and state["active_run"].get("scheduler_version") == 1 and int(state["active_run"].get("serial", 0)) == 1, "schedule_native_persisted_before_meeting")
 	w.autopilot = false
 	if _check(RunSave.save(w), "schedule_native_waiting_suspend"):
-		_check(Quest.same(RunSave.info().get(Runtime.SNAPSHOT_KEY, {}), runtime.get("decision")), "schedule_native_snapshot_durable_decision")
+		_check(Quest.same(RunSave.info().get(SCHEDULE_SNAPSHOT_KEY, {}), runtime.get("decision")), "schedule_native_snapshot_durable_decision")
 	Save.flush()
 	_finish()

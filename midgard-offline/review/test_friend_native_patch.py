@@ -65,6 +65,23 @@ static func other():
         with self.assertRaises(ValueError):
             MOD.patch_schedule_snapshot(changed)
 
+    def test_bounded_process_preserves_timeout_evidence(self):
+        import sys
+        runner_path = PATH.parents[1] / "review/run-friend-encounter-native-qa.py"
+        spec = importlib.util.spec_from_file_location("wave45_runner", runner_path)
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        from unittest.mock import patch
+        import subprocess
+        error = subprocess.TimeoutExpired(["godot"], 5, output=b"W45_NATIVE_QA BOOT\n",
+                                          stderr=b"SCRIPT ERROR: Parse Error: test\n")
+        with patch.object(runner.subprocess, "run", side_effect=error):
+            result = runner.run_bounded(["godot"], {}, 5)
+        self.assertEqual(result.returncode, 124)
+        self.assertIn("W45_NATIVE_QA BOOT", result.stdout)
+        self.assertIn("SCRIPT ERROR", result.stderr)
+        self.assertIn("W45_QA_TIMEOUT", result.stderr)
+
     def test_missing_party_anchor_rejected(self):
         with self.assertRaises(ValueError):
             MOD.patch_party("func _add_party_hero():\n\tpass\n")

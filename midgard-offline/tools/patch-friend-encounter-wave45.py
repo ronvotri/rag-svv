@@ -109,6 +109,9 @@ func _svv_w45_runtime_start() -> void:
 		remove_child(previous)
 		previous.queue_free()
 	var script: Script = load("res://addons/svv_offline/friend_encounter_runtime.gd")
+	if script == null or not script.can_instantiate():
+		push_error("W45 runtime script cannot instantiate")
+		return
 	var runtime: Node = script.new()
 	runtime.name = "SVVW45Runtime"
 	add_child(runtime)
@@ -171,6 +174,11 @@ def install(project):
     for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     shutil.copyfile(ROOT / "review/friend-encounter-native-qa.gd", addon / "qa/friend_encounter_native_qa.gd")
+    shutil.copyfile(ROOT / "review/friend-encounter-native-load-probe.gd", addon / "qa/wave45_load_probe.gd")
+    (addon / "qa/wave45_load_probe.tscn").write_text(
+        '[gd_scene load_steps=2 format=3]\n'
+        '[ext_resource type="Script" path="res://addons/svv_offline/qa/wave45_load_probe.gd" id="1"]\n'
+        '[node name="Wave45LoadProbe" type="Node"]\nscript = ExtResource("1")\n', encoding="utf-8")
     (addon / "qa/friend_encounter_native_qa.tscn").write_text(
         '[gd_scene load_steps=2 format=3]\n'
         '[ext_resource type="Script" path="res://addons/svv_offline/qa/friend_encounter_native_qa.gd" id="1"]\n'

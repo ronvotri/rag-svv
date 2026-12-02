@@ -21,6 +21,48 @@ def load(name):
     return mod
 
 
+def _text(value):
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value or ""
+
+
+def run_bounded(command, env, timeout):
+    """Preserve partial output on a timeout; never upload raw client logs."""
+    try:
+        return subprocess.run(command, env=env, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        return subprocess.CompletedProcess(command, 124, _text(error.stdout),
+                                           _text(error.stderr) + "\nW45_QA_TIMEOUT\n")
+
+
+def diagnostics(output):
+    # Original recovered scripts: only location and category, not raw text.
+    # Authored addon errors: include bounded compiler message when the
+    # following location identifies one of our own Wave 45 scripts.
+    paths = load("preflight-upstream-direct").diagnostic_locations(output)
+    authored = []
+    lines = output.splitlines()
+    for index, line in enumerate(lines):
+        if not ("SCRIPT ERROR:" in line or "Parse Error:" in line or "Compile Error:" in line):
+            continue
+        nearby = "\n".join(lines[index:index+5])
+        locations = re.findall(r"res://(addons/svv_offline/(?:qa/)?(?:friend_[A-Za-z0-9_]+|wave45_load_probe)\.gd):(\d+)", nearby)
+        if not locations:
+            continue
+        # No full file paths, environment contents or arbitrary error logs.
+        message = line.split("SCRIPT ERROR:", 1)[-1].strip()
+        if not message.startswith(("Parse Error:", "Compile Error:", "Invalid ", "Cannot ", "Trying ", "Attempt ", "Out of bounds")):
+            message = "Script error"
+        for path, number in locations[:2]:
+            row = {"path":path, "line":int(number), "message":message[:220]}
+            if row not in authored and len(authored) < 30:
+                authored.append(row)
+    return {"diagnostic_locations":paths, "authored_errors":authored,
+            "timed_out": "W45_QA_TIMEOUT" in output}
+
+
 def main():
     cloud = load("cloud-build-original")
     config = json.loads((ROOT / "config/cloud-tools.json").read_text())
@@ -80,16 +122,26 @@ def main():
                 location.mkdir(parents=True)
                 env[key] = str(location)
             def run(args, timeout):
-                return subprocess.run([str(godot), "--headless", "--path", str(project), *args],
-                                      env=env, capture_output=True, text=True, encoding="utf-8",
-                                      errors="replace", timeout=timeout)
+                return run_bounded([str(godot), "--headless", "--path", str(project), *args], env, timeout)
             report["stage"] = "import"
             result = run(["--editor", "--import", "--quit"], 600)
             combined = result.stdout + result.stderr
             report["import_script_errors"] = combined.count("SCRIPT ERROR:")
             if result.returncode or report["import_script_errors"]:
-                report["diagnostic_locations"] = load("preflight-upstream-direct").diagnostic_locations(combined)
+                report.update(diagnostics(combined))
                 raise ValueError("Native encounter import failed")
+            # Editor import does not prove that the actual QA script compiles
+            # or can be instantiated. Use an independent no-preload scene.
+            report["stage"] = "script_load_probe"
+            result = run(["res://addons/svv_offline/qa/wave45_load_probe.tscn", "--",
+                          "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native"], 60)
+            combined = result.stdout + result.stderr
+            report["load_probe"] = [line for line in result.stdout.splitlines() if line.startswith("W45_LOAD_PROBE ")]
+            for line in report["load_probe"]:
+                print(line, flush=True)
+            if result.returncode or "SCRIPT ERROR:" in combined or "W45_LOAD_PROBE COMPLETE errors=0" not in result.stdout:
+                report.update(diagnostics(combined))
+                raise ValueError("Native script load probe failed")
             # Three independent Godot processes share the same isolated disk profile.
             # Before rescue, after restart with partial quest, and after recruitment.
             report["runtime_script_errors"] = 0
@@ -107,6 +159,7 @@ def main():
                         location.mkdir(parents=True, exist_ok=True)
                         env[key] = str(location)
                 report["stage"] = phase
+                print("W45_NATIVE_PHASE " + phase, flush=True)
                 result = run(["res://addons/svv_offline/qa/friend_encounter_native_qa.tscn", "--",
                               "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)
                 combined = result.stdout + result.stderr
@@ -115,11 +168,15 @@ def main():
                 report["markers"].extend(markers)
                 report["runtime_script_errors"] += count
                 report["processes"].append({"phase": phase, "returncode": result.returncode,
-                                            "script_errors": count, "markers": len(markers)})
+                                            "script_errors": count, "markers": len(markers),
+                                            "timed_out":result.returncode == 124})
                 for line in markers:
                     print(line, flush=True)
                 if result.returncode or count or "W45_NATIVE_QA COMPLETE errors=0" not in result.stdout:
-                    report["diagnostic_locations"] = load("preflight-upstream-direct").diagnostic_locations(combined)
+                    report.update(diagnostics(combined))
+                    for line in result.stdout.splitlines():
+                        if line.startswith("W45_SCHEDULE_STATUS "):
+                            print(line, flush=True)
                     raise ValueError("Native friend encounter acceptance failed: " + phase)
             required = ["native_kills_rescue_one_heart", "actual_midrun_guest_joins",
                         "guest_native_ai_same_female_identity", "guest_native_ai_moves",
