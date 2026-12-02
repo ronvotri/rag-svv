@@ -11,6 +11,7 @@ const Escort = preload("friend_nao_quest.gd")
 const EscortTracker = preload("friend_nao_escort_tracker.gd")
 const Defense = preload("friend_alden_quest.gd")
 const DefenseTracker = preload("friend_alden_defense_tracker.gd")
+const Cargo = preload("friend_mino_quest.gd")
 var errors := 0
 var checks := 0
 var selected := ""
@@ -165,6 +166,7 @@ func _run() -> void:
 	_lumi_schedule_rules(native, classes)
 	_nao_rules(native, classes)
 	_alden_rules(native, classes)
+	_mino_rules(native, classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -1052,3 +1054,163 @@ func _alden_rules(native: Dictionary, classes: Dictionary) -> void:
 	malformed[Defense.KEY]["cleared"] = 2
 	_check(Defense.record(malformed).is_empty(), "alden_inconsistent_completion_rejected")
 	_check(not Defense.plan(_schedule_profile(Bonds.fresh(),[],{"swordsman":{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,"orc",true,stages,monsters).get("ok",false), "alden_legacy_pending_preserved")
+
+
+func _mino_evidence(serial: int, token: String, site_kind: String) -> Dictionary:
+	return {"verified_native":true,"ordinary":true,"serial":serial,"stage":"orc","token":token,"guest_job":"merchant","guest_instance":21,"player_alive":true,"guest_alive":true,"site_valid":true,"site_instance":31,"site_kind":site_kind,"player_distance":1.0,"guest_distance":5.0}
+
+func _mino_rules(native: Dictionary, classes: Dictionary) -> void:
+	var stages: Dictionary = native.duplicate(true)
+	stages["orc"]["unlock"] = "pay_cave"
+	_check(Cargo.native_contract(stages,classes), "mino_orc_merchant_contract")
+	var missing := classes.duplicate(true)
+	missing.erase("merchant")
+	_check(not Cargo.native_contract(stages,missing), "mino_missing_native_class_rejected")
+	_check(not Cargo.native_contract(native,classes), "mino_wrong_unlock_rejected")
+	var camp := Vector3.ZERO
+	var sites := {Cargo.CRATES[0]:Vector3(10,0,0),Cargo.CRATES[1]:Vector3(-10,0,0),Cargo.CRATES[2]:Vector3(0,0,12)}
+	_check(Cargo.layout_valid(camp,sites,Cargo.CRATES), "mino_three_separate_cargo_sites")
+	var bad_sites := sites.duplicate()
+	bad_sites[Cargo.CRATES[1]] = bad_sites[Cargo.CRATES[0]]
+	_check(not Cargo.layout_valid(camp,bad_sites,Cargo.CRATES), "mino_overlapping_crates_rejected")
+	bad_sites = sites.duplicate()
+	bad_sites[Cargo.CRATES[0]] = Vector3(2,0,0)
+	_check(not Cargo.layout_valid(camp,bad_sites,Cargo.CRATES), "mino_no_crate_on_wagon")
+	bad_sites[Cargo.CRATES[0]] = Vector3(100,0,0)
+	_check(not Cargo.layout_valid(camp,bad_sites,Cargo.CRATES), "mino_out_of_range_site_rejected")
+	bad_sites[Cargo.CRATES[0]] = Vector3(INF,0,0)
+	_check(not Cargo.layout_valid(camp,bad_sites,Cargo.CRATES), "mino_nonfinite_site_rejected")
+	bad_sites = sites.duplicate()
+	bad_sites.erase(Cargo.CRATES[0])
+	_check(not Cargo.layout_valid(camp,bad_sites,Cargo.CRATES) and Cargo.layout_valid(camp,bad_sites,Cargo.CRATES.slice(1)), "mino_restore_only_missing_ground_sites")
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	profile["materials"] = {"fixture_crate":7}
+	profile["settings"]["svv_offline_party"] = ["mage"]
+	var original: Dictionary = profile.duplicate(true)
+	var ctx := _schedule_context(stages,classes,"orc")
+	ctx["enabled_jobs"] = ["merchant"]
+	_check(not Scheduler.assignments(state,profile,ctx).has("merchant"), "mino_not_scheduled_before_native_qa")
+	var token: String = Cargo.CRATES[1]
+	var pickup := _mino_evidence(1,token,"crate")
+	var deposit := _mino_evidence(1,token,"wagon")
+	var receipt := Cargo.plan(profile,state,"begin_fixture",1,"orc",true)
+	if not _check(receipt.get("ok",false), "mino_fixture_encounter_selected"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Cargo.plan(profile,state,"pickup",1,"orc",true,token,pickup).get("ok",false), "mino_no_pickup_before_meeting")
+	_check(not Cargo.plan(profile,state,"meet",1,"payon",true).get("ok",false), "mino_wrong_map_rejected")
+	receipt = Cargo.plan(profile,state,"meet",1,"orc",true)
+	if not _check(receipt.get("ok",false) and Bonds.hearts(receipt.state,Cargo.JOB) == 1 and not receipt.profile.settings[Quest.LEGACY_FRIENDS].has(Cargo.JOB), "mino_meet_one_heart_not_friend"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(Cargo.remaining(state).size() == 3 and Cargo.ground_tokens(state).size() == 3 and Cargo.carrying_token(state).is_empty(), "mino_initial_three_ground_crates")
+	_check(not Cargo.plan(profile,state,"return",1,"orc",true,token,deposit).get("ok",false), "mino_cannot_return_without_carrying")
+	var bad := pickup.duplicate(true)
+	bad["player_distance"] = 2.51
+	_check(not Cargo.plan(profile,state,"pickup",1,"orc",true,token,bad).get("ok",false), "mino_distant_pickup_rejected")
+	bad = pickup.duplicate(true)
+	bad["guest_distance"] = 7.01
+	_check(not Cargo.plan(profile,state,"pickup",1,"orc",true,token,bad).get("ok",false), "mino_cannot_leave_merchant_behind")
+	bad = pickup.duplicate(true)
+	bad["guest_alive"] = false
+	_check(not Cargo.plan(profile,state,"pickup",1,"orc",true,token,bad).get("ok",false), "mino_downed_guest_blocks_pickup")
+	bad = pickup.duplicate(true)
+	bad["site_instance"] = 0
+	_check(not Cargo.plan(profile,state,"pickup",1,"orc",true,token,bad).get("ok",false), "mino_no_physical_crate_no_pickup")
+	bad = pickup.duplicate(true)
+	bad["ordinary"] = false
+	_check(not Cargo.plan(profile,state,"pickup",1,"orc",true,token,bad).get("ok",false), "mino_special_mode_no_pickup")
+	bad = pickup.duplicate(true)
+	bad["token"] = Cargo.CRATES[0]
+	_check(not Cargo.plan(profile,state,"pickup",1,"orc",true,token,bad).get("ok",false), "mino_wrong_crate_evidence_rejected")
+	bad = pickup.duplicate(true)
+	bad["guest_job"] = "mage"
+	_check(not Cargo.plan(profile,state,"pickup",1,"orc",true,token,bad).get("ok",false), "mino_wrong_guest_job_rejected")
+	bad = pickup.duplicate(true)
+	bad["player_distance"] = NAN
+	_check(not Cargo.plan(profile,state,"pickup",1,"orc",true,token,bad).get("ok",false), "mino_nonfinite_distance_rejected")
+	_check(not Cargo.plan(profile,state,"pickup",1,"orc",true,token,deposit).get("ok",false), "mino_wagon_is_not_crate")
+	var before := profile.duplicate(true)
+	var stale := state.duplicate(true)
+	receipt = Cargo.plan(profile,state,"pickup",1,"orc",true,token,pickup)
+	if not _check(receipt.get("ok",false) and Cargo.carrying_token(receipt.state) == token and Cargo.remaining(receipt.state).size() == 3 and Cargo.ground_tokens(receipt.state).size() == 2, "mino_pickup_not_delivery"):
+		return
+	_check(Quest.same(profile,before), "mino_planner_does_not_mutate_input")
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Cargo.plan(profile,stale,"return",1,"orc",true,token,deposit).get("ok",false), "mino_stale_checkpoint_rejected")
+	_check(not Cargo.plan(profile,state,"pickup",1,"orc",true,Cargo.CRATES[0],_mino_evidence(1,Cargo.CRATES[0],"crate")).get("ok",false), "mino_single_carry_capacity")
+	_check(not Cargo.plan(profile,state,"return",1,"orc",true,token,pickup).get("ok",false), "mino_must_return_to_wagon")
+	_check(not Cargo.plan(profile,state,"return",1,"orc",true,Cargo.CRATES[2],_mino_evidence(1,Cargo.CRATES[2],"wagon")).get("ok",false), "mino_cannot_return_other_crate")
+	var roundtrip: Variant = JSON.parse_string(JSON.stringify(state))
+	_check(roundtrip is Dictionary and Cargo.carrying_token(roundtrip) == token and Cargo.ground_tokens(roundtrip).size() == 2, "mino_same_run_carry_json_roundtrip")
+	_check(Cargo.detail(state).contains("Đang mang một kiện hàng") and Cargo.detail(state).contains("Đã giao: 0/3"), "mino_carry_detail")
+	_check(not Cargo.plan(profile,state,"drop",1,"orc",true,token,pickup).get("ok",false), "mino_drop_requires_downed_evidence")
+	bad = deposit.duplicate(true)
+	bad["player_alive"] = false
+	_check(not Cargo.plan(profile,state,"return",1,"orc",true,token,bad).get("ok",false), "mino_downed_player_cannot_return")
+	receipt = Cargo.plan(profile,state,"drop",1,"orc",true,token,bad)
+	if not _check(receipt.get("ok",false) and Cargo.carrying_token(receipt.state).is_empty() and Cargo.ground_tokens(receipt.state).size() == 3, "mino_downed_drops_crate_without_credit"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Cargo.plan(profile,state,"drop",1,"orc",true,token,bad).get("ok",false), "mino_drop_replay_rejected")
+	receipt = Cargo.plan(profile,state,"pickup",1,"orc",true,token,pickup)
+	if not _check(receipt.get("ok",false), "mino_recover_dropped_crate"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Cargo.plan(profile,state,"return",1,"orc",true,token,deposit)
+	if not _check(receipt.get("ok",false) and Cargo.record(receipt.state).returned == [token] and Cargo.carrying_token(receipt.state).is_empty(), "mino_first_return_atomic"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Cargo.plan(profile,state,"pickup",1,"orc",true,token,pickup).get("ok",false) and not Cargo.plan(profile,state,"return",1,"orc",true,token,deposit).get("ok",false), "mino_delivered_crate_cannot_replay")
+	_check(Bonds.hearts(state,Cargo.JOB) == 1 and not profile.settings[Quest.LEGACY_FRIENDS].has(Cargo.JOB) and Cargo.detail(state).contains("Đã giao: 1/3"), "mino_partial_delivery_not_friend")
+	token = Cargo.CRATES[0]
+	receipt = Cargo.plan(profile,state,"pickup",1,"orc",true,token,_mino_evidence(1,token,"crate"))
+	if not _check(receipt.get("ok",false), "mino_carry_second_before_abandon"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Cargo.plan(profile,state,"abandon",1,"orc",false)
+	if not _check(receipt.get("ok",false) and Cargo.record(receipt.state).returned == [Cargo.CRATES[1]] and Cargo.carrying_token(receipt.state).is_empty() and receipt.state.misses.is_empty(), "mino_abandon_keeps_returned_drops_carry_no_pity"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Cargo.plan(profile,state,"begin_fixture",2,"orc",true)
+	if not _check(receipt.get("ok",false), "mino_reencounter_selected"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Cargo.plan(profile,state,"meet",2,"orc",true)
+	if not _check(receipt.get("ok",false) and Cargo.ground_tokens(receipt.state).size() == 2 and Bonds.hearts(receipt.state,Cargo.JOB) == 1, "mino_resume_next_run_remaining_two"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Cargo.plan(profile,state,"pickup",2,"orc",true,token,_mino_evidence(1,token,"crate")).get("ok",false), "mino_old_run_pickup_rejected")
+	for key in Cargo.ground_tokens(state):
+		receipt = Cargo.plan(profile,state,"pickup",2,"orc",true,key,_mino_evidence(2,key,"crate"))
+		if not _check(receipt.get("ok",false), "mino_recover_" + str(key)):
+			return
+		profile = receipt.profile
+		state = receipt.state
+		receipt = Cargo.plan(profile,state,"return",2,"orc",true,key,_mino_evidence(2,key,"wagon"))
+		if not _check(receipt.get("ok",false), "mino_deliver_" + str(key)):
+			return
+		profile = receipt.profile
+		state = receipt.state
+	_check(Cargo.record(state).delivered and Cargo.remaining(state).is_empty() and Cargo.ground_tokens(state).is_empty() and Bonds.hearts(state,Cargo.JOB) == 2 and profile.settings[Quest.LEGACY_FRIENDS].count(Cargo.JOB) == 1 and state.active_run.is_empty(), "mino_final_delivery_atomically_recruits")
+	_check(Quest.same(profile.materials,original.materials) and profile.settings.svv_offline_party == original.settings.svv_offline_party, "mino_preserves_inventory_and_party")
+	_check(Cargo.detail(state).contains("Đã hoàn thành Chuyến hàng thất lạc."), "mino_completion_detail")
+	_check(not Cargo.plan(profile,state,"return",2,"orc",true,Cargo.CRATES[2],_mino_evidence(2,Cargo.CRATES[2],"wagon")).get("ok",false), "mino_final_replay_rejected")
+	var malformed := state.duplicate(true)
+	malformed[Cargo.KEY]["returned"] = [Cargo.CRATES[0],Cargo.CRATES[0]]
+	_check(Cargo.record(malformed).is_empty(), "mino_duplicate_cargo_record_rejected")
+	malformed = state.duplicate(true)
+	malformed[Cargo.KEY]["carrying"] = Cargo.CRATES[1]
+	_check(Cargo.record(malformed).is_empty(), "mino_completed_record_cannot_carry")
+	_check(not Cargo.plan(_schedule_profile(Bonds.fresh(),[],{"merchant":{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,"orc",true).get("ok",false), "mino_old_pending_preserved")

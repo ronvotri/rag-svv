@@ -1,0 +1,228 @@
+extends RefCounted
+## Mino: recover scattered cargo, carry one crate at a time and deliver it
+## to a fixed wagon. Pure transaction planner. No native activation.
+## A future adapter owns map placement, real guest identity and interaction
+## evidence. Cargo never enters or consumes normal player inventory.
+const Bonds = preload("friend_bonds.gd")
+const Catalog = preload("friend_encounter_catalog.gd")
+const Mira = preload("friend_mira_quest.gd")
+const JOB := "merchant"
+const STAGE := "orc"
+const KEY := "mino_cargo_v1"
+const CRATES := ["mino_cargo_1", "mino_cargo_2", "mino_cargo_3"]
+const PICKUP_RADIUS := 2.5
+const WAGON_RADIUS := 3.0
+const GUEST_RADIUS := 7.0
+const MIN_CAMP_DISTANCE := 8.0
+const MAX_CAMP_DISTANCE := 28.0
+const MIN_CRATE_SPACING := 7.0
+
+static func native_contract(stages: Dictionary, classes: Dictionary) -> bool:
+	if Catalog.resolve(stages).is_empty() or not classes.has(JOB) or not classes[JOB] is Dictionary:
+		return false
+	return str(stages[STAGE].get("unlock", "")) == "pay_cave"
+
+static func active(state: Dictionary, serial: int, stage: String, met: bool = true) -> bool:
+	if not Bonds._valid(state) or serial <= 0 or stage != STAGE:
+		return false
+	var run: Dictionary = state["active_run"]
+	return int(run.get("serial",-1)) == serial and run.get("stage") == STAGE and run.get("job") == JOB and (not met or run.get("rescued") == true)
+
+static func record(state: Dictionary) -> Dictionary:
+	if not Bonds._valid(state):
+		return {}
+	if not state.has(KEY):
+		return {"version":1,"returned":[],"carrying":"","delivered":false}
+	var row: Variant = state[KEY]
+	if not row is Dictionary or row.get("version") != 1 or not row.get("delivered") is bool:
+		return {}
+	var returned: Variant = row.get("returned")
+	var carrying: Variant = row.get("carrying")
+	if not returned is Array or returned.size() > CRATES.size() or not carrying is String:
+		return {}
+	var seen: Array = []
+	for token in returned:
+		if not token is String or not CRATES.has(token) or seen.has(token):
+			return {}
+		seen.append(token)
+	if not carrying.is_empty():
+		if not CRATES.has(carrying) or seen.has(carrying):
+			return {}
+		var run: Dictionary = state["active_run"]
+		if not active(state,int(run.get("serial",0)),STAGE) or Bonds.profile(state,JOB).get("status") != "quest":
+			return {}
+	if row["delivered"] != (seen.size() == CRATES.size()) or (row["delivered"] and not carrying.is_empty()):
+		return {}
+	return {"version":1,"returned":returned.duplicate(),"carrying":carrying,"delivered":row["delivered"]}
+
+static func remaining(state: Dictionary) -> Array:
+	var row := record(state)
+	if row.is_empty() or row["delivered"]:
+		return []
+	var result: Array = CRATES.duplicate()
+	for token in row["returned"]:
+		result.erase(token)
+	return result
+
+static func ground_tokens(state: Dictionary) -> Array:
+	var row := record(state)
+	if row.is_empty():
+		return []
+	var result := remaining(state)
+	result.erase(row["carrying"])
+	return result
+
+static func carrying_token(state: Dictionary) -> String:
+	return str(record(state).get("carrying",""))
+
+static func _number(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value) >= 0.0
+
+static func layout_valid(camp: Vector3, sites: Dictionary, expected: Array) -> bool:
+	# Geometry only. A native adapter must check walkable/reachable map
+	# locations and bind the real marker nodes. Do not serialize coordinates.
+	if not camp.is_finite() or sites.size() != expected.size():
+		return false
+	var seen: Array[Vector3] = []
+	var tokens: Array = []
+	for token in expected:
+		if not token is String or not CRATES.has(token) or tokens.has(token) or not sites.has(token):
+			return false
+		tokens.append(token)
+		var at: Variant = sites[token]
+		if not at is Vector3 or not at.is_finite():
+			return false
+		var d: float = camp.distance_to(at)
+		if d < MIN_CAMP_DISTANCE or d > MAX_CAMP_DISTANCE:
+			return false
+		for prior in seen:
+			if at.distance_to(prior) < MIN_CRATE_SPACING:
+				return false
+		seen.append(at)
+	return true
+
+static func _scope(evidence: Dictionary, serial: int, stage: String, token: String) -> bool:
+	return serial > 0 and stage == STAGE and CRATES.has(token) and evidence.get("verified_native") == true and evidence.get("ordinary") == true and evidence.get("serial") == serial and evidence.get("stage") == STAGE and evidence.get("token") == token and evidence.get("guest_job") == JOB and evidence.get("guest_instance") is int and int(evidence["guest_instance"]) > 0
+
+static func interaction_ready(evidence: Dictionary, event: String, serial: int, stage: String, token: String) -> bool:
+	if not _scope(evidence,serial,stage,token) or evidence.get("player_alive") != true or evidence.get("guest_alive") != true or evidence.get("site_valid") != true or not evidence.get("site_instance") is int or int(evidence["site_instance"]) <= 0:
+		return false
+	var pd: Variant = evidence.get("player_distance")
+	var gd: Variant = evidence.get("guest_distance")
+	if not _number(pd) or not _number(gd):
+		return false
+	# Pickup evidence refers to a physical crate; return evidence refers
+	# to the fixed wagon. Guest distance is measured to that same site.
+	if event == "pickup":
+		return evidence.get("site_kind") == "crate" and float(pd) <= PICKUP_RADIUS and float(gd) <= GUEST_RADIUS
+	if event == "return":
+		return evidence.get("site_kind") == "wagon" and float(pd) <= WAGON_RADIUS and float(gd) <= GUEST_RADIUS
+	return false
+
+static func _meet(state: Dictionary, serial: int, stage: String) -> bool:
+	if not active(state,serial,stage,false):
+		return false
+	var row := record(state)
+	var prior := Bonds.profile(state,JOB)
+	if row.is_empty() or row["delivered"] or prior.get("status") == "friend" or (prior.get("status") == "quest" and not state.has(KEY)):
+		return false
+	if not Bonds.complete_rescue(state,serial,JOB):
+		return false
+	if Bonds.profile(state,JOB).get("status") == "met" and not Bonds.accept_quest(state,JOB):
+		return false
+	if Bonds.profile(state,JOB).get("status") != "quest":
+		return false
+	row["carrying"] = ""
+	state[KEY] = row
+	return true
+
+static func _cargo(state: Dictionary, event: String, serial: int, stage: String, token: String, evidence: Dictionary) -> bool:
+	if not active(state,serial,stage) or not state.has(KEY) or Bonds.profile(state,JOB).get("status") != "quest":
+		return false
+	var row := record(state)
+	if row.is_empty() or row["delivered"]:
+		return false
+	if event == "drop":
+		# Losing a crate grants no credit. Require the current carry token
+		# and verified downed evidence, not a remote UI grant or replay.
+		if row["carrying"] != token or not _scope(evidence,serial,stage,token):
+			return false
+		if evidence.get("player_alive") != false and evidence.get("guest_alive") != false:
+			return false
+		row["carrying"] = ""
+	elif event == "pickup":
+		if not row["carrying"].is_empty() or not ground_tokens(state).has(token) or not interaction_ready(evidence,event,serial,stage,token):
+			return false
+		row["carrying"] = token
+	elif event == "return":
+		if row["carrying"] != token or not interaction_ready(evidence,event,serial,stage,token):
+			return false
+		row["returned"].append(token)
+		row["carrying"] = ""
+		if row["returned"].size() == CRATES.size():
+			if not Bonds.complete_friend_quest(state,JOB,true) or not Bonds.finish_run(state,serial,true):
+				return false
+			row["delivered"] = true
+	else:
+		return false
+	state[KEY] = row
+	return true
+
+static func _retire(state: Dictionary, serial: int, stage: String) -> bool:
+	if not active(state,serial,stage,false):
+		return false
+	if state.has(KEY):
+		var row := record(state)
+		if row.is_empty() or row["delivered"]:
+			return false
+		row["carrying"] = ""
+		state[KEY] = row
+	return Bonds.finish_run(state,serial,false)
+
+static func plan(profile: Dictionary, expected: Dictionary, event: String, serial: int, stage: String, eligible: bool, token: String = "", evidence: Dictionary = {}) -> Dictionary:
+	var settings: Variant = profile.get("settings",{})
+	if not settings is Dictionary:
+		return Mira.reject("invalid_profile")
+	var legacy: Variant = settings.get(Mira.LEGACY_FRIENDS,[])
+	var old: Variant = settings.get("svv_friend_quests",{})
+	if not legacy is Array or legacy.has(JOB) or not old is Dictionary or old.has(JOB):
+		return Mira.reject("legacy_or_recruited_friend")
+	var state := Bonds.migrate(settings.get(Mira.KEY,{}),legacy)
+	if state.is_empty() or not Mira.same(state,expected) or record(state).is_empty() or Bonds.profile(state,JOB).get("status") == "friend":
+		return Mira.reject("stale_or_invalid_checkpoint")
+	var ok := false
+	match event:
+		"begin_fixture":
+			if eligible and stage == STAGE and token.is_empty() and evidence.is_empty() and state["active_run"].is_empty():
+				var chosen := Bonds.begin_run(state,serial,STAGE,{JOB:STAGE},{STAGE:true},0,0,true)
+				ok = chosen.get("job") == JOB
+		"meet":
+			ok = eligible and token.is_empty() and evidence.is_empty() and _meet(state,serial,stage)
+		"pickup","return","drop":
+			ok = eligible and _cargo(state,event,serial,stage,token,evidence)
+		"abandon":
+			ok = token.is_empty() and evidence.is_empty() and _retire(state,serial,stage)
+	if not ok:
+		return Mira.reject("event_rejected")
+	var next: Dictionary = profile.duplicate(true)
+	if event == "return" and record(state).get("delivered") == true:
+		var friends: Array = legacy.duplicate()
+		friends.append(JOB)
+		next["settings"][Mira.LEGACY_FRIENDS] = friends
+	next["settings"][Mira.KEY] = state
+	return {"ok":true,"profile":next,"state":state}
+
+static func detail(state: Dictionary) -> String:
+	if not state.has(KEY):
+		return ""
+	var row := record(state)
+	if row.is_empty():
+		return ""
+	if row["delivered"]:
+		return "Đã hoàn thành Chuyến hàng thất lạc."
+	var text := "Chuyến hàng thất lạc · Orc Village\nĐã giao: %d/3 kiện hàng" % row["returned"].size()
+	if row["carrying"].is_empty():
+		text += "\nTìm một kiện hàng cùng Mino."
+	else:
+		text += "\nĐang mang một kiện hàng. Đưa về xe hàng trước khi nhặt kiện tiếp theo."
+	return text + "\nGiữ Mino an toàn; bỏ chuyến hoặc bị hạ gục sẽ mất kiện đang mang, không mất hàng đã giao."
