@@ -155,15 +155,17 @@ def main():
                                  ("schedule_resume", ["--friend-schedule-qa", "--friend-schedule-resume-qa"]),
                                  ("eira_suspend", ["--eira-native-qa", "--eira-direct-map-fixture", "--eira-partial-spawn-fixture"]),
                                  ("eira_resume", ["--eira-native-qa", "--eira-direct-map-fixture", "--eira-resume-qa"]),
-                                 ("lumi_pet", ["--lumi-pet-native-qa"])]:
-                if phase.startswith(("elowen_", "schedule_", "eira_", "lumi_")):
+                                 ("lumi_pet", ["--lumi-pet-native-qa"]),
+                                 ("lumiquest_suspend", ["--lumi-pet-native-qa", "--lumi-quest-native-qa", "--lumi-direct-map-fixture", "--lumi-partial-spawn-fixture"]),
+                                 ("lumiquest_resume", ["--lumi-pet-native-qa", "--lumi-quest-native-qa", "--lumi-direct-map-fixture", "--lumi-quest-resume-qa"])]:
+                if phase.startswith(("elowen_", "schedule_", "eira_", "lumi_", "lumiquest_")):
                     for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
                         location = work / (phase.split("_", 1)[0] + "-profile") / key.lower()
                         location.mkdir(parents=True, exist_ok=True)
                         env[key] = str(location)
                 report["stage"] = phase
                 print("W45_NATIVE_PHASE " + phase, flush=True)
-                scene = "friend_lumi_pet_probe" if phase == "lumi_pet" else "friend_encounter_native_qa"
+                scene = "friend_lumi_pet_probe" if phase.startswith(("lumi_", "lumiquest_")) else "friend_encounter_native_qa"
                 result = run(["res://addons/svv_offline/qa/" + scene + ".tscn", "--",
                               "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)
                 combined = result.stdout + result.stderr
@@ -227,7 +229,14 @@ def main():
                         "lumi_native_no_pet_rejected", "lumi_native_owned_equipped_visible_pet", "lumi_native_deselected_pet_rejected",
                         "lumi_native_hidden_follower_rejected", "lumi_native_doram_specific_composition",
                         "lumi_native_doram_field_visual", "lumi_native_doram_guest_created", "lumi_native_doram_guest_look",
-                        "lumi_native_probe_no_friend_or_pet_consumption"]
+                        "lumi_native_probe_no_friend_or_pet_consumption", "lumi_quest_native_encounter",
+                        "lumi_quest_real_guest_herbs_injured_creature", "lumi_quest_pet_required_to_meet",
+                        "lumi_quest_missing_pet_blocks_pickup", "lumi_quest_independent_native_pickup",
+                        "lumi_quest_real_first_kill", "lumi_quest_native_suspend", "lumi_quest_restored_real_pet",
+                        "lumi_quest_only_missing_objectives_restored", "lumi_quest_restored_guest_hp_level",
+                        "lumi_quest_real_remaining_kills", "lumi_quest_final_herb_ready", "lumi_quest_pet_required_at_rescue",
+                        "lumi_quest_real_rescue_recruits", "lumi_quest_pet_inventory_and_roster_preserved",
+                        "lumi_quest_completion_persistent", "lumi_quest_completed_snapshot_valid"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")
             report["native_encounter_passed"] = True

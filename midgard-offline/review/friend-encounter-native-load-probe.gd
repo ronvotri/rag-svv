@@ -19,6 +19,7 @@ func _probe() -> void:
 		"res://addons/svv_offline/friend_eira_native.gd",
 		"res://addons/svv_offline/friend_lumi_quest.gd",
 		"res://addons/svv_offline/friend_lumi_pet_native.gd",
+		"res://addons/svv_offline/friend_lumi_native.gd",
 		"res://addons/svv_offline/qa/friend_lumi_pet_probe.gd",
 		"res://addons/svv_offline/qa/friend_encounter_native_qa.gd",
 	]

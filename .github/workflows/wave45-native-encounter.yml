@@ -12,6 +12,7 @@ on:
       - 'midgard-offline/original-addons/friend_eira_native.gd'
       - 'midgard-offline/original-addons/friend_lumi_quest.gd'
       - 'midgard-offline/original-addons/friend_lumi_pet_native.gd'
+      - 'midgard-offline/original-addons/friend_lumi_native.gd'
       - 'midgard-offline/review/friend-lumi-pet-probe.gd'
       - 'midgard-offline/original-addons/friend_encounter_scheduler.gd'
       - 'midgard-offline/original-addons/friend_encounter_runtime.gd'
