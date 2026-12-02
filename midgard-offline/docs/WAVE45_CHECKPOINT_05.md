@@ -39,3 +39,11 @@ Next: confirm W45-04 native results; apply journal installer in isolated
 native build with explicit flags and test the real modal. Then connect
 ordinary adventure lifecycle, save recovery, map selector and the next
 NPC encounter. Keep Wave 44 open defects on their own PR.
+
+## Verified isolated journal result
+
+Run 46799479319, commit 584995b: SUCCESS. Two source-anchor tests plus
+24/24 Godot 4.7.2 checks, including actual portrait tint, focus, row
+selection signal, map hint, heart counter and narrow row width. No
+native modal acceptance or export. W45-04 run 46798823986 remained
+in progress at this checkpoint. No production release changes.
