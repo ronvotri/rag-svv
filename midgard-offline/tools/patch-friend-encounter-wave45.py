@@ -29,6 +29,26 @@ def patch_party(source):
     return source[:pos] + addition + source[pos:]
 
 
+def patch_quest_steering(source):
+    """Native BotHero goal branch previously verified by Festival patch.
+    Inject only into the existing goal chain. Never rewrite movement,
+    collisions, combat or the player's autopilot. Fail closed on drift.
+    """
+    anchor = '\t\telif raid_goal != Vector3.INF:\n\t\t\tgoal = raid_goal\n'
+    if source.count(anchor) != 1 or "svv_w45_guard_goal" in source:
+        raise ValueError("Native BotHero goal anchor changed or already patched")
+    # Require the actual existing inner BotHero class; no substitute.
+    header = re.search(r"(?m)^class BotHero\b[^\n]*:", source)
+    if header is None or source.index(anchor) < header.end():
+        raise ValueError("Native BotHero class anchor changed")
+    guard = (
+        '\t\telif hero.has_meta("svv_w45_guard_goal") and Save._name == "profile_offline_test" and OS.get_cmdline_user_args().has("--offline-test") and OS.get_cmdline_user_args().has("--friend-encounter-qa") and world.running and hero != world.player and not world.training and not world.festival_mode and not world.showcase and world.tower_start == 0 and not world.raid.active() and not world.morroc.active() and world.net.mode == "" and world.net.eos() == null and not world.cloud._enabled() and preload("res://addons/svv_offline/friend_quest_guard.gd").goal_for(hero, int(world.get_meta("svv_w45_run_serial", 0)), str(world.stage_id)) != Vector3.INF:\n'
+        '\t\t\tgoal = preload("res://addons/svv_offline/friend_quest_guard.gd").goal_for(hero, int(world.get_meta("svv_w45_run_serial", 0)), str(world.stage_id))\n'
+        '\t\t\thero.set_meta("svv_w45_guard_steers", int(hero.get_meta("svv_w45_guard_steers", 0)) + 1)\n'
+    )
+    return source.replace(anchor, anchor + guard, 1)
+
+
 def patch_appearance(source):
     anchor = "\tappearance = profile.look\n"
     if source.count(anchor) != 1 or MARK in source:
@@ -183,6 +203,8 @@ def install(project):
     player = project / "scripts/core/player.gd"
     enemy = project / "scripts/core/enemy.gd"
     run_save = project / "scripts/core/run_save.gd"
+    hero_input = project / "scripts/core/hero_input.gd"
+    new_hero_input = patch_quest_steering(hero_input.read_text(encoding="utf-8"))
     new_run_save = patch_schedule_snapshot(patch_run_save(run_save.read_text(encoding="utf-8")))
     new_main = patch_lifecycle(patch_party(main.read_text(encoding="utf-8")))
     new_player = patch_appearance(player.read_text(encoding="utf-8"))
@@ -193,10 +215,10 @@ def install(project):
     if new_enemy is None:
         raise ValueError("Native Enemy.die observer contract changed")
     # Only this disposable QA project gets these scoped source edits.
-    for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy), (run_save, new_run_save)]:
+    for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy), (run_save, new_run_save), (hero_input, new_hero_input)]:
         path.write_text(content, encoding="utf-8", newline="\n")
     addon = project / "addons/svv_offline"
-    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime", "friend_eira_quest", "friend_eira_native", "friend_lumi_quest", "friend_lumi_pet_native", "friend_lumi_native", "friend_nao_quest", "friend_nao_escort_tracker", "friend_nao_native", "friend_alden_quest", "friend_alden_defense_tracker", "friend_alden_native"):
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime", "friend_eira_quest", "friend_eira_native", "friend_lumi_quest", "friend_lumi_pet_native", "friend_lumi_native", "friend_nao_quest", "friend_nao_escort_tracker", "friend_nao_native", "friend_alden_quest", "friend_alden_defense_tracker", "friend_alden_native", "friend_quest_guard"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     shutil.copyfile(ROOT / "review/friend-alden-native-probe.gd", addon / "qa/friend_alden_native_probe.gd")
     (addon / "qa/friend_alden_native_probe.tscn").write_text(

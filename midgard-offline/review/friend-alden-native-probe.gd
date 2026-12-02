@@ -48,6 +48,7 @@ func _fight(w: World, encounter, label: String) -> bool:
 	Engine.time_scale = 2.0
 	var deadline: int = Time.get_ticks_msec() + 45000
 	var reposition_count := 0
+	var guard_before: int = int(encounter.guest.get_meta("svv_w45_guard_steers",0))
 	# QA player movement driver only: autopilot can chase unrelated
 	# mobs outside the defense zone. Return player to the verified
 	# center before the boundary, without moving Alden or any enemy,
@@ -60,7 +61,7 @@ func _fight(w: World, encounter, label: String) -> bool:
 	Engine.time_scale = 1.0
 	w.autopilot = false
 	var row: Dictionary = Defense.record(encounter.state)
-	print("W45_NATIVE_QA ALDEN_COMBAT ",JSON.stringify({"wave":wave,"initial_targets":initial,"remaining_spawned":encounter.targets.size(),"cleared":row.get("cleared",-1),"killed":row.get("killed",[]),"phase":encounter.phase,"reason":encounter.reason,"failure_evidence":encounter.failure_evidence,"qa_player_repositions":reposition_count}))
+	print("W45_NATIVE_QA ALDEN_COMBAT ",JSON.stringify({"wave":wave,"initial_targets":initial,"remaining_spawned":encounter.targets.size(),"cleared":row.get("cleared",-1),"killed":row.get("killed",[]),"phase":encounter.phase,"reason":encounter.reason,"failure_evidence":encounter.failure_evidence,"qa_player_repositions":reposition_count,"guard_steers":int(encounter.guest.get_meta("svv_w45_guard_steers",0))-guard_before}))
 	return _check(initial > 0 and encounter.targets.is_empty() and encounter.phase in ["defense","friend"],label)
 
 func _run() -> void:

@@ -3,6 +3,7 @@ extends CanvasLayer
 ## Actual native enemies, BotHero and spatial readiness. Never set HP to kill.
 const Defense = preload("friend_alden_quest.gd")
 const Tracker = preload("friend_alden_defense_tracker.gd")
+const Guard = preload("friend_quest_guard.gd")
 const Bonds = preload("friend_bonds.gd")
 const Mira = preload("friend_mira_quest.gd")
 const JOB := Defense.JOB
@@ -60,9 +61,13 @@ func _allowed(w: World) -> bool:
 		return false
 	return stage == Defense.STAGE and str(w.stage_id) == stage and str(w.map.map_name) == str(GameData.STAGES[stage].map) and w.is_stage_exported(stage) and (w.is_stage_unlocked(stage) or direct_fixture)
 
+func clear_guard() -> void:
+	Guard.clear(guest)
+
 func _fail(message: String) -> bool:
 	reason = message
 	failure_evidence = _evidence()
+	clear_guard()
 	# Retire the unfinished wave. Keep confirmed earlier waves, no
 	# replacement reward enemies in this run. The guest remains temporary.
 	if Defense.active(state, serial, stage, false):
@@ -321,6 +326,7 @@ func _on_death(enemy: Enemy) -> void:
 	var row := Defense.record(state)
 	if row["delivered"]:
 		phase = "friend"
+		clear_guard()
 		guest.set_meta("svv_w45_alden_phase",phase)
 		tracker.clear()
 		action.hide()
@@ -368,16 +374,19 @@ func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> boo
 
 func _process(delta: float) -> void:
 	if phase in ["idle","failed","ended"]:
+		clear_guard()
 		return
 	if not _allowed(world):
 		var suspended: bool = RunSave.exists() and Defense.snapshot_matches(state,RunSave.info(),stage)
 		if phase in ["waiting","defense"] and Defense.active(state,serial,stage,false) and not suspended:
 			_settle("abandon")
 		phase = "ended"
+		clear_guard()
 		panel.hide()
 		tracker.clear()
 		return
 	if get_tree().paused:
+		clear_guard()
 		tracker.hold = 0.0
 		return
 	if phase == "waiting":
@@ -387,6 +396,12 @@ func _process(delta: float) -> void:
 		if not _guest_valid() or not is_instance_valid(zone):
 			_fail("guest_or_zone_lost")
 			return
+		# The defense leash is smaller than the failure boundary. This
+		# only requests a native steering goal, not a teleport or immunity.
+		if world.player.global_position.distance_to(center) <= Defense.RADIUS and not world.player.downed and world.player.hp > 0.0 and not guest.downed and guest.hp > 0.0:
+			Guard.guide(guest,serial,stage,center,6.0,3.0)
+		else:
+			clear_guard()
 		var evidence: Dictionary = tracker.sample(serial,guest.get_instance_id(),stage,world.player.global_position,guest.global_position,not world.player.downed and world.player.hp > 0.0,not guest.downed and guest.hp > 0.0,true,delta)
 		var row := Defense.record(state)
 		if row["wave_open"]:

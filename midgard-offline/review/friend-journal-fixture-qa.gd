@@ -12,6 +12,7 @@ const EscortTracker = preload("friend_nao_escort_tracker.gd")
 const Defense = preload("friend_alden_quest.gd")
 const DefenseTracker = preload("friend_alden_defense_tracker.gd")
 const Cargo = preload("friend_mino_quest.gd")
+const Guard = preload("friend_quest_guard.gd")
 var errors := 0
 var checks := 0
 var selected := ""
@@ -168,6 +169,7 @@ func _run() -> void:
 	_alden_rules(native, classes)
 	_mino_rules(native, classes)
 	_nao_schedule_rules(native, classes)
+	_guard_rules()
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -1272,3 +1274,37 @@ func _nao_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
 	state = receipt.state
 	receipt = Scheduler.plan_finish(profile,state,1,"prontera",false)
 	_check(receipt.get("ok",false) and Escort.remaining(receipt.state).size() == 2 and receipt.state.misses.is_empty(), "nao_schedule_abandon_preserves_progress_no_pity")
+
+
+func _guard_rules() -> void:
+	# Pure metadata intent fixture, not a native movement simulation.
+	var hero := Node3D.new()
+	root.add_child(hero)
+	var at := Vector3(12,0,12)
+	hero.global_position = at + Vector3(4,0,0)
+	_check(not Guard.guide(hero,1,"prontera",at,3.5,1.8) and Guard.goal_for(hero,1,"prontera") == Vector3.INF, "guard_ordinary_party_unchanged")
+	hero.set_meta("svv_w45_guest_job","novice")
+	var before := hero.global_position
+	_check(Guard.guide(hero,1,"prontera",at,3.5,1.8) and Guard.goal_for(hero,1,"prontera") == at and hero.global_position == before,"guard_nao_requests_goal_without_teleport")
+	_check(Guard.goal_for(hero,2,"prontera") == Vector3.INF and Guard.goal_for(hero,1,"orc") == Vector3.INF,"guard_wrong_run_map_rejected")
+	hero.global_position = at + Vector3(2.5,0,0)
+	_check(Guard.guide(hero,1,"prontera",at,3.5,1.8),"guard_hysteresis_retains_return")
+	hero.global_position = at + Vector3(1,0,0)
+	_check(not Guard.guide(hero,1,"prontera",at,3.5,1.8) and Guard.goal_for(hero,1,"prontera") == Vector3.INF,"guard_release_restores_combat")
+	hero.global_position = at + Vector3(2.5,0,0)
+	_check(not Guard.guide(hero,1,"prontera",at,3.5,1.8),"guard_no_return_inside_trigger")
+	hero.set_meta("svv_w45_guest_job","swordsman")
+	hero.global_position = at + Vector3(6.5,0,0)
+	_check(Guard.guide(hero,3,"orc",at,6.0,3.0) and Guard.goal_for(hero,3,"orc") == at,"guard_alden_returns_inside_failure_boundary")
+	var other := Node3D.new()
+	root.add_child(other)
+	other.set_meta("svv_w45_guest_job","swordsman")
+	other.set_meta(Guard.META,hero.get_meta(Guard.META))
+	_check(Guard.goal_for(other,3,"orc") == Vector3.INF,"guard_copied_other_guest_intent_rejected")
+	_check(not Guard.guide(hero,3,"orc",Vector3.INF,6.0,3.0) and Guard.goal_for(hero,3,"orc") == Vector3.INF,"guard_invalid_point_clears")
+	_check(not Guard.guide(hero,3,"orc",at,3.0,6.0),"guard_invalid_hysteresis_rejected")
+	Guard.guide(hero,3,"orc",at,6.0,3.0)
+	Guard.clear(hero)
+	_check(not hero.has_meta(Guard.META) and Guard.goal_for(hero,3,"orc") == Vector3.INF,"guard_retirement_removes_intent")
+	other.queue_free()
+	hero.queue_free()

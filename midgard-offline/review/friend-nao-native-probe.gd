@@ -44,6 +44,7 @@ func _reach(w: World, encounter, label: String) -> bool:
 	var deadline: int = Time.get_ticks_msec() + 45000
 	var closest: float = start.distance_to(at)
 	var movement: float = 0.0
+	var guard_before: int = int(encounter.guest.get_meta("svv_w45_guard_steers",0))
 	var min_player_distance: float = w.player.global_position.distance_to(at)
 	var max_hold: float = 0.0
 	var previous: Vector3 = start
@@ -58,7 +59,7 @@ func _reach(w: World, encounter, label: String) -> bool:
 		min_player_distance = minf(min_player_distance, w.player.global_position.distance_to(at))
 		max_hold = maxf(max_hold, encounter.tracker.hold)
 	var advanced: bool = Escort.remaining(encounter.state).size() == remaining - 1
-	print("W45_NATIVE_QA NAO_ARRIVAL ", JSON.stringify({"label":label,"advanced":advanced,"guest_start_distance":start.distance_to(at),"closest_guest_distance":closest,"min_player_distance":min_player_distance,"max_hold":max_hold,"guest_movement":movement,"phase":encounter.phase,"reason":encounter.reason,"guest_downed":encounter.guest.downed if is_instance_valid(encounter.guest) else true}))
+	print("W45_NATIVE_QA NAO_ARRIVAL ", JSON.stringify({"label":label,"advanced":advanced,"guest_start_distance":start.distance_to(at),"closest_guest_distance":closest,"min_player_distance":min_player_distance,"max_hold":max_hold,"guest_movement":movement,"guard_steers":int(encounter.guest.get_meta("svv_w45_guard_steers",0))-guard_before,"phase":encounter.phase,"reason":encounter.reason,"guest_downed":encounter.guest.downed if is_instance_valid(encounter.guest) else true}))
 	return _check(advanced and movement > 0.05 and closest <= Escort.GUEST_RADIUS, label)
 
 func _run() -> void:

@@ -4,6 +4,7 @@ extends CanvasLayer
 ## No direct fixture unlock, forced movement, or teleport of a live guest.
 const Escort = preload("friend_nao_quest.gd")
 const Tracker = preload("friend_nao_escort_tracker.gd")
+const Guard = preload("friend_quest_guard.gd")
 const Bonds = preload("friend_bonds.gd")
 const Mira = preload("friend_mira_quest.gd")
 const JOB := "novice"
@@ -62,7 +63,11 @@ func _allowed(w: World) -> bool:
 		return false
 	return stage == Escort.STAGE and str(w.stage_id) == stage and str(w.map.map_name) == str(GameData.STAGES[stage].map) and w.is_stage_exported(stage) and w.is_stage_unlocked(stage)
 
+func clear_guard() -> void:
+	Guard.clear(guest)
+
 func _fail(message: String) -> bool:
+	clear_guard()
 	reason = message
 	phase = "failed"
 	tracker.clear()
@@ -239,6 +244,7 @@ func _spawn_guest(hero_record: Dictionary) -> bool:
 	return true
 
 func _show_next() -> bool:
+	clear_guard()
 	if is_instance_valid(waypoint):
 		waypoint.queue_free()
 		waypoint = null
@@ -308,16 +314,19 @@ func restore_guest(w: World, snapshot: Dictionary) -> bool:
 
 func _process(delta: float) -> void:
 	if phase in ["idle", "failed", "ended"]:
+		clear_guard()
 		return
 	if not _allowed(world):
 		var suspended: bool = RunSave.exists() and Escort.snapshot_matches(state, RunSave.info(), stage)
 		if phase in ["waiting","escort"] and Escort.active(state, serial, stage, false) and not suspended and not managed_schedule:
 			_settle("abandon")
 		phase = "ended"
+		clear_guard()
 		tracker.clear()
 		panel.hide()
 		return
 	if get_tree().paused:
+		clear_guard()
 		tracker.hold = 0.0
 		return
 	if phase == "waiting":
@@ -327,6 +336,12 @@ func _process(delta: float) -> void:
 		if not _guest_valid() or not is_instance_valid(waypoint):
 			_fail("escort_guest_or_point_lost")
 			return
+		# When the player waits at the rally, native BotHero returns to
+		# the anchor before combat chase can break the continuous hold.
+		if _near(tracker.point) and not guest.downed and guest.hp > 0.0:
+			Guard.guide(guest,serial,stage,tracker.point,3.5,1.8)
+		else:
+			clear_guard()
 		var evidence: Dictionary = tracker.sample(serial, guest.get_instance_id(), stage, world.player.global_position, guest.global_position, not world.player.downed and world.player.hp > 0.0, not guest.downed and guest.hp > 0.0, true, delta)
 		if guest.downed or guest.hp <= 0.0:
 			prompt.text = "Nao bị hạ gục! Hãy bảo vệ đồng đội."
@@ -339,6 +354,7 @@ func _process(delta: float) -> void:
 		route.pop_front()
 		if Escort.record(state).get("delivered") == true:
 			phase = "friend"
+			clear_guard()
 			guest.set_meta("svv_w45_nao_phase", phase)
 			tracker.clear()
 			waypoint.queue_free()

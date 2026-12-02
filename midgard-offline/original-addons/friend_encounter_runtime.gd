@@ -212,6 +212,8 @@ func finish(verified_victory: bool, preserve_suspend: bool = false) -> void:
 func retire() -> void:
 	armed = false
 	if is_instance_valid(adapter):
+		if adapter.has_method("clear_guard"):
+			adapter.call("clear_guard")
 		adapter.set("phase", "ended")
 		adapter.set_process(false)
 		adapter.hide()

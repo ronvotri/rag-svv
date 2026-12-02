@@ -22,6 +22,28 @@ class NativeSlicePatch(unittest.TestCase):
         with self.assertRaises(ValueError):
             MOD.patch_party(changed)
 
+    def test_quest_steering_preserves_native_goal_chain(self):
+        source = ('class BotHero extends RefCounted:\n'
+                  '\tfunc move(world, hero):\n'
+                  '\t\tif false:\n\t\t\tpass\n'
+                  '\t\telif raid_goal != Vector3.INF:\n\t\t\tgoal = raid_goal\n'
+                  '\t\telse:\n\t\t\tgoal = original_goal\n'
+                  '\t\treturn original_steer(goal)\n')
+        changed = MOD.patch_quest_steering(source)
+        self.assertIn('elif hero.has_meta("svv_w45_guard_goal")', changed)
+        self.assertIn('Save._name == "profile_offline_test"', changed)
+        self.assertIn('hero != world.player', changed)
+        self.assertIn('world.get_meta("svv_w45_run_serial", 0)', changed)
+        self.assertIn('goal = preload("res://addons/svv_offline/friend_quest_guard.gd").goal_for', changed)
+        self.assertTrue(changed.endswith('\t\telse:\n\t\t\tgoal = original_goal\n\t\treturn original_steer(goal)\n'))
+        self.assertNotIn("global_position =", changed)
+        with self.assertRaises(ValueError):
+            MOD.patch_quest_steering(changed)
+        with self.assertRaises(ValueError):
+            MOD.patch_quest_steering(source.replace("class BotHero", "class Other"))
+        with self.assertRaises(ValueError):
+            MOD.patch_quest_steering(source.replace("goal = raid_goal", "goal = changed_goal"))
+
     def test_appearance_is_scoped_and_copied(self):
         changed = MOD.patch_appearance("func setup():\n\tappearance = profile.look\n\t_build_visual()\n")
         self.assertIn('if svv_w45_guest in ["acolyte", "archer", "mage", "novice", "swordsman"]:', changed)

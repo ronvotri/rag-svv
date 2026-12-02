@@ -10,6 +10,7 @@ on:
       - 'midgard-offline/original-addons/friend_lumi_quest.gd'
       - 'midgard-offline/original-addons/friend_nao_quest.gd'
       - 'midgard-offline/original-addons/friend_nao_escort_tracker.gd'
+      - 'midgard-offline/original-addons/friend_quest_guard.gd'
       - 'midgard-offline/original-addons/friend_alden_quest.gd'
       - 'midgard-offline/original-addons/friend_alden_defense_tracker.gd'
       - 'midgard-offline/original-addons/friend_mino_quest.gd'
