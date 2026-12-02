@@ -99,16 +99,19 @@ func _start_decision() -> void:
 	state = receipt["state"]
 	status = str(receipt["status"])
 	world.set_meta("svv_w45_run_serial", serial)
+	if resumed and ((snapshot.has(MiraNative.SNAPSHOT_KEY) and decision["job"] != "acolyte") or (snapshot.has(Hunt.SNAPSHOT_KEY) and decision["job"] != "archer")):
+		_stop("resume_guest_owner_mismatch")
+		return
 	if resumed and snapshot.has(MiraNative.SNAPSHOT_KEY) and decision["job"] == "acolyte":
 		adapter = MiraNative.new()
 		add_child(adapter)
-		if not adapter.restore_guest(world, state, snapshot):
+		if not bool(adapter.call("restore_guest", world, state, snapshot)):
 			_stop("mira_restore_failed")
 		return
 	if resumed and snapshot.has(Hunt.SNAPSHOT_KEY) and decision["job"] == "archer":
 		adapter = ElowenNative.new()
 		add_child(adapter)
-		if not adapter.restore_guest(world, snapshot):
+		if not bool(adapter.call("restore_guest", world, snapshot)):
 			_stop("elowen_restore_failed")
 		return
 	if status == "closed" or str(decision["job"]).is_empty():
@@ -121,12 +124,12 @@ func _start_decision() -> void:
 	if decision["job"] == "acolyte":
 		adapter = MiraNative.new()
 		add_child(adapter)
-		if not adapter.begin(world, state, serial, true):
+		if not bool(adapter.call("begin", world, state, serial, true)):
 			_stop("mira_spawn_failed")
 	elif decision["job"] == "archer":
 		adapter = ElowenNative.new()
 		add_child(adapter)
-		if not adapter.begin(world, serial, false, true):
+		if not bool(adapter.call("begin", world, serial, false, true)):
 			_stop("elowen_spawn_failed")
 
 func snapshot_decision() -> Dictionary:
