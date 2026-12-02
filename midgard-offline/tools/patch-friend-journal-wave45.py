@@ -152,6 +152,8 @@ func _journal_rows() -> Array[Dictionary]:
 		var selected_pet: String = Save.active_pet()
 		if not selected_pet.is_empty() and Save.has_pet(selected_pet) and GameData.PETS.has(selected_pet) and JournalRescue.native_map_contract(GameData.STAGES, GameData.MONSTERS):
 			enabled.append("doram")
+		if GameData.CLASSES.has("super_novice") and not SVVCompanionTown._first_original_sprite("novice").is_empty():
+			enabled.append("novice")
 	var rows: Array[Dictionary] = []
 	available_ids = Journal.roster_ids(GameData.CLASSES, FRIEND_PROFILES, unlocked, quests)
 	for job in available_ids:

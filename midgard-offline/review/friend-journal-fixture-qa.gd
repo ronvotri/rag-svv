@@ -167,6 +167,7 @@ func _run() -> void:
 	_nao_rules(native, classes)
 	_alden_rules(native, classes)
 	_mino_rules(native, classes)
+	_nao_schedule_rules(native, classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -767,7 +768,7 @@ func _nao_rules(native: Dictionary, classes: Dictionary) -> void:
 	_check(not EscortTracker.route_valid(origin, [Vector3(INF,0,0)]), "nao_nonfinite_route_rejected")
 	var ctx := _schedule_context(native, classes, "prontera")
 	ctx["enabled_jobs"] = ["novice"]
-	_check(not Scheduler.assignments(state, profile, ctx).has("novice"), "nao_not_scheduled_before_native_validation")
+	_check(not Scheduler.assignments(state, profile, ctx).has("novice"), "nao_placeholder_class_not_scheduled")
 	var tracker = EscortTracker.new()
 	_check(not tracker.bind(1, 11, Escort.WAYPOINTS[0], p1, false), "nao_unverified_walkability_rejected")
 	_check(tracker.bind(1, 11, Escort.WAYPOINTS[0], p1, true), "nao_bind_live_guest_and_point")
@@ -1214,3 +1215,60 @@ func _mino_rules(native: Dictionary, classes: Dictionary) -> void:
 	malformed[Cargo.KEY]["carrying"] = Cargo.CRATES[1]
 	_check(Cargo.record(malformed).is_empty(), "mino_completed_record_cannot_carry")
 	_check(not Cargo.plan(_schedule_profile(Bonds.fresh(),[],{"merchant":{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,"orc",true).get("ok",false), "mino_old_pending_preserved")
+
+
+func _nao_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
+	var actual: Dictionary = classes.duplicate(true)
+	actual.erase("novice")
+	actual[Escort.NATIVE_JOB] = {"name":"Super Novice"}
+	var ctx := _schedule_context(native,actual,"prontera")
+	ctx["enabled_jobs"] = ["acolyte","novice"]
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	var first := Scheduler.plan_start(profile,state,1,ctx,99,0)
+	_check(first.get("ok",false) and first.decision.job == "acolyte", "nao_schedule_first_mira_still_guaranteed")
+	state = Bonds.migrate({},["acolyte"])
+	profile = _schedule_profile(state,["acolyte"])
+	_check(Scheduler.assignments(state,profile,ctx) == {"novice":"prontera"}, "nao_schedule_verified_native_alias_eligible")
+	var both := 0
+	for roll in range(100):
+		var draw := Scheduler.plan_start(profile,state,1,ctx,roll,0)
+		if draw.get("ok",false) and draw.decision.job == "novice":
+			both += 1
+	_check(both == 20, "nao_schedule_normal_twenty_percent")
+	var roster_ctx := ctx.duplicate(true)
+	roster_ctx["hero_count"] = 2
+	roster_ctx["companion_jobs"] = [Escort.NATIVE_JOB]
+	_check(Scheduler.assignments(state,profile,roster_ctx).is_empty(), "nao_schedule_existing_super_novice_blocks_duplicate")
+	_check(Scheduler.assignments(state,_schedule_profile(state,["acolyte",Escort.NATIVE_JOB]),ctx).is_empty(), "nao_schedule_native_legacy_friend_preserved")
+	_check(Scheduler.assignments(state,_schedule_profile(state,["acolyte"],{Escort.NATIVE_JOB:{"kills_at_start":0,"runs_at_start":0}}),ctx).is_empty(), "nao_schedule_native_legacy_pending_preserved")
+	var disabled := ctx.duplicate(true)
+	disabled["enabled_jobs"] = ["acolyte"]
+	_check(Scheduler.assignments(state,profile,disabled).is_empty(), "nao_schedule_disabled_adapter_not_selected")
+	var locked := ctx.duplicate(true)
+	locked["unlocked"] = false
+	_check(not Scheduler.plan_start(profile,state,1,locked,0,0).get("ok",false), "nao_schedule_locked_map_rejected")
+	var receipt := Scheduler.plan_start(profile,state,1,ctx,0,0)
+	if not _check(receipt.get("ok",false) and receipt.decision.job == "novice" and receipt.state.active_run.scheduler_version == 1 and receipt.state.has(Escort.KEY), "nao_schedule_durable_choice"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(Bonds.hearts(state,Escort.JOB) == 0 and Escort.remaining(state).size() == 3, "nao_schedule_not_met_on_roll")
+	var resumed := Scheduler.plan_start(profile,state,1,ctx,99,5)
+	_check(resumed.get("status") == "existing" and resumed.decision == receipt.decision and resumed.profile == profile, "nao_schedule_resume_no_reroll")
+	receipt = Escort.plan(profile,state,"meet",1,"prontera",true)
+	if not _check(receipt.get("ok",false) and Bonds.hearts(receipt.state,Escort.JOB) == 1, "nao_schedule_adapter_adopts_choice"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var tracker := EscortTracker.new()
+	var point := Vector3(10,0,0)
+	tracker.bind(1,11,Escort.WAYPOINTS[0],point,true)
+	var evidence := _nao_sample(tracker,1,11,point,point)
+	receipt = Escort.plan(profile,state,"arrive",1,"prontera",true,Escort.WAYPOINTS[0],evidence)
+	if not _check(receipt.get("ok",false) and Escort.remaining(receipt.state).size() == 2, "nao_schedule_first_rally"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Scheduler.plan_finish(profile,state,1,"prontera",false)
+	_check(receipt.get("ok",false) and Escort.remaining(receipt.state).size() == 2 and receipt.state.misses.is_empty(), "nao_schedule_abandon_preserves_progress_no_pity")

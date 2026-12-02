@@ -7,6 +7,7 @@ const Tracker = preload("res://addons/svv_offline/friend_nao_escort_tracker.gd")
 const Nao = preload("res://addons/svv_offline/friend_nao_native.gd")
 const Bonds = preload("res://addons/svv_offline/friend_bonds.gd")
 const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
+const Scheduler = preload("res://addons/svv_offline/friend_encounter_scheduler.gd")
 var errors := 0
 
 func _ready() -> void:
@@ -63,6 +64,10 @@ func _reach(w: World, encounter, label: String) -> bool:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if not _check(Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--nao-native-qa"), "nao_native_isolated"):
+		_finish()
+		return
+	if args.has("--nao-managed-fixture"):
+		await _run_managed(args.has("--nao-resume-qa"))
 		_finish()
 		return
 	Save.set_setting("privacy_seen", true)
@@ -191,3 +196,81 @@ func _invite_recruited(w: World, before_party: Array) -> void:
 	await _wait(0.2)
 	_check(Save.setting("svv_offline_party",[]) == before_party and w.coop_classes.is_empty() and Save.setting(Quest.LEGACY_FRIENDS,[]).count(Escort.JOB) == 1, "nao_native_remove_preserves_friend")
 	SVVAssistant.back_button.pressed.emit()
+
+
+func _run_managed(resume: bool) -> void:
+	# Explicit disposable fixture: prior Mira friendship is seeded only
+	# to isolate Nao's random selection. Actual encounter and escort are
+	# earned through the native lifecycle, not seeded as completed.
+	if not _check(OS.get_cmdline_user_args().has("--friend-schedule-qa") and Save._name == "profile_offline_test", "nao_managed_scope"):
+		return
+	Save.set_setting("privacy_seen",true)
+	Save.set_setting("onboarded",true)
+	if not resume:
+		if not _check(not RunSave.exists() and Save.setting(Quest.LEGACY_FRIENDS,[]).is_empty(), "nao_managed_fresh_fixture"):
+			return
+		Save.set_setting(Quest.LEGACY_FRIENDS,["acolyte"])
+		Save.flush()
+	var state: Dictionary = Bonds.migrate(Save.setting(Quest.KEY,{}),Save.setting(Quest.LEGACY_FRIENDS,[]))
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await _wait(0.8)
+	w.menus.auto_pick = true
+	var saved_decision: Dictionary = {}
+	if resume:
+		if not _check(RunSave.exists() and Escort.remaining(state).size() == 2 and Bonds.hearts(state,Escort.JOB) == 1, "nao_managed_partial_disk"):
+			return
+		var snapshot: Dictionary = RunSave.info()
+		saved_decision = snapshot.get("svv_w45_schedule",{})
+		if not _check(saved_decision.get("job") == Escort.JOB and Escort.snapshot_matches(state,snapshot,"prontera"), "nao_managed_bound_snapshot"):
+			return
+		if not _check(RunSave.resume(w),"nao_managed_native_resume"):
+			return
+		w.menus.close()
+		get_tree().paused = false
+	else:
+		w.enter_town("mage")
+		await _wait(0.5)
+		w.coop_classes.clear()
+		w.training = false
+		w.festival_mode = false
+		w.set_stage("prontera")
+		w.start_run("mage")
+	var deadline: int = Time.get_ticks_msec() + 25000
+	var runtime: Node = null
+	var encounter: Variant = null
+	while Time.get_ticks_msec() < deadline:
+		if w.running and not get_tree().paused:
+			runtime = w.get_node_or_null("SVVW45Runtime")
+			if is_instance_valid(runtime):
+				encounter = runtime.get("adapter")
+				if is_instance_valid(encounter) and str(encounter.get("phase")) in ["waiting","escort"]:
+					break
+		await get_tree().process_frame
+	w.autopilot = false
+	if not _check(is_instance_valid(runtime) and is_instance_valid(encounter) and encounter.get("managed_schedule") == true and w.is_stage_unlocked("prontera"),"nao_managed_lifecycle_adapter"):
+		print("W45_NATIVE_QA REASON ",str(runtime.get("reason")) if is_instance_valid(runtime) else "runtime_missing")
+		return
+	var decision: Dictionary = runtime.get("decision")
+	if not _check(decision.get("job") == Escort.JOB and decision.get("stage") == "prontera", "nao_managed_persisted_selection"):
+		return
+	if resume:
+		if not _check(Quest.same(decision,saved_decision) and encounter.phase == "escort" and encounter.route.size() == 2 and w.heroes.size() == 2,"nao_managed_same_choice_and_guest"):
+			return
+		if not await _reach(w,encounter,"nao_managed_second_arrival"):
+			return
+		if not await _reach(w,encounter,"nao_managed_final_arrival"):
+			return
+		_check(encounter.phase == "friend" and Bonds.hearts(encounter.state,Escort.JOB) == 2 and Save.setting(Quest.LEGACY_FRIENDS,[]).count(Escort.JOB) == 1,"nao_managed_recruits")
+		_check(RunSave.save(w) and Quest.same(RunSave.info().get("svv_w45_schedule",{}),decision) and Escort.snapshot_matches(encounter.state,RunSave.info(),"prontera"),"nao_managed_completed_snapshot")
+	else:
+		if not _check(encounter.phase == "waiting" and Bonds.hearts(encounter.state,Escort.JOB) == 0 and w.heroes.size() == 1, "nao_managed_no_menu_grant"):
+			return
+		w.player.global_position = encounter.point
+		encounter.interact()
+		if not _check(encounter.phase == "escort" and w.heroes.size() == 2 and encounter.guest.class_id == Escort.NATIVE_JOB, "nao_managed_real_guest"):
+			return
+		if not await _reach(w,encounter,"nao_managed_first_arrival"):
+			return
+		_check(RunSave.save(w) and Quest.same(RunSave.info().get("svv_w45_schedule",{}),decision) and Escort.snapshot_matches(encounter.state,RunSave.info(),"prontera"), "nao_managed_save_decision_guest")
+	Save.flush()

@@ -14,6 +14,8 @@ const EiraNative = preload("friend_eira_native.gd")
 const Rescue = preload("friend_lumi_quest.gd")
 const LumiNative = preload("friend_lumi_native.gd")
 const LumiPet = preload("friend_lumi_pet_native.gd")
+const Escort = preload("friend_nao_quest.gd")
+const NaoNative = preload("friend_nao_native.gd")
 const SNAPSHOT_KEY := "svv_w45_schedule"
 var world: World
 var armed := false
@@ -50,6 +52,8 @@ func _context(serial: int) -> Dictionary:
 		enabled.append("mage")
 	if LumiPet.eligible(world, serial) and not LumiPet.body_key().is_empty():
 		enabled.append("doram")
+	if Escort.native_contract(GameData.STAGES, GameData.CLASSES) and not SVVCompanionTown._first_original_sprite(Escort.JOB).is_empty():
+		enabled.append(Escort.JOB)
 	return {"stage":str(world.stage_id), "ordinary":_ordinary(), "online":false, "unlocked":world.is_stage_unlocked(str(world.stage_id)), "exported":world.is_stage_exported(str(world.stage_id)), "hero_count":world.heroes.size(), "companion_jobs":companions, "stages":GameData.STAGES, "classes":GameData.CLASSES, "enabled_jobs":enabled, "run_serial":serial, "pet_evidence":LumiPet.evidence(world, serial)}
 
 func _state() -> Dictionary:
@@ -110,7 +114,7 @@ func _start_decision() -> void:
 	world.set_meta("svv_w45_run_serial", serial)
 	if resumed:
 		var guest_count := 0
-		var owners := {MiraNative.SNAPSHOT_KEY:"acolyte", Hunt.SNAPSHOT_KEY:"archer", Research.SNAPSHOT_KEY:"mage", Rescue.SNAPSHOT_KEY:"doram"}
+		var owners := {MiraNative.SNAPSHOT_KEY:"acolyte", Hunt.SNAPSHOT_KEY:"archer", Research.SNAPSHOT_KEY:"mage", Rescue.SNAPSHOT_KEY:"doram", Escort.SNAPSHOT_KEY:"novice"}
 		for key in owners:
 			if snapshot.has(key):
 				guest_count += 1
@@ -141,6 +145,12 @@ func _start_decision() -> void:
 		if not bool(adapter.call("restore_guest", world, snapshot)):
 			_stop("lumi_restore_failed")
 		return
+	if resumed and snapshot.has(Escort.SNAPSHOT_KEY) and decision["job"] == Escort.JOB:
+		adapter = NaoNative.new()
+		add_child(adapter)
+		if not bool(adapter.call("restore_guest", world, snapshot)):
+			_stop("nao_restore_failed")
+		return
 	if status == "closed" or str(decision["job"]).is_empty():
 		return
 	# An old snapshot that lacks a committed guest must not recreate a
@@ -168,6 +178,11 @@ func _start_decision() -> void:
 		add_child(adapter)
 		if not bool(adapter.call("begin", world, serial, false, true)):
 			_stop("lumi_spawn_failed")
+	elif decision["job"] == Escort.JOB:
+		adapter = NaoNative.new()
+		add_child(adapter)
+		if not bool(adapter.call("begin", world, serial, true)):
+			_stop("nao_spawn_failed")
 
 func snapshot_decision() -> Dictionary:
 	if not _scope() or decision.is_empty():

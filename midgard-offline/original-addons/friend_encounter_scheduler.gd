@@ -9,7 +9,8 @@ const Hunt = preload("friend_elowen_quest.gd")
 const KEY := "encounter_schedule_v1"
 const Research = preload("friend_eira_quest.gd")
 const Rescue = preload("friend_lumi_quest.gd")
-const IMPLEMENTED := ["acolyte", "archer", "mage", "doram"]
+const Escort = preload("friend_nao_quest.gd")
+const IMPLEMENTED := ["acolyte", "archer", "mage", "doram", "novice"]
 const OLD_QUESTS := "svv_friend_quests"
 
 static func _state(profile: Dictionary) -> Dictionary:
@@ -51,7 +52,8 @@ static func assignments(state: Dictionary, profile: Dictionary, context: Diction
 	var enabled: Array = context["enabled_jobs"]
 	var members: Array = context["companion_jobs"]
 	for job in IMPLEMENTED:
-		if not enabled.has(job) or not classes.has(job) or members.has(job) or old.has(job):
+		var native_id: String = Catalog.native_job(job)
+		if not enabled.has(job) or not classes.has(native_id) or members.has(job) or members.has(native_id) or old.has(job) or old.has(native_id):
 			continue
 		var row := Bonds.profile(state, job)
 		if row.get("status") == "friend":
@@ -82,6 +84,12 @@ static func assignments(state: Dictionary, profile: Dictionary, context: Diction
 			if rescue.is_empty() or rescue.get("delivered", false) or (row.get("status") == "quest" and not state.has(Rescue.KEY)):
 				continue
 			result[job] = Rescue.STAGE
+		elif job == Escort.JOB:
+			var escort := Escort.record(state)
+			var legacy: Variant = settings.get(Mira.LEGACY_FRIENDS, [])
+			if not legacy is Array or legacy.has(Escort.NATIVE_JOB) or escort.is_empty() or escort.get("delivered", false) or (row.get("status") == "quest" and not state.has(Escort.KEY)) or not Escort.native_contract(context["stages"], classes):
+				continue
+			result[job] = Escort.STAGE
 	return result
 
 static func _receipt(profile: Dictionary, state: Dictionary, decision: Dictionary, status: String, changed: bool) -> Dictionary:
@@ -152,6 +160,11 @@ static func plan_start(profile: Dictionary, expected: Dictionary, serial: int, c
 		if rescue.is_empty() or rescue.get("delivered", false):
 			return Mira.reject("invalid_rescue")
 		state[Rescue.KEY] = rescue
+	elif job == Escort.JOB:
+		var escort := Escort.record(state)
+		if escort.is_empty() or escort.get("delivered", false):
+			return Mira.reject("invalid_escort")
+		state[Escort.KEY] = escort
 	state["active_run"]["scheduler_version"] = 1
 	var decision := {"version":1, "serial":serial, "stage":stage, "job":job}
 	state[KEY] = decision
@@ -201,7 +214,18 @@ static func settle_start(save: Node, expected: Dictionary, serial: int, context:
 		return Mira.reject("isolated_save_required")
 	var before: Dictionary = save.get("data").duplicate(true)
 	# For a resumed run the stored decision wins, regardless of these draws.
-	return _commit(save, plan_start(before, expected, serial, context, randi_range(0, 99), randi_range(0, 2147483647)), before)
+	var roll := randi_range(0, 99)
+	var pick := randi_range(0, 2147483647)
+	# Named deterministic fixture exercises the actual native lifecycle
+	# without probabilistic CI failures. _save_ready already requires the
+	# disposable profile and scheduler QA; never affects ordinary saves.
+	var args := OS.get_cmdline_user_args()
+	if args.has("--nao-managed-fixture") and args.has("--nao-native-qa") and args.has("--friend-encounter-qa") and context.get("stage") == Escort.STAGE:
+		var eligible := assignments(expected,before,context)
+		if eligible.has(Escort.JOB) and not eligible.has(Mira.JOB):
+			roll = 0
+			pick = 0
+	return _commit(save, plan_start(before, expected, serial, context, roll, pick), before)
 
 static func settle_finish(save: Node, expected: Dictionary, serial: int, stage: String, verified_clear: bool) -> Dictionary:
 	if not _save_ready(save):

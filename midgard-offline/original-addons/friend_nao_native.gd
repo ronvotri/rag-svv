@@ -13,6 +13,7 @@ var state: Dictionary = {}
 var serial := 0
 var stage := ""
 var phase := "idle"
+var managed_schedule := false
 var reason := ""
 var npc: RoVisual
 var guest: Player
@@ -48,9 +49,13 @@ func _ready() -> void:
 	add_child(panel)
 	panel.hide()
 
+func _scheduler_scope() -> bool:
+	var args := OS.get_cmdline_user_args()
+	return args.has("--friend-encounter-qa") and args.has("--friend-schedule-qa")
+
 func _isolated() -> bool:
 	var args := OS.get_cmdline_user_args()
-	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--friend-encounter-qa") and args.has("--nao-native-qa")
+	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--friend-encounter-qa") and (_scheduler_scope() or args.has("--nao-native-qa"))
 
 func _allowed(w: World) -> bool:
 	if not _isolated() or not is_instance_valid(w) or not w.running or w.training or w.festival_mode or w.showcase or w.tower_start != 0 or w.raid.active() or w.morroc.active() or w.net.mode != "" or w.net.eos() != null or w.cloud._enabled() or w.map == null or not is_instance_valid(w.player):
@@ -132,9 +137,12 @@ func _make_route(origin: Vector3) -> bool:
 			return true
 	return false
 
-func begin(w: World, run_serial: int) -> bool:
+func begin(w: World, run_serial: int, scheduled: bool = false) -> bool:
 	if phase != "idle" or not _isolated() or not is_instance_valid(w) or not Escort.native_contract(GameData.STAGES, GameData.CLASSES):
 		return false
+	if scheduled != _scheduler_scope():
+		return false
+	managed_schedule = scheduled
 	world = w
 	stage = str(w.stage_id)
 	serial = run_serial
@@ -167,7 +175,11 @@ func begin(w: World, run_serial: int) -> bool:
 	label.position = Vector3(0, 1.5, 0)
 	npc.add_child(label)
 	roster = w.coop_classes.duplicate()
-	if not _settle("begin_fixture"):
+	if managed_schedule:
+		if not Escort.active(state, serial, stage, false) or state["active_run"].get("scheduler_version") != 1 or state["active_run"].get("rescued") == true:
+			npc.queue_free()
+			return _fail("invalid_scheduled_choice")
+	elif not _settle("begin_fixture"):
 		npc.queue_free()
 		return false
 	phase = "waiting"
@@ -264,6 +276,9 @@ func _show_next() -> bool:
 func restore_guest(w: World, snapshot: Dictionary) -> bool:
 	if phase != "idle" or not _isolated() or not is_instance_valid(w) or not Escort.native_contract(GameData.STAGES, GameData.CLASSES):
 		return false
+	managed_schedule = _scheduler_scope()
+	if managed_schedule != snapshot.has("svv_w45_schedule"):
+		return false
 	world = w
 	stage = str(w.stage_id)
 	state = Bonds.migrate(Save.setting(Mira.KEY, {}), Save.setting(Mira.LEGACY_FRIENDS, []))
@@ -296,7 +311,7 @@ func _process(delta: float) -> void:
 		return
 	if not _allowed(world):
 		var suspended: bool = RunSave.exists() and Escort.snapshot_matches(state, RunSave.info(), stage)
-		if phase in ["waiting","escort"] and Escort.active(state, serial, stage, false) and not suspended:
+		if phase in ["waiting","escort"] and Escort.active(state, serial, stage, false) and not suspended and not managed_schedule:
 			_settle("abandon")
 		phase = "ended"
 		tracker.clear()

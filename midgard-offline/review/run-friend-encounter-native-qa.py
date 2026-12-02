@@ -169,6 +169,8 @@ def main():
                                  ("lumiquest_resume", ["--lumi-pet-native-qa", "--lumi-quest-native-qa", "--lumi-direct-map-fixture", "--lumi-quest-resume-qa"]),
                                  ("nao_suspend", ["--nao-native-qa"]),
                                  ("nao_resume", ["--nao-native-qa", "--nao-resume-qa"]),
+                                 ("naomanaged_suspend", ["--nao-native-qa", "--friend-schedule-qa", "--nao-managed-fixture"]),
+                                 ("naomanaged_resume", ["--nao-native-qa", "--friend-schedule-qa", "--nao-managed-fixture", "--nao-resume-qa"]),
                                  ("alden_suspend", ["--alden-native-qa", "--alden-direct-map-fixture", "--alden-partial-spawn-fixture"]),
                                  ("alden_resume", ["--alden-native-qa", "--alden-direct-map-fixture", "--alden-resume-qa"])]:
                 group = phase_group(phase)
@@ -183,7 +185,7 @@ def main():
                 report["stage"] = phase
                 print("W45_NATIVE_PHASE " + phase, flush=True)
                 scene = "friend_lumi_pet_probe" if phase.startswith(("lumi_", "lumiquest_")) else "friend_encounter_native_qa"
-                if phase.startswith("nao_"):
+                if phase.startswith(("nao_", "naomanaged_")):
                     scene = "friend_nao_native_probe"
                 if phase.startswith("alden_"):
                     scene = "friend_alden_native_probe"
@@ -272,6 +274,8 @@ def main():
                         "nao_native_persistent_completion", "nao_native_completed_snapshot",
                         "journal_0_nao_native_alias_available_event_locked", "journal_0_nao_unmet_no_menu_recruit",
                         "nao_native_recruited_invitable", "nao_native_invite_canonical_save_actual_engine_id", "nao_native_remove_preserves_friend",
+                        "nao_managed_persisted_selection", "nao_managed_real_guest", "nao_managed_first_arrival", "nao_managed_save_decision_guest",
+                        "nao_managed_same_choice_and_guest", "nao_managed_second_arrival", "nao_managed_final_arrival", "nao_managed_recruits", "nao_managed_completed_snapshot",
                         "alden_native_actual_lineup", "alden_native_composed_sprite", "alden_native_guest_identity",
                         "alden_native_zone_hold", "alden_native_first_real_death", "alden_native_suspend",
                         "alden_native_separate_snapshot", "alden_native_restart_disk", "alden_native_resume_one_missing_target",

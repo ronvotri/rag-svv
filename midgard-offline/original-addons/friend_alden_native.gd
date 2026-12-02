@@ -27,6 +27,7 @@ var prompt: Label
 var action: Button
 var direct_fixture := false
 var fixture_batch_limit := 0
+var failure_evidence: Dictionary = {}
 
 func _ready() -> void:
 	# Reset the continuous hold even while native menus pause the tree.
@@ -61,6 +62,7 @@ func _allowed(w: World) -> bool:
 
 func _fail(message: String) -> bool:
 	reason = message
+	failure_evidence = _evidence()
 	# Retire the unfinished wave. Keep confirmed earlier waves, no
 	# replacement reward enemies in this run. The guest remains temporary.
 	if Defense.active(state, serial, stage, false):
@@ -75,7 +77,16 @@ func _fail(message: String) -> bool:
 	if is_instance_valid(zone):
 		zone.queue_free()
 		zone = null
-	prompt.text = "Phòng tuyến thất thủ! Các đợt đã giữ được lưu lại. Hãy gặp Alden chuyến sau."
+	var why := "Không còn giữ được phòng tuyến."
+	if failure_evidence.get("player_alive") == false:
+		why = "Bạn đã bị hạ gục."
+	elif failure_evidence.get("guest_alive") == false:
+		why = "Alden đã bị hạ gục."
+	elif float(failure_evidence.get("player_distance",0.0)) > Defense.RADIUS:
+		why = "Bạn đã rời vùng phòng thủ."
+	elif float(failure_evidence.get("guest_distance",0.0)) > Defense.RADIUS:
+		why = "Alden đã rời vùng phòng thủ."
+	prompt.text = why + " Các đợt đã giữ được lưu lại. Hãy gặp Alden chuyến sau."
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -389,7 +400,11 @@ func _process(delta: float) -> void:
 				if not is_instance_valid(ref.get_ref()):
 					_fail("enemy_disappeared_without_death")
 					return
-			prompt.text = "Đợt %d/3 · Hạ %d/%d · Giữ vững phòng tuyến!" % [tracker.wave,row["killed"].size(),Defense.WAVES[row["cleared"]].size()]
+			var pd: float = world.player.global_position.distance_to(center)
+			var gd: float = guest.global_position.distance_to(center)
+			prompt.text = "Đợt %d/3 · Hạ %d/%d · Bạn %d/%dm · Alden %d/%dm" % [tracker.wave,row["killed"].size(),Defense.WAVES[row["cleared"]].size(),ceili(pd),int(Defense.RADIUS),ceili(gd),int(Defense.RADIUS)]
+			if maxf(pd,gd) >= Defense.RADIUS - 3.0:
+				prompt.text += "\nSắp rời phòng tuyến! Quay lại vòng sáng."
 			action.hide()
 		else:
 			prompt.text = "Đã giữ %d/3 đợt · Tập hợp (%d%%)" % [row["cleared"],int(100.0*tracker.hold/Defense.HOLD_SECONDS)]
