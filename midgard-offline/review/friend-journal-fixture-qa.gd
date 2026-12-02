@@ -11,11 +11,12 @@ var selected := ""
 func _initialize() -> void:
 	call_deferred("_run")
 
-func _check(ok: bool, label: String) -> void:
+func _check(ok: bool, label: String) -> bool:
 	checks += 1
 	print("W45_JOURNAL_QA ", "PASS " if ok else "FAIL ", label)
 	if not ok:
 		errors += 1
+	return ok
 
 func _selected(job: String) -> void:
 	selected = job
