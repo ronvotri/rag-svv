@@ -33,3 +33,11 @@ run lifecycle/autoresume/abandon/full-party and old quest conflict
 handling, general friend appearance and unresolved Wave 44 gates,
 Elowen and other 9 NPC encounters, manual visual/controller/mobile QA,
 public release. All new results pending at commit except prior baselines.
+
+## Verified W45-06 isolated checks
+
+Commit e072528. Journal run 46801597386 completed SUCCESS: 26/26 Godot
+fixture checks and 2 source-anchor tests. Native integration run
+46801597057, selector source-audit run 46801597200, and foundation run
+46801597044 were still in progress at this observation. Selector audit's
+unit test passed. No native journal or picker acceptance asserted yet.
