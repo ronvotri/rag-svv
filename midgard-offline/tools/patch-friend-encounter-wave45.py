@@ -33,7 +33,7 @@ def patch_appearance(source):
         raise ValueError("Native appearance assignment changed or already patched")
     addition = (
         '\tvar svv_w45_guest: String = str(get_meta("svv_w45_guest_job", ""))\n'
-        '\tif svv_w45_guest in ["acolyte", "archer", "mage"]:\n'
+        '\tif svv_w45_guest in ["acolyte", "archer", "mage", "novice"]:\n'
         '\t\tvar svv_w45_identity: Dictionary = SVVCompanionTown._resolved_look(svv_w45_guest)\n'
         '\t\tif not svv_w45_identity.is_empty():\n'
         '\t\t\tappearance = appearance.duplicate(true)\n'
@@ -60,7 +60,7 @@ def patch_run_save(source):
         '\t\tif offline_hero.has_meta("svv_w45_guest_job"):\n'
         '\t\t\tvar svv_w45_serial: int = int(w.get_meta("svv_w45_run_serial", 0))\n'
         '\t\t\tvar svv_w45_job: String = str(offline_hero.get_meta("svv_w45_guest_job", ""))\n'
-        '\t\t\tif svv_w45_serial <= 0 or d.has("svv_w45_guest") or d.has("svv_w45_elowen_guest") or d.has("svv_w45_eira_guest") or d.has("svv_w45_lumi_guest"):\n'
+        '\t\t\tif svv_w45_serial <= 0 or d.has("svv_w45_guest") or d.has("svv_w45_elowen_guest") or d.has("svv_w45_eira_guest") or d.has("svv_w45_lumi_guest") or d.has("svv_w45_nao_guest"):\n'
         '\t\t\t\treturn false\n'
         '\t\t\tif svv_w45_job == "acolyte":\n'
         '\t\t\t\td["svv_w45_guest"] = {"schema": 1, "serial": svv_w45_serial, "hero": offline_record}\n'
@@ -80,6 +80,11 @@ def patch_run_save(source):
         '\t\t\t\tif str(w.stage_id) != "payon" or svv_lumi_phase not in ["rescue", "friend"]:\n'
         '\t\t\t\t\treturn false\n'
         '\t\t\t\td["svv_w45_lumi_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": "payon", "phase": svv_lumi_phase, "hero": offline_record}\n'
+        '\t\t\telif svv_w45_job == "novice":\n'
+        '\t\t\t\tvar svv_nao_phase: String = str(offline_hero.get_meta("svv_w45_nao_phase", ""))\n'
+        '\t\t\t\tif str(w.stage_id) != "prontera" or svv_nao_phase not in ["escort", "friend"]:\n'
+        '\t\t\t\t\treturn false\n'
+        '\t\t\t\td["svv_w45_nao_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": "prontera", "phase": svv_nao_phase, "hero": offline_record}\n'
         '\t\t\telse:\n'
         '\t\t\t\treturn false\n'
         '\t\t\tcontinue\n'
@@ -184,8 +189,13 @@ def install(project):
     for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy), (run_save, new_run_save)]:
         path.write_text(content, encoding="utf-8", newline="\n")
     addon = project / "addons/svv_offline"
-    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime", "friend_eira_quest", "friend_eira_native", "friend_lumi_quest", "friend_lumi_pet_native", "friend_lumi_native"):
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime", "friend_eira_quest", "friend_eira_native", "friend_lumi_quest", "friend_lumi_pet_native", "friend_lumi_native", "friend_nao_quest", "friend_nao_escort_tracker", "friend_nao_native"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
+    shutil.copyfile(ROOT / "review/friend-nao-native-probe.gd", addon / "qa/friend_nao_native_probe.gd")
+    (addon / "qa/friend_nao_native_probe.tscn").write_text(
+        '[gd_scene load_steps=2 format=3]\n'
+        '[ext_resource type="Script" path="res://addons/svv_offline/qa/friend_nao_native_probe.gd" id="1"]\n'
+        '[node name="NaoNativeProbe" type="Node"]\nscript = ExtResource("1")\n', encoding="utf-8")
     shutil.copyfile(ROOT / "review/friend-lumi-pet-probe.gd", addon / "qa/friend_lumi_pet_probe.gd")
     (addon / "qa/friend_lumi_pet_probe.tscn").write_text(
         '[gd_scene load_steps=2 format=3]\n'

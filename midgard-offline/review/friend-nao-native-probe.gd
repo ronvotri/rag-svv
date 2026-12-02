@@ -1,0 +1,160 @@
+extends Node
+## Real original-client Nao probe. Only the test driver may reposition the
+## player at a native point. The guest is never repositioned or granted credit;
+## the live BotHero and actual frame/position tracker must earn each arrival.
+const Escort = preload("res://addons/svv_offline/friend_nao_quest.gd")
+const Tracker = preload("res://addons/svv_offline/friend_nao_escort_tracker.gd")
+const Nao = preload("res://addons/svv_offline/friend_nao_native.gd")
+const Bonds = preload("res://addons/svv_offline/friend_bonds.gd")
+const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
+var errors := 0
+
+func _ready() -> void:
+	get_tree().create_timer(240.0, true, false, true).timeout.connect(_watchdog)
+	_run.call_deferred()
+
+func _check(ok: bool, label: String) -> bool:
+	print("W45_NATIVE_QA ", "PASS " if ok else "FAIL ", label)
+	if not ok:
+		errors += 1
+	return ok
+
+func _finish() -> void:
+	print("W45_NATIVE_QA COMPLETE errors=", errors)
+	get_tree().quit(0 if errors == 0 else 1)
+
+func _watchdog() -> void:
+	_check(false, "nao_native_watchdog")
+	_finish()
+
+func _wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds, true, false, true).timeout
+
+func _reach(w: World, encounter, label: String) -> bool:
+	var remaining: int = Escort.remaining(encounter.state).size()
+	if remaining < 1 or not is_instance_valid(encounter.waypoint) or not is_instance_valid(encounter.guest):
+		return _check(false, label)
+	var at: Vector3 = encounter.waypoint.global_position
+	var start: Vector3 = encounter.guest.global_position
+	# QA player placement only. No teleport or input mutation of the guest.
+	w.player.global_position = at
+	var immediate: bool = Escort.remaining(encounter.state).size() == remaining
+	_check(immediate, label + "_player_alone_no_instant_credit")
+	var deadline: int = Time.get_ticks_msec() + 45000
+	var closest: float = start.distance_to(at)
+	var movement: float = 0.0
+	var previous: Vector3 = start
+	while Time.get_ticks_msec() < deadline and encounter.phase == "escort" and Escort.remaining(encounter.state).size() == remaining and w.running and not w.player.downed:
+		await get_tree().process_frame
+		if not is_instance_valid(encounter.guest):
+			break
+		var now: Vector3 = encounter.guest.global_position
+		movement += now.distance_to(previous)
+		previous = now
+		closest = minf(closest, now.distance_to(at))
+	var advanced: bool = Escort.remaining(encounter.state).size() == remaining - 1
+	print("W45_NATIVE_QA NAO_ARRIVAL ", JSON.stringify({"label":label,"advanced":advanced,"guest_start_distance":start.distance_to(at),"closest_guest_distance":closest,"guest_movement":movement,"phase":encounter.phase,"reason":encounter.reason,"guest_downed":encounter.guest.downed if is_instance_valid(encounter.guest) else true}))
+	return _check(advanced and movement > 0.05 and closest <= Escort.RADIUS, label)
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if not _check(Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--nao-native-qa"), "nao_native_isolated"):
+		_finish()
+		return
+	Save.set_setting("privacy_seen", true)
+	Save.set_setting("onboarded", true)
+	var state: Dictionary = Bonds.migrate(Save.setting(Quest.KEY, {}), Save.setting(Quest.LEGACY_FRIENDS, []))
+	if not _check(Escort.native_contract(GameData.STAGES, GameData.CLASSES), "nao_native_map_class_contract"):
+		_finish()
+		return
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await _wait(0.8)
+	w.menus.auto_pick = true
+	var encounter = Nao.new()
+	add_child(encounter)
+	var resume: bool = args.has("--nao-resume-qa")
+	var before_party: Array = Save.setting("svv_offline_party", []).duplicate()
+	if resume:
+		if not _check(RunSave.exists() and Escort.remaining(state).size() == 2 and Bonds.hearts(state,"novice") == 1, "nao_native_restart_disk"):
+			_finish()
+			return
+		var snapshot: Dictionary = RunSave.info()
+		var block: Dictionary = snapshot.get(Escort.SNAPSHOT_KEY, {})
+		if not _check(Escort.snapshot_matches(state, snapshot, "prontera") and snapshot.get("offline_party", []).is_empty(), "nao_native_restart_snapshot"):
+			_finish()
+			return
+		if not _check(RunSave.resume(w), "nao_native_resume_original_route"):
+			_finish()
+			return
+		w.menus.close()
+		get_tree().paused = false
+		w.autopilot = false
+		var wrong: Dictionary = snapshot.duplicate(true)
+		wrong[Escort.SNAPSHOT_KEY]["serial"] = 99
+		_check(not encounter.restore_guest(w, wrong) and w.heroes.size() == 1, "nao_native_wrong_serial_rejected")
+		if not _check(encounter.restore_guest(w, snapshot) and encounter.route.size() == 2 and encounter.tracker.token == Escort.WAYPOINTS[1] and encounter.tracker.hold == 0.0, "nao_native_remaining_route_only"):
+			print("W45_NATIVE_QA REASON ", encounter.reason)
+			_finish()
+			return
+		var saved: Dictionary = block["hero"]
+		var look: Dictionary = SVVCompanionTown._resolved_look("novice")
+		_check(w.heroes.size() == 2 and encounter.guest.input is HeroInput.BotHero and str(encounter.guest.appearance.get("gender")) == look.get("gender") and int(encounter.guest.appearance.get("hair",-1)) == int(look.get("hair",-2)) and is_equal_approx(encounter.guest.hp,float(saved["offline_hp"])) and encounter.guest.level == int(saved.get("level",-1)), "nao_native_restored_identity_hp")
+		_check(not encounter.restore_guest(w, snapshot) and w.heroes.size() == 2, "nao_native_resume_replay_rejected")
+		if not await _reach(w, encounter, "nao_native_second_arrival"):
+			_finish()
+			return
+		if not await _reach(w, encounter, "nao_native_final_arrival"):
+			_finish()
+			return
+		_check(encounter.phase == "friend" and not is_instance_valid(encounter.waypoint) and Save.setting(Quest.LEGACY_FRIENDS, []).has("novice") and Bonds.hearts(encounter.state,"novice") == 2, "nao_native_recruits_two_hearts")
+		Save.flush()
+		Save.load_profile()
+		_check(Escort.record(Save.setting(Quest.KEY,{})).get("delivered") == true and Save.setting(Quest.LEGACY_FRIENDS, []).has("novice") and Save.setting("svv_offline_party",[]) == before_party, "nao_native_persistent_completion")
+		_check(RunSave.save(w) and Escort.snapshot_matches(encounter.state, RunSave.info(),"prontera"), "nao_native_completed_snapshot")
+	else:
+		if not _check(not RunSave.exists() and state["active_run"].is_empty(), "nao_native_fresh_profile"):
+			_finish()
+			return
+		w.enter_town("mage")
+		await _wait(0.5)
+		w.coop_classes.clear()
+		w.training = false
+		w.festival_mode = false
+		w.set_stage("prontera")
+		w.start_run("mage")
+		var deadline: int = Time.get_ticks_msec() + 25000
+		while Time.get_ticks_msec() < deadline and (not w.running or not is_instance_valid(w.player) or w.map == null or get_tree().paused):
+			await get_tree().process_frame
+		w.autopilot = false
+		if not _check(w.running and is_instance_valid(w.player) and w.map != null and not get_tree().paused and w.is_stage_unlocked("prontera") and w.is_stage_exported("prontera"), "nao_native_unlocked_prontera"):
+			_finish()
+			return
+		if not _check(encounter.begin(w,1) and is_instance_valid(encounter.npc) and encounter.npc.sprite is Sprite3D and encounter.npc.sprite.texture != null and not str(encounter.npc.get_meta("svv_friend_head","")).is_empty(), "nao_native_composed_sprite"):
+			print("W45_NATIVE_QA REASON ", encounter.reason)
+			_finish()
+			return
+		encounter.interact()
+		_check(encounter.phase == "waiting" and w.heroes.size() == 1, "nao_native_distant_meet_rejected")
+		w.player.global_position = encounter.point
+		encounter.interact()
+		if not _check(encounter.phase == "escort" and w.heroes.size() == 2 and encounter.guest.input is HeroInput.BotHero and encounter.guest.class_id == "novice" and Bonds.hearts(encounter.state,"novice") == 1, "nao_native_guest_identity"):
+			print("W45_NATIVE_QA REASON ", encounter.reason)
+			_finish()
+			return
+		_check(encounter.route.size() == 3 and Tracker.route_valid(encounter.route_origin, encounter.route), "nao_native_three_distinct_map_points")
+		_check(not Save.setting(Quest.LEGACY_FRIENDS, []).has("novice"), "nao_native_not_recruited_at_meet")
+		# No accumulation while native menu pauses gameplay.
+		get_tree().paused = true
+		await _wait(0.4)
+		_check(encounter.tracker.hold == 0.0, "nao_native_pause_resets_hold")
+		get_tree().paused = false
+		if not await _reach(w, encounter, "nao_native_first_arrival"):
+			_finish()
+			return
+		_check(Escort.remaining(encounter.state).size() == 2 and not Save.setting(Quest.LEGACY_FRIENDS, []).has("novice") and w.coop_classes.is_empty(), "nao_native_one_point_not_friend")
+		if _check(RunSave.save(w), "nao_native_suspend"):
+			var snapshot: Dictionary = RunSave.info()
+			_check(Escort.snapshot_matches(encounter.state, snapshot, "prontera") and snapshot.get("offline_party",[]).is_empty() and not snapshot[Escort.SNAPSHOT_KEY].has("route"), "nao_native_separate_snapshot")
+		Save.flush()
+	_finish()

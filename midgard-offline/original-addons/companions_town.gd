@@ -15,7 +15,7 @@ const SPRITE_CANDIDATES := {
 	# Never substitute Super Novice for Nao: a valid source asset is not
 	# automatically a correct visual match for the basic Novice job.
 	# A missing Novice remains visibly unverified during QA, not silently faked.
-	"novice": ["novice_f", "novice_m"],
+	"novice": ["novice", "novice_m", "novice_f"],
 }
 # Character profiles can be authored now, independently of physical placement.
 # JOBS above includes three experimental Prontera placements for visual QA.
@@ -44,6 +44,8 @@ const NPC_LOOK := {
 	"archer": {"gender": "f", "hair": 2, "hair_color": 1, "cloth": 1, "headgear": "", "target_hair": "golden blonde", "target_outfit": "brown leather archer; short hair and bow"},
 	"thief": {"gender": "m", "hair": 7, "hair_color": 7, "cloth": 5, "headgear": "", "target_hair": "dark", "target_outfit": "dark hooded cloak; dark hair"},
 	"merchant": {"gender": "m", "hair": 5, "hair_color": 3, "cloth": 3, "headgear": "", "target_hair": "brown", "target_outfit": "brown cap and red scarf; cream shirt, satchel"},
+	# Provisional distinct native Nao look; portrait/manual visual QA pending.
+	"novice": {"gender": "m", "hair": 4, "hair_color": 0, "cloth": 0, "headgear": ""},
 }
 
 const NPC_GREETINGS := {
@@ -275,7 +277,7 @@ func _spawn_in_town(parent: Node3D) -> void:
 # Resolve in a fixed order, independent of NPC spawn/retry order.
 func _resolved_look(job: String) -> Dictionary:
 	var used: Dictionary = {}
-	var roster := ["acolyte", "swordsman", "mage", "archer", "thief", "merchant", "gunslinger", "taekwon"]
+	var roster := ["acolyte", "swordsman", "mage", "archer", "thief", "merchant", "gunslinger", "taekwon", "novice"]
 	for current in roster:
 		var style: Dictionary = NPC_LOOK[current]
 		var gender: String = str(style["gender"])

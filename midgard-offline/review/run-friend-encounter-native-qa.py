@@ -157,8 +157,10 @@ def main():
                                  ("eira_resume", ["--eira-native-qa", "--eira-direct-map-fixture", "--eira-resume-qa"]),
                                  ("lumi_pet", ["--lumi-pet-native-qa"]),
                                  ("lumiquest_suspend", ["--lumi-pet-native-qa", "--lumi-quest-native-qa", "--lumi-direct-map-fixture", "--lumi-partial-spawn-fixture"]),
-                                 ("lumiquest_resume", ["--lumi-pet-native-qa", "--lumi-quest-native-qa", "--lumi-direct-map-fixture", "--lumi-quest-resume-qa"])]:
-                if phase.startswith(("elowen_", "schedule_", "eira_", "lumi_", "lumiquest_")):
+                                 ("lumiquest_resume", ["--lumi-pet-native-qa", "--lumi-quest-native-qa", "--lumi-direct-map-fixture", "--lumi-quest-resume-qa"]),
+                                 ("nao_suspend", ["--nao-native-qa"]),
+                                 ("nao_resume", ["--nao-native-qa", "--nao-resume-qa"])]:
+                if phase.startswith(("elowen_", "schedule_", "eira_", "lumi_", "lumiquest_", "nao_")):
                     for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
                         location = work / (phase.split("_", 1)[0] + "-profile") / key.lower()
                         location.mkdir(parents=True, exist_ok=True)
@@ -166,6 +168,8 @@ def main():
                 report["stage"] = phase
                 print("W45_NATIVE_PHASE " + phase, flush=True)
                 scene = "friend_lumi_pet_probe" if phase.startswith(("lumi_", "lumiquest_")) else "friend_encounter_native_qa"
+                if phase.startswith("nao_"):
+                    scene = "friend_nao_native_probe"
                 result = run(["res://addons/svv_offline/qa/" + scene + ".tscn", "--",
                               "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)
                 combined = result.stdout + result.stderr
@@ -236,7 +240,14 @@ def main():
                         "lumi_quest_only_missing_objectives_restored", "lumi_quest_restored_guest_hp_level",
                         "lumi_quest_real_remaining_kills", "lumi_quest_final_herb_ready", "lumi_quest_pet_required_at_rescue",
                         "lumi_quest_real_rescue_recruits", "lumi_quest_pet_inventory_and_roster_preserved",
-                        "lumi_quest_completion_persistent", "lumi_quest_completed_snapshot_valid"]
+                        "lumi_quest_completion_persistent", "lumi_quest_completed_snapshot_valid",
+                        "nao_native_unlocked_prontera", "nao_native_composed_sprite", "nao_native_guest_identity",
+                        "nao_native_three_distinct_map_points", "nao_native_distant_meet_rejected",
+                        "nao_native_first_arrival", "nao_native_suspend", "nao_native_separate_snapshot",
+                        "nao_native_restart_disk", "nao_native_resume_original_route", "nao_native_remaining_route_only",
+                        "nao_native_restored_identity_hp", "nao_native_wrong_serial_rejected",
+                        "nao_native_second_arrival", "nao_native_final_arrival", "nao_native_recruits_two_hearts",
+                        "nao_native_persistent_completion", "nao_native_completed_snapshot"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")
             report["native_encounter_passed"] = True
