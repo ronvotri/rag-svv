@@ -7,6 +7,8 @@ const Hunt = preload("friend_elowen_quest.gd")
 const Scheduler = preload("friend_encounter_scheduler.gd")
 const Research = preload("friend_eira_quest.gd")
 const Rescue = preload("friend_lumi_quest.gd")
+const Escort = preload("friend_nao_quest.gd")
+const EscortTracker = preload("friend_nao_escort_tracker.gd")
 var errors := 0
 var checks := 0
 var selected := ""
@@ -159,6 +161,7 @@ func _run() -> void:
 	_lumi_rules(native, classes)
 	_eira_schedule_rules(native, classes)
 	_lumi_schedule_rules(native, classes)
+	_nao_rules(native, classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -724,3 +727,131 @@ func _lumi_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
 	_check(not Scheduler.assignments(state, profile, ctx).has("doram"), "lumi_scheduler_recruited_excluded")
 	row = Journal.entry("doram", info, "Doram", state, Catalog.resolve(native), ["doram"], [], {}, {}, ctx.enabled_jobs)
 	_check(row.detail.contains("Đã hoàn thành Cứu lấy Cục Bông.") and row.action == "party", "lumi_scheduler_journal_recruited_invitable")
+
+
+func _nao_sample(tracker, serial: int, guest_id: int, player_at: Vector3, guest_at: Vector3, alive: bool = true, ordinary: bool = true, delta: float = 0.25) -> Dictionary:
+	var evidence: Dictionary = {}
+	for i in 8:
+		evidence = tracker.sample(serial, guest_id, "prontera", player_at, guest_at, true, alive, ordinary, delta)
+	return evidence
+
+func _nao_rules(native: Dictionary, classes: Dictionary) -> void:
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	profile["materials"] = {"fixture_material":7}
+	profile["settings"]["svv_offline_party"] = ["mage"]
+	var original: Dictionary = profile.duplicate(true)
+	var origin := Vector3.ZERO
+	var p1 := Vector3(8, 0, 0)
+	var p2 := Vector3(16, 0, 0)
+	var p3 := Vector3(24, 0, 0)
+	_check(Escort.native_contract(native, classes), "nao_map_class_contract")
+	var missing := classes.duplicate(true)
+	missing.erase("novice")
+	_check(not Escort.native_contract(native, missing), "nao_missing_class_rejected")
+	_check(EscortTracker.route_valid(origin, [p1, p2, p3]), "nao_sequential_route_valid")
+	_check(not EscortTracker.route_valid(origin, [p1, p1, p3]), "nao_duplicate_route_points_rejected")
+	_check(not EscortTracker.route_valid(origin, [p1, origin]), "nao_route_cannot_double_back_to_origin")
+	_check(not EscortTracker.route_valid(origin, [Vector3(1,0,0)]), "nao_route_too_close_rejected")
+	_check(not EscortTracker.route_valid(origin, [Vector3(100,0,0)]), "nao_route_unreachable_spacing_rejected")
+	_check(not EscortTracker.route_valid(origin, [Vector3(INF,0,0)]), "nao_nonfinite_route_rejected")
+	var ctx := _schedule_context(native, classes, "prontera")
+	ctx["enabled_jobs"] = ["novice"]
+	_check(not Scheduler.assignments(state, profile, ctx).has("novice"), "nao_not_scheduled_before_native_validation")
+	var tracker = EscortTracker.new()
+	_check(not tracker.bind(1, 11, Escort.WAYPOINTS[0], p1, false), "nao_unverified_walkability_rejected")
+	_check(tracker.bind(1, 11, Escort.WAYPOINTS[0], p1, true), "nao_bind_live_guest_and_point")
+	_check(_nao_sample(tracker, 1, 11, p1, origin).is_empty(), "nao_player_arrival_alone_no_credit")
+	_check(_nao_sample(tracker, 1, 11, origin, p1).is_empty(), "nao_guest_arrival_alone_no_credit")
+	_check(_nao_sample(tracker, 1, 12, p1, p1).is_empty(), "nao_wrong_guest_instance_rejected")
+	_check(_nao_sample(tracker, 2, 11, p1, p1).is_empty(), "nao_wrong_run_sample_rejected")
+	_check(_nao_sample(tracker, 1, 11, p1, p1, false).is_empty(), "nao_downed_guest_no_credit")
+	_check(_nao_sample(tracker, 1, 11, p1, p1, true, false).is_empty(), "nao_paused_or_special_mode_no_credit")
+	_check(tracker.sample(1,11,"payon",p1,p1,true,true,true,0.25).is_empty(), "nao_wrong_map_sample")
+	_check(tracker.sample(1,11,"prontera",p1,p1,false,true,true,0.25).is_empty(), "nao_downed_player_no_credit")
+	_check(tracker.sample(1,11,"prontera",p1,p1,true,true,true,2.0).is_empty(), "nao_single_large_delta_no_credit")
+	_check(tracker.sample(1,11,"prontera",Vector3(NAN,0,0),p1,true,true,true,0.25).is_empty(), "nao_invalid_position_no_credit")
+	for i in 7:
+		tracker.sample(1,11,"prontera",p1,p1,true,true,true,0.25)
+	_check(is_equal_approx(tracker.hold, 1.75), "nao_continuous_hold_just_under_threshold")
+	tracker.sample(1,11,"prontera",p1,origin,true,true,true,0.25)
+	_check(tracker.hold == 0.0, "nao_leaving_resets_hold")
+	var evidence := _nao_sample(tracker, 1, 11, p1, p1)
+	_check(Escort.arrival_ready(evidence, 1, "prontera", Escort.WAYPOINTS[0]), "nao_both_alive_two_seconds_credit")
+	var bad := evidence.duplicate(true)
+	bad["guest_distance"] = -1.0
+	_check(not Escort.arrival_ready(bad, 1, "prontera", Escort.WAYPOINTS[0]), "nao_negative_distance_rejected")
+	bad = evidence.duplicate(true)
+	bad["hold_seconds"] = INF
+	_check(not Escort.arrival_ready(bad, 1, "prontera", Escort.WAYPOINTS[0]), "nao_nonfinite_hold_rejected")
+	var receipt := Escort.plan(profile, state, "begin_fixture", 1, "prontera", true)
+	if not _check(receipt.get("ok",false) and receipt.state.active_run.job == "novice", "nao_direct_fixture_selection"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Escort.plan(profile,state,"arrive",1,"prontera",true,Escort.WAYPOINTS[0],evidence).get("ok",false), "nao_no_credit_before_meet")
+	_check(not Escort.plan(profile,state,"meet",1,"payon",true).get("ok",false), "nao_wrong_map_meet")
+	receipt = Escort.plan(profile,state,"meet",1,"prontera",true)
+	if not _check(receipt.get("ok",false) and Bonds.hearts(receipt.state,"novice") == 1 and not receipt.profile.settings[Quest.LEGACY_FRIENDS].has("novice"), "nao_meeting_one_heart_not_friend"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Escort.plan(profile,state,"meet",1,"prontera",true).get("ok",false), "nao_repeated_meeting_rejected")
+	bad = evidence.duplicate(true)
+	bad["token"] = Escort.WAYPOINTS[2]
+	_check(not Escort.plan(profile,state,"arrive",1,"prontera",true,Escort.WAYPOINTS[2],bad).get("ok",false), "nao_no_skipping_to_final_point")
+	_check(not Escort.plan(profile,state,"arrive",1,"prontera",false,Escort.WAYPOINTS[0],evidence).get("ok",false), "nao_ineligible_run_cannot_arrive")
+	var before: Dictionary = profile.duplicate(true)
+	receipt = Escort.plan(profile,state,"arrive",1,"prontera",true,Escort.WAYPOINTS[0],evidence)
+	if not _check(receipt.get("ok",false) and Escort.remaining(receipt.state).size() == 2 and not receipt.profile.settings[Quest.LEGACY_FRIENDS].has("novice"), "nao_first_point_atomic_progress"):
+		return
+	_check(Quest.same(profile,before), "nao_planner_does_not_mutate_input")
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Escort.plan(profile,state,"arrive",1,"prontera",true,Escort.WAYPOINTS[0],evidence).get("ok",false), "nao_replayed_waypoint_no_credit")
+	var info := {"name":"Nao","rarity":"Normal","role":"Tân Binh"}
+	var row := Journal.entry("novice",info,"Tân Binh",state,Catalog.resolve(native),[],[],{},{},[])
+	_check(row.detail.contains("Điểm tập kết: 1/3") and row.hearts == 1 and row.action == "wait", "nao_journal_real_progress")
+	receipt = Escort.plan(profile,state,"abandon",1,"prontera",false)
+	if not _check(receipt.get("ok",false) and receipt.state.misses.is_empty() and Escort.remaining(receipt.state).size() == 2, "nao_abandon_keeps_waypoint_no_pity"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Escort.plan(profile,state,"begin_fixture",2,"prontera",true)
+	if not _check(receipt.get("ok",false), "nao_next_run_begin"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Escort.plan(profile,state,"meet",2,"prontera",true)
+	if not _check(receipt.get("ok",false) and Bonds.hearts(receipt.state,"novice") == 1 and Escort.next_waypoint(receipt.state) == Escort.WAYPOINTS[1], "nao_reencounter_preserves_first_point"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Escort.plan(profile,state,"arrive",2,"prontera",true,Escort.WAYPOINTS[1],evidence).get("ok",false), "nao_old_run_evidence_rejected")
+	_check(tracker.bind(2,22,Escort.WAYPOINTS[1],p2,true) and tracker.hold == 0.0, "nao_resume_or_rebind_no_saved_hold")
+	evidence = _nao_sample(tracker,2,22,p2,p2)
+	receipt = Escort.plan(profile,state,"arrive",2,"prontera",true,Escort.WAYPOINTS[1],evidence)
+	if not _check(receipt.get("ok",false) and Escort.remaining(receipt.state).size() == 1, "nao_second_safe_point"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	tracker.bind(2,22,Escort.WAYPOINTS[2],p3,true)
+	evidence = _nao_sample(tracker,2,22,p3,p3)
+	receipt = Escort.plan(profile,state,"arrive",2,"prontera",true,Escort.WAYPOINTS[2],evidence)
+	if not _check(receipt.get("ok",false) and receipt.profile.settings[Quest.LEGACY_FRIENDS].has("novice") and Bonds.hearts(receipt.state,"novice") == 2 and Escort.record(receipt.state).delivered and receipt.state.active_run.is_empty(), "nao_final_arrival_atomically_recruits"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Escort.plan(profile,state,"arrive",2,"prontera",true,Escort.WAYPOINTS[2],evidence).get("ok",false), "nao_final_replay_rejected")
+	_check(Quest.same(profile.materials,original.materials) and profile.settings.svv_offline_party == original.settings.svv_offline_party, "nao_preserves_items_and_roster")
+	var roundtrip: Variant = JSON.parse_string(JSON.stringify(state))
+	_check(roundtrip is Dictionary and Escort.record(roundtrip).delivered, "nao_completion_json_roundtrip")
+	row = Journal.entry("novice",info,"Tân Binh",state,Catalog.resolve(native),["novice"],[],{},{},[])
+	_check(row.action == "party" and row.detail.contains("Đã hoàn thành Tân binh lạc đường.") and row.hearts == 2, "nao_completed_journal_invitable")
+	var malformed: Dictionary = state.duplicate(true)
+	malformed[Escort.KEY]["reached"] = [Escort.WAYPOINTS[1]]
+	_check(Escort.record(malformed).is_empty(), "nao_corrupt_nonprefix_record_rejected")
+	malformed = state.duplicate(true)
+	malformed[Escort.KEY]["delivered"] = false
+	_check(Escort.record(malformed).is_empty(), "nao_corrupt_completion_flag_rejected")
+	_check(not Escort.plan(_schedule_profile(Bonds.fresh(),[],{"novice":{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,"prontera",true).get("ok",false), "nao_old_quest_preserved")

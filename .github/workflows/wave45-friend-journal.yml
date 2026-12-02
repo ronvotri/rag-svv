@@ -8,6 +8,8 @@ on:
       - 'midgard-offline/original-addons/friend_elowen_quest.gd'
       - 'midgard-offline/original-addons/friend_eira_quest.gd'
       - 'midgard-offline/original-addons/friend_lumi_quest.gd'
+      - 'midgard-offline/original-addons/friend_nao_quest.gd'
+      - 'midgard-offline/original-addons/friend_nao_escort_tracker.gd'
       - 'midgard-offline/original-addons/friend_encounter_scheduler.gd'
       - 'midgard-offline/tools/patch-friend-journal-wave45.py'
       - 'midgard-offline/review/*friend-journal*'
