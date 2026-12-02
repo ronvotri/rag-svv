@@ -164,12 +164,29 @@ func _test_elowen() -> void:
 	_check(Hunt.meet(state, 1, "payon") and Bonds.hearts(state, Hunt.JOB) == 1, "elowen_meet_one_heart")
 	_check(not Hunt.kill(state, 1, "payon", "forest_wolf_1", "spore") and not Hunt.kill(state, 2, "payon", "forest_wolf_1", "wolf"), "elowen_wrong_monster_or_serial")
 	_check(Hunt.kill(state, 1, "payon", "forest_wolf_1", "wolf") and not Hunt.kill(state, 1, "payon", "forest_wolf_1", "wolf"), "elowen_unique_kill")
+	var snapshot := {Hunt.SNAPSHOT_KEY:{"schema":1,"serial":1,"stage":"payon","phase":"hunt","hero":{"class":"archer","offline_hp":40,"offline_downed":false,"offline_revive_t":0}}}
+	_check(Hunt.snapshot_matches(state, snapshot, "payon"), "elowen_active_snapshot_matches")
+	_check(Hunt.snapshot_matches(JSON.parse_string(JSON.stringify(state)), JSON.parse_string(JSON.stringify(snapshot)), "payon"), "elowen_snapshot_json_numeric_roundtrip")
+	var wrong_snapshot := snapshot.duplicate(true)
+	wrong_snapshot[Hunt.SNAPSHOT_KEY]["serial"] = 2
+	_check(not Hunt.snapshot_matches(state, wrong_snapshot, "payon") and not Hunt.snapshot_matches(state, snapshot, "pay_cave"), "elowen_snapshot_wrong_serial_or_stage")
+	wrong_snapshot = snapshot.duplicate(true)
+	wrong_snapshot[Hunt.SNAPSHOT_KEY]["hero"]["class"] = "acolyte"
+	_check(not Hunt.snapshot_matches(state, wrong_snapshot, "payon"), "elowen_snapshot_wrong_identity")
+	wrong_snapshot = snapshot.duplicate(true)
+	wrong_snapshot[Hunt.SNAPSHOT_KEY]["hero"]["offline_hp"] = 0
+	_check(not Hunt.snapshot_matches(state, wrong_snapshot, "payon"), "elowen_snapshot_invalid_alive_hp")
+	_check(Hunt.remaining(state).size() == 2 and not Hunt.remaining(state).has("forest_wolf_1"), "elowen_saved_kills_authoritative")
 	_check(Hunt.abandon(state, 1, "payon") and Hunt.remaining(state).size() == 2 and not Hunt.begin(state, 1, "payon", true), "elowen_abandon_keeps_kills_blocks_replay")
 	_check(Hunt.begin(state, 2, "payon", true) and Hunt.meet(state, 2, "payon"), "elowen_resume_next_forest_run")
 	for token in Hunt.remaining(state):
 		_check(Hunt.kill(state, 2, "payon", token, Hunt.TARGETS[0][token]), "elowen_forest_" + str(token))
 	_check(Hunt.turn_in(state, 2, "payon") and Hunt.stage_for(state) == "pay_cave" and Bonds.hearts(state, Hunt.JOB) == 1 and Bonds.profile(state, Hunt.JOB).status == "quest", "elowen_forest_not_recruited")
 	_check(not Hunt.begin(state, 3, "payon", true) and not Hunt.begin(state, 2, "pay_cave", true), "elowen_second_leg_requires_new_correct_run")
+	var completed_snapshot := snapshot.duplicate(true)
+	completed_snapshot[Hunt.SNAPSHOT_KEY]["serial"] = 2
+	completed_snapshot[Hunt.SNAPSHOT_KEY]["phase"] = "chapter_done"
+	_check(Hunt.snapshot_matches(state, completed_snapshot, "payon") and not Hunt.snapshot_matches(state, snapshot, "payon"), "elowen_completed_snapshot_no_old_hunt_replay")
 	var save := {"settings":{Quest.KEY:state, Quest.LEGACY_FRIENDS:["acolyte"], "svv_offline_party":["acolyte"], "other":42}, "other_root":true}
 	var old := state.duplicate(true)
 	var receipt := Hunt.plan(save, state, "begin", 3, "pay_cave", true)

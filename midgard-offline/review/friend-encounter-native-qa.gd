@@ -30,6 +30,9 @@ func _run() -> void:
 		_check(false, "isolated_flags")
 		_finish()
 		return
+	if args.has("--elowen-resume-qa"):
+		await _elowen_resume()
+		return
 	if args.has("--elowen-native-qa"):
 		await _elowen_leg("pay_cave" if args.has("--elowen-cave-qa") else "payon")
 		return
@@ -574,7 +577,9 @@ func _elowen_leg(stage: String) -> void:
 	_check(encounter.phase == "waiting", "elowen_distant_interaction_" + stage)
 	w.player.global_position = encounter.point
 	encounter.interact()
-	if not _check(encounter.phase == "hunt" and encounter.targets.size() == 3 and is_instance_valid(encounter.guest) and w.heroes.size() == 2, "elowen_guest_and_targets_" + stage):
+	var partial: bool = OS.get_cmdline_user_args().has("--elowen-partial-spawn-fixture")
+	var expected_targets: int = 1 if partial else 3
+	if not _check(encounter.phase == "hunt" and encounter.targets.size() == expected_targets and is_instance_valid(encounter.guest) and w.heroes.size() == 2, "elowen_guest_and_targets_" + stage):
 		print("W45_NATIVE_QA REASON ", encounter.reason)
 		_finish()
 		return
@@ -584,10 +589,25 @@ func _elowen_leg(stage: String) -> void:
 	w.autopilot = true
 	Engine.time_scale = 2.0
 	deadline = Time.get_ticks_msec() + 100000
-	while Time.get_ticks_msec() < deadline and encounter.phase == "hunt" and not Hunt.ready(encounter.state, leg, stage) and w.running and not w.player.downed:
+	while Time.get_ticks_msec() < deadline and encounter.phase == "hunt" and not encounter.targets.is_empty() and w.running and not w.player.downed:
 		await get_tree().process_frame
 	Engine.time_scale = 1.0
 	w.autopilot = false
+	if partial:
+		if not _check(stage == "payon" and encounter.phase == "hunt" and encounter.targets.is_empty() and Hunt.remaining(encounter.state).size() == 2 and not Hunt.ready(encounter.state, leg, stage), "elowen_real_first_kill_before_suspend"):
+			print("W45_NATIVE_QA REASON ", encounter.reason)
+			_finish()
+			return
+		if not _check(RunSave.save(w), "elowen_native_suspend_writes_run"):
+			_finish()
+			return
+		var snapshot: Dictionary = RunSave.info()
+		var block: Dictionary = snapshot.get(Hunt.SNAPSHOT_KEY, {})
+		_check(Hunt.snapshot_matches(encounter.state, snapshot, stage) and snapshot.get("offline_party", []).is_empty() and is_equal_approx(float(block.get("hero", {}).get("offline_hp", -1)), encounter.guest.hp), "elowen_snapshot_separate_native_hp")
+		_check(not Save.setting(Quest.LEGACY_FRIENDS, []).has("archer") and Save.setting("svv_offline_party", []).is_empty(), "elowen_suspend_not_recruited")
+		Save.flush()
+		_finish()
+		return
 	if not _check(Hunt.ready(encounter.state, leg, stage) and encounter.targets.is_empty(), "elowen_real_native_kills_" + stage):
 		print("W45_NATIVE_QA REASON ", encounter.reason, " phase=", encounter.phase, " remaining=", Hunt.remaining(encounter.state))
 		_finish()
@@ -598,5 +618,68 @@ func _elowen_leg(stage: String) -> void:
 	var legacy: Array = Save.setting(Quest.LEGACY_FRIENDS, [])
 	_check(legacy.has("archer") == (leg == 2) and Bonds.hearts(encounter.state, "archer") == leg and Save.setting("svv_offline_party", []).is_empty(), "elowen_correct_friend_boundary_" + stage)
 	_check(Hunt.record(Save.setting(Quest.KEY, {})).get("chapter") == leg, "elowen_persistent_chapter_" + stage)
+	Save.flush()
+	_finish()
+
+
+func _elowen_resume() -> void:
+	var state: Dictionary = Bonds.migrate(Save.setting(Quest.KEY, {}), Save.setting(Quest.LEGACY_FRIENDS, []))
+	if not _check(RunSave.exists() and Hunt.remaining(state).size() == 2 and Hunt.active(state, 1, "payon"), "elowen_restart_partial_disk"):
+		_finish()
+		return
+	var snapshot: Dictionary = RunSave.info()
+	var block: Dictionary = snapshot.get(Hunt.SNAPSHOT_KEY, {})
+	if not _check(Hunt.snapshot_matches(state, snapshot, "payon"), "elowen_restart_snapshot_matches"):
+		_finish()
+		return
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await _wait(0.8)
+	w.menus.auto_pick = true
+	if not _check(RunSave.resume(w), "elowen_native_resume_after_restart"):
+		_finish()
+		return
+	w.menus.close()
+	get_tree().paused = false
+	w.autopilot = false
+	if not _check(w.running and str(w.stage_id) == "payon" and w.heroes.size() == 1 and w.coop_classes.is_empty(), "elowen_resume_regular_roster"):
+		_finish()
+		return
+	var encounter = Elowen.new()
+	add_child(encounter)
+	var wrong: Dictionary = snapshot.duplicate(true)
+	wrong[Hunt.SNAPSHOT_KEY]["serial"] = 99
+	_check(not encounter.restore_guest(w, wrong, true) and w.heroes.size() == 1, "elowen_wrong_snapshot_serial_rejected")
+	if not _check(encounter.restore_guest(w, snapshot, true), "elowen_restore_native_guest"):
+		print("W45_NATIVE_QA REASON ", encounter.reason)
+		_finish()
+		return
+	var guest: Player = encounter.guest
+	var hero: Dictionary = block["hero"]
+	_check(w.heroes.size() == 2 and w.coop_classes.is_empty() and guest.input is HeroInput.BotHero and guest.appearance.get("gender") == "f" and guest.level == int(hero.get("level", -1)) and is_equal_approx(guest.hp, float(hero.get("offline_hp", -1))), "elowen_restored_guest_identity_hp")
+	_check(not encounter.restore_guest(w, snapshot, true) and w.heroes.size() == 2, "elowen_restore_replay_rejected")
+	var left: Dictionary = Hunt.remaining(state)
+	var matches: bool = encounter.targets.size() == 2
+	for token in encounter.targets:
+		matches = matches and left.has(token)
+	_check(matches, "elowen_only_two_missing_targets_respawn")
+	w.autopilot = true
+	Engine.time_scale = 2.0
+	var deadline: int = Time.get_ticks_msec() + 100000
+	while Time.get_ticks_msec() < deadline and encounter.phase == "hunt" and not encounter.targets.is_empty() and w.running and not w.player.downed:
+		await get_tree().process_frame
+	Engine.time_scale = 1.0
+	w.autopilot = false
+	if not _check(Hunt.ready(encounter.state, 1, "payon") and encounter.targets.is_empty(), "elowen_real_native_kills_payon"):
+		print("W45_NATIVE_QA REASON ", encounter.reason, " remaining=", Hunt.remaining(encounter.state))
+		_finish()
+		return
+	w.player.global_position = guest.global_position
+	encounter.interact()
+	_check(encounter.phase == "chapter_done" and Hunt.record(encounter.state).get("chapter") == 1, "elowen_turn_in_payon")
+	_check(not Save.setting(Quest.LEGACY_FRIENDS, []).has("archer") and Bonds.hearts(encounter.state, "archer") == 1 and Save.setting("svv_offline_party", []).is_empty(), "elowen_correct_friend_boundary_payon")
+	_check(Hunt.record(Save.setting(Quest.KEY, {})).get("chapter") == 1, "elowen_persistent_chapter_payon")
+	if _check(RunSave.save(w), "elowen_completed_chapter_snapshot"):
+		_check(Hunt.snapshot_matches(encounter.state, RunSave.info(), "payon"), "elowen_completed_snapshot_does_not_restart_hunt")
 	Save.flush()
 	_finish()

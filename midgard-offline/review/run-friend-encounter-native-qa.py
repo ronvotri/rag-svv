@@ -96,7 +96,8 @@ def main():
             report["processes"] = []
             for phase, extra in [("native_suspend", []), ("native_restart_resume", ["--friend-resume-qa"]),
                                  ("native_recruited_journal", ["--friend-journal-final-qa"]),
-                                 ("elowen_forest", ["--elowen-native-qa", "--elowen-direct-map-fixture"]),
+                                 ("elowen_forest_suspend", ["--elowen-native-qa", "--elowen-direct-map-fixture", "--elowen-partial-spawn-fixture"]),
+                                 ("elowen_forest_resume", ["--elowen-native-qa", "--elowen-direct-map-fixture", "--elowen-resume-qa"]),
                                  ("elowen_cave", ["--elowen-native-qa", "--elowen-direct-map-fixture", "--elowen-cave-qa"])]:
                 if phase.startswith("elowen_"):
                     for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
@@ -141,7 +142,14 @@ def main():
                         "elowen_native_female_composed_asset", "elowen_exact_native_quest_targets",
                         "elowen_real_native_kills_payon", "elowen_real_native_kills_pay_cave",
                         "elowen_correct_friend_boundary_payon", "elowen_correct_friend_boundary_pay_cave",
-                        "elowen_disk_chapter_pay_cave", "elowen_persistent_chapter_pay_cave"]
+                        "elowen_disk_chapter_pay_cave", "elowen_persistent_chapter_pay_cave",
+                        "elowen_real_first_kill_before_suspend", "elowen_native_suspend_writes_run",
+                        "elowen_snapshot_separate_native_hp", "elowen_suspend_not_recruited",
+                        "elowen_restart_partial_disk", "elowen_native_resume_after_restart",
+                        "elowen_resume_regular_roster", "elowen_wrong_snapshot_serial_rejected",
+                        "elowen_restore_native_guest", "elowen_restored_guest_identity_hp",
+                        "elowen_restore_replay_rejected", "elowen_only_two_missing_targets_respawn",
+                        "elowen_completed_snapshot_does_not_restart_hunt"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")
             report["native_encounter_passed"] = True

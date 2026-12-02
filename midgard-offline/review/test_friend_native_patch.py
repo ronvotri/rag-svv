@@ -42,6 +42,10 @@ class NativeSlicePatch(unittest.TestCase):
                   '\td["offline_party"] = offline_party\n\treturn true\n')
         changed = MOD.patch_run_save(source)
         self.assertIn('d["svv_w45_guest"] = {"schema": 1, "serial": svv_w45_serial, "hero": offline_record}', changed)
+        self.assertIn('elif svv_w45_job == "archer":', changed)
+        self.assertIn('d["svv_w45_elowen_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": svv_w45_stage, "phase": svv_w45_phase, "hero": offline_record}', changed)
+        self.assertIn('svv_w45_stage not in ["payon", "pay_cave"]', changed)
+        self.assertIn('d.has("svv_w45_guest") or d.has("svv_w45_elowen_guest")', changed)
         self.assertIn('\t\t\tcontinue\n\t\toffline_party.append(offline_record)', changed)
         self.assertTrue(changed.endswith('\td["offline_party"] = offline_party\n\treturn true\n'))
         with self.assertRaises(ValueError):

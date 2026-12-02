@@ -6,6 +6,7 @@ const Catalog = preload("friend_encounter_catalog.gd")
 const Mira = preload("friend_mira_quest.gd")
 const JOB := "archer"
 const KEY := "elowen_hunt_v1"
+const SNAPSHOT_KEY := "svv_w45_elowen_guest"
 const STAGES := ["payon", "pay_cave"]
 const TARGETS := [
 	{"forest_wolf_1":"wolf", "forest_wolf_2":"wolf", "forest_spore":"spore"},
@@ -75,7 +76,7 @@ static func native_contract(stages: Dictionary, monsters: Dictionary) -> bool:
 	return true
 
 static func active(state: Dictionary, serial: int, stage: String, met: bool = true) -> bool:
-	if serial <= 0 or stage_for(state) != stage:
+	if not Bonds._valid(state) or not STAGES.has(stage) or serial <= 0 or stage_for(state) != stage:
 		return false
 	var run: Dictionary = state["active_run"]
 	return int(run.get("serial", -1)) == serial and run.get("stage") == stage and run.get("job") == JOB and (not met or run.get("rescued") == true)
@@ -200,6 +201,47 @@ static func settle(save: Node, expected: Dictionary, event: String, serial: int,
 		save.emit_signal("changed")
 	receipt.erase("profile")
 	return receipt
+
+# Guest snapshots contain identity and native combat state, never quest
+# credit. The committed relationship profile is authoritative.
+static func snapshot_phase(state: Dictionary, serial: int, stage: String) -> String:
+	if not state.has(KEY) or serial <= 0 or not STAGES.has(stage):
+		return ""
+	var row := record(state)
+	if row.is_empty():
+		return ""
+	var status: String = str(Bonds.profile(state, JOB).get("status", ""))
+	if active(state, serial, stage) and status == "quest":
+		return "hunt"
+	if not state["active_run"].is_empty() or int(state["last_run_serial"]) != serial:
+		return ""
+	if stage == "payon" and row["chapter"] == 1 and int(row["forest_run"]) == serial and status == "quest":
+		return "chapter_done"
+	if stage == "pay_cave" and row["chapter"] == 2 and int(row["forest_run"]) < serial and status == "friend":
+		return "chapter_done"
+	return ""
+
+static func snapshot_matches(state: Dictionary, snapshot: Dictionary, stage: String) -> bool:
+	var block: Variant = snapshot.get(SNAPSHOT_KEY, {})
+	if not block is Dictionary or block.get("schema") != 1 or block.get("stage") != stage:
+		return false
+	var value: Variant = block.get("serial")
+	if not (value is int or value is float) or not is_finite(float(value)) or float(value) != floorf(float(value)) or float(value) <= 0.0:
+		return false
+	var expected := snapshot_phase(state, int(value), stage)
+	if expected.is_empty() or block.get("phase") != expected:
+		return false
+	var hero: Variant = block.get("hero")
+	if not hero is Dictionary or hero.get("class") != JOB:
+		return false
+	var hp: Variant = hero.get("offline_hp")
+	var downed: Variant = hero.get("offline_downed")
+	var revive: Variant = hero.get("offline_revive_t")
+	if not (hp is float or hp is int) or not is_finite(float(hp)) or float(hp) < 0.0 or not downed is bool:
+		return false
+	if not (revive is float or revive is int) or not is_finite(float(revive)) or float(revive) < 0.0:
+		return false
+	return downed or float(hp) > 0.0
 
 static func detail(state: Dictionary) -> String:
 	var row := record(state)

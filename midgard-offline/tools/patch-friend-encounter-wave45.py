@@ -56,9 +56,19 @@ def patch_run_save(source):
     addition = (
         '\t\tif offline_hero.has_meta("svv_w45_guest_job"):\n'
         '\t\t\tvar svv_w45_serial: int = int(w.get_meta("svv_w45_run_serial", 0))\n'
-        '\t\t\tif str(offline_hero.get_meta("svv_w45_guest_job", "")) != "acolyte" or svv_w45_serial <= 0 or d.has("svv_w45_guest"):\n'
+        '\t\t\tvar svv_w45_job: String = str(offline_hero.get_meta("svv_w45_guest_job", ""))\n'
+        '\t\t\tif svv_w45_serial <= 0 or d.has("svv_w45_guest") or d.has("svv_w45_elowen_guest"):\n'
         '\t\t\t\treturn false\n'
-        '\t\t\td["svv_w45_guest"] = {"schema": 1, "serial": svv_w45_serial, "hero": offline_record}\n'
+        '\t\t\tif svv_w45_job == "acolyte":\n'
+        '\t\t\t\td["svv_w45_guest"] = {"schema": 1, "serial": svv_w45_serial, "hero": offline_record}\n'
+        '\t\t\telif svv_w45_job == "archer":\n'
+        '\t\t\t\tvar svv_w45_stage: String = str(w.stage_id)\n'
+        '\t\t\t\tvar svv_w45_phase: String = str(offline_hero.get_meta("svv_w45_elowen_phase", ""))\n'
+        '\t\t\t\tif svv_w45_stage not in ["payon", "pay_cave"] or svv_w45_phase not in ["hunt", "chapter_done"]:\n'
+        '\t\t\t\t\treturn false\n'
+        '\t\t\t\td["svv_w45_elowen_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": svv_w45_stage, "phase": svv_w45_phase, "hero": offline_record}\n'
+        '\t\t\telse:\n'
+        '\t\t\t\treturn false\n'
         '\t\t\tcontinue\n'
     )
     return source.replace(anchor, addition + anchor, 1)

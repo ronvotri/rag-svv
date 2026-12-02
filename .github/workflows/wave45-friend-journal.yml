@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/wave45-friend-journal.yml'
       - 'midgard-offline/original-addons/friend_journal.gd'
+      - 'midgard-offline/original-addons/friend_elowen_quest.gd'
       - 'midgard-offline/tools/patch-friend-journal-wave45.py'
       - 'midgard-offline/review/*friend-journal*'
       - 'midgard-offline/review/test_friend_journal_patch.py'

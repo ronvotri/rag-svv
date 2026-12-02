@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## Isolated two-map prototype using native Player/BotHero and Enemy.die.
-## Never autoload; does not yet support mid-adventure snapshot restore.
+## Never autoload; temporary guest snapshots are separate from saved party.
 const Hunt = preload("friend_elowen_quest.gd")
 const Bonds = preload("friend_bonds.gd")
 const Mira = preload("friend_mira_quest.gd")
@@ -22,6 +22,7 @@ var panel: PanelContainer
 var prompt: Label
 var action: Button
 var direct_fixture := false
+var fixture_batch_limit := 0
 
 func _ready() -> void:
 	layer = 8
@@ -103,6 +104,9 @@ func begin(w: World, run_serial: int, fixture: bool = false) -> bool:
 		return false
 	world = w
 	direct_fixture = fixture
+	# A separately named test-only case creates one real enemy before
+	# suspend, so the next process must restore the remaining two.
+	fixture_batch_limit = 1 if fixture and OS.get_cmdline_user_args().has("--elowen-partial-spawn-fixture") else 0
 	stage = str(w.stage_id)
 	serial = run_serial
 	state = Bonds.migrate(Save.setting(Mira.KEY, {}), Save.setting(Mira.LEGACY_FRIENDS, []))
@@ -147,6 +151,7 @@ func interact() -> void:
 	elif phase == "hunt" and _guest_ready() and _near(guest.global_position) and Hunt.ready(state, serial, stage):
 		if _settle("turn_in"):
 			phase = "chapter_done"
+			guest.set_meta("svv_w45_elowen_phase", phase)
 			action.hide()
 			prompt.text = "Elowen: Hẹn gặp ở Payon Cave nhé! ♥ 1/10" if stage == "payon" else "Elowen: Từ giờ chúng ta là bạn! ♥ 2/10"
 
@@ -178,12 +183,15 @@ func _join() -> void:
 	npc.queue_free()
 	npc = null
 	phase = "hunt"
-	_spawn_targets()
+	guest.set_meta("svv_w45_elowen_phase", phase)
+	_spawn_targets(fixture_batch_limit)
 
-func _spawn_targets() -> bool:
+func _spawn_targets(limit: int = 0) -> bool:
 	var left := Hunt.remaining(state)
 	var positions: Dictionary = {}
 	for token in left:
+		if limit > 0 and positions.size() >= limit:
+			break
 		var at: Variant = _point_near(guest.global_position, 2.5 + float(positions.size()))
 		if not at is Vector3:
 			return _fail("hunt_point")
@@ -206,6 +214,58 @@ func _spawn_targets() -> bool:
 		targets[token] = {"ref":weakref(enemy), "monster":mob}
 	return true
 
+# Native RunSave.resume restores the regular roster first; the persistent
+# quest checkpoint determines which enemies still need to appear.
+func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> bool:
+	if phase != "idle" or not _isolated() or not is_instance_valid(w) or not Hunt.native_contract(GameData.STAGES, GameData.MONSTERS):
+		return false
+	world = w
+	direct_fixture = fixture
+	stage = str(w.stage_id)
+	state = Bonds.migrate(Save.setting(Mira.KEY, {}), Save.setting(Mira.LEGACY_FRIENDS, []))
+	if not _allowed(w) or get_tree().paused or not Hunt.snapshot_matches(state, snapshot, stage):
+		return false
+	if w.heroes.size() >= 4 or w.coop_classes.has(JOB):
+		return false
+	for hero in w.heroes:
+		if hero != w.player and is_instance_valid(hero) and str(hero.class_id) == JOB:
+			return false
+	var block: Dictionary = snapshot[Hunt.SNAPSHOT_KEY]
+	serial = int(block["serial"])
+	var hero_record: Dictionary = block["hero"]
+	var saved_phase: String = str(block["phase"])
+	roster = w.coop_classes.duplicate()
+	var count: int = w.heroes.size()
+	w.set_meta("svv_w45_guest_job", JOB)
+	w._add_party_hero(JOB, w.player.position)
+	w.remove_meta("svv_w45_guest_job")
+	if w.heroes.size() != count + 1:
+		return _fail("restore_guest_spawn")
+	var candidate: Player = w.heroes.back()
+	if not is_instance_valid(candidate) or not candidate.input is HeroInput.BotHero or str(candidate.class_id) != JOB:
+		return _fail("restore_guest_identity")
+	RunSave.apply_hero(w, hero_record, candidate, false)
+	candidate.downed = hero_record["offline_downed"]
+	candidate.hp = 0.0 if candidate.downed else clampf(float(hero_record["offline_hp"]), 1.0, candidate.max_hp)
+	candidate.revive_t = maxf(0.0, float(hero_record["offline_revive_t"]))
+	var look: Dictionary = SVVCompanionTown._resolved_look(JOB)
+	if str(candidate.appearance.get("gender", "")) != "f" or int(candidate.appearance.get("hair", -1)) != int(look.get("hair", -2)) or w.coop_classes != roster:
+		return _fail("restore_guest_appearance_or_roster")
+	guest = candidate
+	guest.set_meta("svv_w45_guest_job", JOB)
+	guest.set_meta("svv_bot_class", JOB)
+	guest.set_meta("svv_w45_elowen_phase", saved_phase)
+	w.set_meta("svv_w45_run_serial", serial)
+	phase = saved_phase
+	panel.show()
+	action.hide()
+	if phase == "chapter_done":
+		prompt.text = "Elowen: Hẹn gặp ở Payon Cave nhé! ♥ 1/10" if stage == "payon" else "Elowen đang đồng hành cùng bạn. ♥ 2/10"
+		return true
+	# Only this run's missing tokens can be spawned. Already committed
+	# deaths cannot be replayed, even if the native snapshot is older.
+	return _spawn_targets()
+
 func _on_death(enemy: Enemy) -> void:
 	if phase != "hunt" or not _guest_ready() or not is_instance_valid(enemy) or enemy.hp > 0.0 or int(enemy.get_meta(META, -1)) != get_instance_id():
 		return
@@ -223,7 +283,9 @@ func _process(_delta: float) -> void:
 	if phase in ["idle", "failed", "ended"]:
 		return
 	if not _allowed(world):
-		if phase in ["waiting", "hunt"] and Hunt.active(state, serial, stage, false):
+		# Leaving a suspended adventure must not erase its active serial.
+		var suspended: bool = RunSave.exists() and Hunt.snapshot_matches(state, RunSave.info(), stage)
+		if phase in ["waiting", "hunt"] and Hunt.active(state, serial, stage, false) and not suspended:
 			_settle("abandon")
 		phase = "ended"
 		panel.hide()
