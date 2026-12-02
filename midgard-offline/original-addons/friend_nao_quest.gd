@@ -6,6 +6,7 @@ const Bonds = preload("friend_bonds.gd")
 const Catalog = preload("friend_encounter_catalog.gd")
 const Mira = preload("friend_mira_quest.gd")
 const JOB := "novice"
+const NATIVE_JOB := "super_novice"
 const STAGE := "prontera"
 const KEY := "nao_escort_v1"
 const SNAPSHOT_KEY := "svv_w45_nao_guest"
@@ -34,7 +35,7 @@ static func record(state: Dictionary) -> Dictionary:
 static func native_contract(stages: Dictionary, classes: Dictionary) -> bool:
 	# No mandatory monster quota or synthetic monster ID. Native adapter
 	# must also verify exported map, ordinary mode, body and route geometry.
-	return not Catalog.resolve(stages).is_empty() and classes.has(JOB) and classes[JOB] is Dictionary
+	return not Catalog.resolve(stages).is_empty() and classes.has(NATIVE_JOB) and classes[NATIVE_JOB] is Dictionary
 
 static func active(state: Dictionary, serial: int, stage: String, met: bool = true) -> bool:
 	if not Bonds._valid(state) or serial <= 0 or stage != STAGE:
@@ -109,7 +110,7 @@ static func plan(profile: Dictionary, expected: Dictionary, event: String, seria
 		return Mira.reject("invalid_profile")
 	var legacy: Variant = settings.get(Mira.LEGACY_FRIENDS, [])
 	var old: Variant = settings.get("svv_friend_quests", {})
-	if not legacy is Array or legacy.has(JOB) or not old is Dictionary or old.has(JOB):
+	if not legacy is Array or (legacy.has(JOB) or legacy.has(NATIVE_JOB)) or not old is Dictionary or old.has(JOB) or old.has(NATIVE_JOB):
 		return Mira.reject("legacy_or_recruited_friend")
 	var state := Bonds.migrate(settings.get(Mira.KEY, {}), legacy)
 	if state.is_empty() or not Mira.same(state, expected) or record(state).is_empty() or Bonds.profile(state, JOB).get("status") == "friend":
@@ -197,7 +198,7 @@ static func snapshot_matches(state: Dictionary, snapshot: Dictionary, stage: Str
 	if expected.is_empty() or block.get("phase") != expected:
 		return false
 	var hero: Variant = block.get("hero")
-	if not hero is Dictionary or hero.get("class") != JOB:
+	if not hero is Dictionary or hero.get("class") != NATIVE_JOB:
 		return false
 	var hp: Variant = hero.get("offline_hp")
 	var downed: Variant = hero.get("offline_downed")

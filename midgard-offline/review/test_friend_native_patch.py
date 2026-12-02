@@ -15,7 +15,9 @@ class NativeSlicePatch(unittest.TestCase):
                   "\tvar h := Player.new()\n\th.setup(class_id, profile)\n\theroes.append(h)\n"
                   "func unrelated():\n\tother.setup()\n")
         changed = MOD.patch_party(source)
-        self.assertIn('h.set_meta("svv_w45_guest_job", class_id)\n\th.setup', changed)
+        self.assertIn('h.set_meta("svv_w45_guest_job", class_id)', changed)
+        self.assertIn('elif str(get_meta("svv_w45_guest_job", "")) == "novice" and class_id == "super_novice":', changed)
+        self.assertIn('h.set_meta("svv_w45_guest_job", "novice")\n\th.setup', changed)
         self.assertTrue(changed.endswith("func unrelated():\n\tother.setup()\n"))
         with self.assertRaises(ValueError):
             MOD.patch_party(changed)

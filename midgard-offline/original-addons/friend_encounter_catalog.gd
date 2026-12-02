@@ -27,6 +27,11 @@ const FRIEND_DATA := {
 	"ninja": {"stage":"niflheim","rumor":"Một bóng người thoắt ẩn thoắt hiện giữa miền sương mù.","encounter":"Giải mã sự kiện bí mật","quest_type":"secret_item_mvp"},
 }
 
+# Keep authored friendship/portrait IDs stable. Native gameplay has the
+# Super Novice class, not the earlier placeholder "novice".
+static func native_job(job: String) -> String:
+	return "super_novice" if job == "novice" else job
+
 static func resolve(native_stages: Dictionary) -> Dictionary:
 	# Verify all source bindings; no partially enabled progression if the
 	# installed upstream stage table changes. Training also uses prontera,

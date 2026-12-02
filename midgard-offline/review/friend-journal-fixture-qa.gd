@@ -745,9 +745,14 @@ func _nao_rules(native: Dictionary, classes: Dictionary) -> void:
 	var p1 := Vector3(8, 0, 0)
 	var p2 := Vector3(16, 0, 0)
 	var p3 := Vector3(24, 0, 0)
-	_check(Escort.native_contract(native, classes), "nao_map_class_contract")
-	var missing := classes.duplicate(true)
-	missing.erase("novice")
+	var actual_classes: Dictionary = classes.duplicate(true)
+	actual_classes.erase("novice")
+	actual_classes[Escort.NATIVE_JOB] = {"name":"Super Novice"}
+	_check(Escort.native_contract(native, actual_classes), "nao_map_class_contract")
+	_check(not Escort.native_contract(native, classes), "nao_placeholder_not_native_class")
+	_check(Catalog.native_job("novice") == Escort.NATIVE_JOB and Catalog.native_job("mage") == "mage", "nao_stable_profile_native_mapping")
+	var missing := actual_classes.duplicate(true)
+	missing.erase(Escort.NATIVE_JOB)
 	_check(not Escort.native_contract(native, missing), "nao_missing_class_rejected")
 	_check(EscortTracker.route_valid(origin, [p1, p2, p3]), "nao_sequential_route_valid")
 	_check(not EscortTracker.route_valid(origin, [p1, p1, p3]), "nao_duplicate_route_points_rejected")
@@ -855,3 +860,9 @@ func _nao_rules(native: Dictionary, classes: Dictionary) -> void:
 	malformed[Escort.KEY]["delivered"] = false
 	_check(Escort.record(malformed).is_empty(), "nao_corrupt_completion_flag_rejected")
 	_check(not Escort.plan(_schedule_profile(Bonds.fresh(),[],{"novice":{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,"prontera",true).get("ok",false), "nao_old_quest_preserved")
+	_check(not Escort.plan(_schedule_profile(Bonds.fresh(),[Escort.NATIVE_JOB]),Bonds.fresh(),"begin_fixture",1,"prontera",true).get("ok",false), "nao_legacy_native_alias_friend_no_duplicate")
+	_check(not Escort.plan(_schedule_profile(Bonds.fresh(),[],{Escort.NATIVE_JOB:{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,"prontera",true).get("ok",false), "nao_legacy_native_alias_quest_preserved")
+	var snapshot := {Escort.SNAPSHOT_KEY:{"schema":1,"serial":2,"stage":"prontera","phase":"friend","hero":{"class":Escort.NATIVE_JOB,"offline_hp":100.0,"offline_downed":false,"offline_revive_t":0.0}}}
+	_check(Escort.snapshot_matches(state,snapshot,"prontera"), "nao_snapshot_native_class")
+	snapshot[Escort.SNAPSHOT_KEY]["hero"]["class"] = "novice"
+	_check(not Escort.snapshot_matches(state,snapshot,"prontera"), "nao_snapshot_reject_placeholder_class")

@@ -64,6 +64,10 @@ func _run() -> void:
 	Save.set_setting("privacy_seen", true)
 	Save.set_setting("onboarded", true)
 	var state: Dictionary = Bonds.migrate(Save.setting(Quest.KEY, {}), Save.setting(Quest.LEGACY_FRIENDS, []))
+	# Log allowlisted native metadata before any Nao early exit. In the
+	# authored static parser, spawns were unresolved; this sees actual
+	# evaluated GameData values. No raw publisher source or save data.
+	_native_contract_report()
 	if not _check(Escort.native_contract(GameData.STAGES, GameData.CLASSES), "nao_native_map_class_contract"):
 		_finish()
 		return
@@ -138,7 +142,7 @@ func _run() -> void:
 		_check(encounter.phase == "waiting" and w.heroes.size() == 1, "nao_native_distant_meet_rejected")
 		w.player.global_position = encounter.point
 		encounter.interact()
-		if not _check(encounter.phase == "escort" and w.heroes.size() == 2 and encounter.guest.input is HeroInput.BotHero and encounter.guest.class_id == "novice" and Bonds.hearts(encounter.state,"novice") == 1, "nao_native_guest_identity"):
+		if not _check(encounter.phase == "escort" and w.heroes.size() == 2 and encounter.guest.input is HeroInput.BotHero and encounter.guest.class_id == Escort.NATIVE_JOB and Bonds.hearts(encounter.state,"novice") == 1, "nao_native_guest_identity"):
 			print("W45_NATIVE_QA REASON ", encounter.reason)
 			_finish()
 			return
@@ -158,3 +162,20 @@ func _run() -> void:
 			_check(Escort.snapshot_matches(encounter.state, snapshot, "prontera") and snapshot.get("offline_party",[]).is_empty() and not snapshot[Escort.SNAPSHOT_KEY].has("route"), "nao_native_separate_snapshot")
 		Save.flush()
 	_finish()
+
+
+func _native_contract_report() -> void:
+	var sn: Dictionary = GameData.CLASSES.get(Escort.NATIVE_JOB, {})
+	var body: String = str(sn.get("body", ""))
+	var rows: Dictionary = {}
+	for sid in ["prontera", "orc", "pyramid", "mjolnir", "turtle", "niflheim"]:
+		var st: Dictionary = GameData.STAGES.get(sid, {})
+		var raw: Variant = st.get("spawns", [])
+		var serialized: String = JSON.stringify(raw)
+		var found: Dictionary = {}
+		for id in GameData.MONSTERS:
+			if serialized.contains('"' + str(id) + '"'):
+				var mob: Dictionary = GameData.MONSTERS[id]
+				found[id] = {"hp":mob.get("hp", mob.get("max_hp",0)), "boss":mob.get("boss",""), "mvp":mob.get("mvp",false)}
+		rows[sid] = {"map":st.get("map",""),"unlock":st.get("unlock",""),"spawn_type":typeof(raw),"spawn_monsters":found,"boss":st.get("boss","")}
+	print("W45_NATIVE_QA CLASS_CONTRACT ", JSON.stringify({"native_job":Escort.NATIVE_JOB,"body":body,"body_sprite":not body.is_empty() and RoAssets.has_sprite(body),"female_sprite":not body.is_empty() and RoAssets.has_sprite(body+"_f"),"weapon":sn.get("weapon",""),"maps":rows}))

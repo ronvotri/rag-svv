@@ -15,7 +15,7 @@ const SPRITE_CANDIDATES := {
 	# Never substitute Super Novice for Nao: a valid source asset is not
 	# automatically a correct visual match for the basic Novice job.
 	# A missing Novice remains visibly unverified during QA, not silently faked.
-	"novice": ["novice", "novice_m", "novice_f"],
+	"novice": [], # Resolved from actual native Super Novice class body.
 }
 # Character profiles can be authored now, independently of physical placement.
 # JOBS above includes three experimental Prontera placements for visual QA.
@@ -320,15 +320,18 @@ func _composed_original_sprite(job: String, sprite_id: String) -> RoSprite:
 	# The native class weapon is visual only; no equipment or stat changes.
 	var weapon: String = _portrait_weapon(job, look)
 	var extras: Array = _portrait_extras(job)
+	var body: String = _native_friend_body(job)
+	if body.is_empty():
+		return null
 	var composed: RoSprite = RoAssets.styled_character(
-		job, weapon, "", [RoVisual.PC_ATTACK], str(look.get("headgear", "")), look, "", extras)
+		body, weapon, "", [RoVisual.PC_ATTACK], str(look.get("headgear", "")), look, "", extras)
 	if composed == null:
 		push_warning("SVV: full head/hair/body sprite unavailable for " + job)
 	return composed
 
 
 func _portrait_weapon(job: String, look: Dictionary) -> String:
-	var definition: Variant = GameData.CLASSES.get(job, {})
+	var definition: Variant = GameData.CLASSES.get("super_novice" if job == "novice" else job, {})
 	if not definition is Dictionary:
 		return ""
 	var weapon: String = str(definition.get("weapon", ""))
@@ -347,7 +350,24 @@ func _portrait_extras(job: String) -> Array:
 	return []
 
 
+func _native_friend_body(job: String) -> String:
+	if job != "novice":
+		return job
+	# Source audit 46904829664: native class key is super_novice.
+	# Resolve its real body field; never guess a different profession.
+	var definition: Variant = GameData.CLASSES.get("super_novice", {})
+	return str(definition.get("body", "")) if definition is Dictionary else ""
+
+
 func _first_original_sprite(job: String) -> String:
+	if job == "novice":
+		var body: String = _native_friend_body(job)
+		var look: Dictionary = _resolved_look(job)
+		if body.is_empty() or look.is_empty():
+			return ""
+		var suffix: String = "_f" if look.get("gender") == "f" else ""
+		var native_sprite: String = body + suffix
+		return native_sprite if RoAssets.has_sprite(native_sprite) else ""
 	if not SPRITE_CANDIDATES.has(job):
 		return ""
 	for sprite_id in SPRITE_CANDIDATES[job]:

@@ -72,7 +72,7 @@ func _near(center: Vector3) -> bool:
 	return _allowed(world) and not get_tree().paused and not world.player.downed and world.player.hp > 0.0 and world.player.global_position.distance_to(center) <= RADIUS
 
 func _guest_valid() -> bool:
-	return is_instance_valid(guest) and world.heroes.has(guest) and guest.class_id == JOB and guest.input is HeroInput.BotHero and guest.get_meta("svv_w45_guest_job", "") == JOB
+	return is_instance_valid(guest) and world.heroes.has(guest) and guest.class_id == Escort.NATIVE_JOB and guest.input is HeroInput.BotHero and guest.get_meta("svv_w45_guest_job", "") == JOB
 
 func _point_near(center: Vector3, distance: float) -> Variant:
 	for method in world.map.get_method_list():
@@ -139,7 +139,7 @@ func begin(w: World, run_serial: int) -> bool:
 	stage = str(w.stage_id)
 	serial = run_serial
 	state = Bonds.migrate(Save.setting(Mira.KEY, {}), Save.setting(Mira.LEGACY_FRIENDS, []))
-	if not _allowed(w) or get_tree().paused or Save.setting(Mira.LEGACY_FRIENDS, []).has(JOB):
+	if not _allowed(w) or get_tree().paused or Save.setting(Mira.LEGACY_FRIENDS, []).has(JOB) or Save.setting(Mira.LEGACY_FRIENDS, []).has(Escort.NATIVE_JOB):
 		return false
 	var found: Variant = _point_near(w.player.global_position, 8.0)
 	if not found is Vector3 or found.distance_to(w.player.global_position) <= RADIUS:
@@ -182,7 +182,7 @@ func interact() -> void:
 		prompt.text = "Nao: Tổ đội đang đầy. Hẹn chuyến sau nhé!"
 		return
 	for hero in world.heroes:
-		if hero != world.player and is_instance_valid(hero) and str(hero.class_id) == JOB:
+		if hero != world.player and is_instance_valid(hero) and str(hero.class_id) == Escort.NATIVE_JOB:
 			prompt.text = "Đã có tân binh đồng hành; không thay thế bạn hiện tại."
 			return
 	if not _make_route(world.player.global_position):
@@ -202,12 +202,12 @@ func interact() -> void:
 func _spawn_guest(hero_record: Dictionary) -> bool:
 	var count: int = world.heroes.size()
 	world.set_meta("svv_w45_guest_job", JOB)
-	world._add_party_hero(JOB, world.player.position)
+	world._add_party_hero(Escort.NATIVE_JOB, world.player.position)
 	world.remove_meta("svv_w45_guest_job")
 	if world.heroes.size() != count + 1:
 		return _fail("guest_spawn")
 	var candidate: Player = world.heroes.back()
-	if not is_instance_valid(candidate) or not candidate.input is HeroInput.BotHero or candidate.class_id != JOB or world.coop_classes != roster:
+	if not is_instance_valid(candidate) or not candidate.input is HeroInput.BotHero or candidate.class_id != Escort.NATIVE_JOB or world.coop_classes != roster:
 		return _fail("guest_identity_or_roster")
 	if not hero_record.is_empty():
 		RunSave.apply_hero(world, hero_record, candidate, false)
@@ -222,7 +222,7 @@ func _spawn_guest(hero_record: Dictionary) -> bool:
 			return _fail("guest_look_" + key)
 	guest = candidate
 	guest.set_meta("svv_w45_guest_job", JOB)
-	guest.set_meta("svv_bot_class", JOB)
+	guest.set_meta("svv_bot_class", Escort.NATIVE_JOB)
 	world.set_meta("svv_w45_run_serial", serial)
 	return true
 
@@ -269,10 +269,10 @@ func restore_guest(w: World, snapshot: Dictionary) -> bool:
 	state = Bonds.migrate(Save.setting(Mira.KEY, {}), Save.setting(Mira.LEGACY_FRIENDS, []))
 	if not _allowed(w) or get_tree().paused or not Escort.snapshot_matches(state, snapshot, stage):
 		return false
-	if w.heroes.size() >= 4 or w.coop_classes.has(JOB):
+	if w.heroes.size() >= 4 or w.coop_classes.has(Escort.NATIVE_JOB) or w.coop_classes.has(JOB):
 		return false
 	for hero in w.heroes:
-		if hero != w.player and is_instance_valid(hero) and str(hero.class_id) == JOB:
+		if hero != w.player and is_instance_valid(hero) and str(hero.class_id) == Escort.NATIVE_JOB:
 			return false
 	var block: Dictionary = snapshot[Escort.SNAPSHOT_KEY]
 	serial = int(block["serial"])

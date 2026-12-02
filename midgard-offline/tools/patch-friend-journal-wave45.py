@@ -95,10 +95,36 @@ def transform(source):
 			Save.emit_signal("changed")
 '''
     source = replace_once(source, old, new)
+    source = patch_native_job_alias(source)
     source = replace_once(source,
         "Mở Bạn bè, nhận và hoàn thành nhiệm vụ NPC để kết bạn. Sau đó mời tối đa ba NPC vào tổ đội. Mira là Tu sĩ hỗ trợ hồi máu đầu tiên.",
         "Mở Sổ tay Bạn bè để đọc lời đồn và bản đồ gặp NPC. Hoàn thành câu chuyện riêng mới kết bạn; tối đa ba đồng đội. Nhiệm vụ cũ đã nhận vẫn được giữ.")
     return source
+
+
+def patch_native_job_alias(source):
+    """Keep Nao's portrait/profile key; only map native party calls.
+    Existing unknown/legacy IDs are not rewritten by this mapping.
+    """
+    source = replace_once(source,
+        'if friends.has(job) and GameData.CLASSES.has(job) and not result.has(job) and result.size() < 3:',
+        'if friends.has(job) and GameData.CLASSES.has(JournalCatalog.native_job(job)) and not result.has(job) and result.size() < 3:')
+    anchor = "world.coop_classes.assign(party)"
+    if source.count(anchor) != 2:
+        raise ValueError("Journal native party assignment anchor drift")
+    source = source.replace(anchor, "world.coop_classes.assign(_journal_native_party(party))")
+    anchor = "func _restore_party() -> void:"
+    helper = '''func _journal_native_party(party: Array[String]) -> Array[String]:
+	var result: Array[String] = []
+	for job in party:
+		var native_id: String = JournalCatalog.native_job(job)
+		if GameData.CLASSES.has(native_id) and not result.has(native_id):
+			result.append(native_id)
+	return result
+
+
+'''
+    return replace_once(source, anchor, helper + anchor)
 
 
 JOURNAL_REFRESH = '''func _journal_enabled() -> bool:
@@ -130,8 +156,8 @@ func _journal_rows() -> Array[Dictionary]:
 	available_ids = Journal.roster_ids(GameData.CLASSES, FRIEND_PROFILES, unlocked, quests)
 	for job in available_ids:
 		var progress: Dictionary = _quest_progress(job) if Journal.legacy_pending(quests, job) else {}
-		var native_available: bool = GameData.CLASSES.has(job)
-		var label: String = _job_name(job) if native_available else Journal.fallback_job_label(job)
+		var native_available: bool = GameData.CLASSES.has(JournalCatalog.native_job(job))
+		var label: String = Journal.fallback_job_label(job) if job == "novice" or not native_available else _job_name(job)
 		rows.append(Journal.entry(job, _friend_profile(job), label, bonds,
 			assignments, unlocked, party, quests, progress, enabled, native_available))
 	return rows

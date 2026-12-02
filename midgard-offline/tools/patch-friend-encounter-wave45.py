@@ -22,7 +22,9 @@ def patch_party(source):
     line = lines[0]
     indent = line.group(1)
     addition = (indent + 'if str(get_meta("svv_w45_guest_job", "")) == class_id:\n'
-                + indent + '\th.set_meta("svv_w45_guest_job", class_id)\n')
+                + indent + '\th.set_meta("svv_w45_guest_job", class_id)\n'
+                + indent + 'elif str(get_meta("svv_w45_guest_job", "")) == "novice" and class_id == "super_novice":\n'
+                + indent + '\th.set_meta("svv_w45_guest_job", "novice")\n')
     pos = header.end() + line.start()
     return source[:pos] + addition + source[pos:]
 
