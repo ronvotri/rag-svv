@@ -6,6 +6,7 @@ const Journal = preload("friend_journal.gd")
 const Hunt = preload("friend_elowen_quest.gd")
 const Scheduler = preload("friend_encounter_scheduler.gd")
 const Research = preload("friend_eira_quest.gd")
+const Rescue = preload("friend_lumi_quest.gd")
 var errors := 0
 var checks := 0
 var selected := ""
@@ -155,6 +156,7 @@ func _run() -> void:
 	_test_elowen()
 	_test_scheduler(native, classes)
 	_eira_rules(native, classes)
+	_lumi_rules(native, classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -420,3 +422,115 @@ func _eira_rules(native: Dictionary, classes: Dictionary) -> void:
 	var broken: Dictionary = state.duplicate(true)
 	broken[Research.KEY]["collected"] = ["eira_crystal_1", "eira_crystal_1"]
 	_check(Research.record(broken).is_empty(), "eira_malformed_duplicate_record_rejected")
+
+
+func _lumi_rules(native: Dictionary, classes: Dictionary) -> void:
+	var stages: Dictionary = native.duplicate(true)
+	stages["payon"]["unlock"] = "prontera"
+	stages["payon"]["spawns"] = ["wolf", "spore"]
+	var monsters := {"wolf":{"hp":100}, "spore":{"hp":80}}
+	_check(Rescue.native_map_contract(stages, monsters), "lumi_native_map_contract_fixture")
+	var wrong: Dictionary = stages.duplicate(true)
+	wrong["payon"]["spawns"] = ["wolf"]
+	_check(not Rescue.native_map_contract(wrong, monsters), "lumi_wrong_target_contract_rejected")
+	var state := Bonds.migrate({}, ["swordsman"])
+	var profile := _schedule_profile(state, ["swordsman"])
+	var ctx := _schedule_context(native, classes, "payon")
+	ctx["enabled_jobs"] = ["doram"]
+	_check(Scheduler.assignments(state, profile, ctx).is_empty(), "lumi_not_enabled_before_native_pet_audit")
+	var hits := 0
+	for roll in range(100):
+		var copy: Dictionary = state.duplicate(true)
+		var choice := Bonds.begin_run(copy, 1, "payon", {"doram":"payon"}, {"payon":true}, roll, 0, true)
+		if choice.get("job") == "doram":
+			hits += 1
+	_check(hits == 2, "lumi_ultra_rare_base_two_percent")
+	var roll := Bonds.begin_run(state, 1, "payon", {"doram":"payon"}, {"payon":true}, 0, 0, true)
+	if not _check(roll.get("job") == "doram", "lumi_fixture_selected"):
+		return
+	profile = _schedule_profile(state, ["swordsman"])
+	profile["settings"]["svv_offline_party"] = ["swordsman"]
+	# Explicit synthetic fixture, not an assertion about the native pet schema.
+	profile["fixture_pets"] = {"sample_owned_pet":{"owned":true,"level":3}}
+	profile["materials"] = {"sample_native_material":4}
+	var original := profile.duplicate(true)
+	var pet := {"verified_native":true,"pet_id":"sample_owned_pet","owned":true,"active":true,"alive":true,"serial":1,"stage":"payon"}
+	for key in ["verified_native", "owned", "active", "alive"]:
+		var missing: Dictionary = pet.duplicate(true)
+		missing[key] = false
+		_check(not Rescue.pet_ready(missing, 1, "payon") and not Rescue.plan(profile, state, "meet", 1, "payon", true, missing).get("ok", false), "lumi_pet_gate_" + key)
+	var stale_pet: Dictionary = pet.duplicate(true)
+	stale_pet["serial"] = 99
+	_check(not Rescue.pet_ready(stale_pet, 1, "payon"), "lumi_pet_other_serial_rejected")
+	stale_pet = pet.duplicate(true)
+	stale_pet["stage"] = "pay_cave"
+	_check(not Rescue.pet_ready(stale_pet, 1, "payon"), "lumi_pet_other_map_rejected")
+	stale_pet = pet.duplicate(true)
+	stale_pet["pet_id"] = ""
+	_check(not Rescue.pet_ready(stale_pet, 1, "payon"), "lumi_pet_empty_id_rejected")
+	_check(not Rescue.plan(profile, state, "meet", 1, "payon", true, {}).get("ok", false), "lumi_no_pet_no_meeting")
+	_check(not Rescue.plan(profile, state, "meet", 1, "payon", false, pet).get("ok", false), "lumi_ineligible_map")
+	_check(not Rescue.plan(profile, state, "kill", 1, "payon", true, pet, "lumi_wolf_1", "wolf").get("ok", false), "lumi_no_objective_before_meeting")
+	var receipt := Rescue.plan(profile, state, "meet", 1, "payon", true, pet)
+	if not _check(receipt.get("ok", false) and Bonds.hearts(receipt.state, "doram") == 1 and not receipt.profile.settings[Quest.LEGACY_FRIENDS].has("doram"), "lumi_pet_meeting_one_heart"):
+		return
+	_check(Quest.same(profile, original), "lumi_plan_input_immutable")
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Rescue.plan(profile, state, "collect", 1, "payon", true, {}, "lumi_herb_1").get("ok", false), "lumi_pet_missing_pauses_pickup")
+	_check(not Rescue.plan(profile, state, "kill", 1, "payon", true, {}, "lumi_wolf_1", "wolf").get("ok", false), "lumi_pet_missing_pauses_kill_credit")
+	_check(not Rescue.plan(profile, state, "kill", 1, "payon", true, pet, "lumi_wolf_1", "spore").get("ok", false), "lumi_wrong_species_no_credit")
+	receipt = Rescue.plan(profile, state, "collect", 1, "payon", true, pet, "lumi_herb_1")
+	if not _check(receipt.get("ok", false) and Rescue.remaining_herbs(receipt.state).size() == 1 and Rescue.remaining_targets(receipt.state).size() == 3, "lumi_independent_herb_credit"):
+		return
+	var stale := state.duplicate(true)
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Rescue.plan(profile, stale, "kill", 1, "payon", true, pet, "lumi_wolf_1", "wolf").get("ok", false), "lumi_stale_transaction_rejected")
+	_check(not Rescue.plan(profile, state, "collect", 1, "payon", true, pet, "lumi_herb_1").get("ok", false), "lumi_duplicate_herb_rejected")
+	receipt = Rescue.plan(profile, state, "kill", 1, "payon", true, pet, "lumi_wolf_1", "wolf")
+	if not _check(receipt.get("ok", false) and Rescue.remaining_targets(receipt.state).size() == 2, "lumi_valid_kill"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Rescue.plan(profile, state, "kill", 1, "payon", true, pet, "lumi_wolf_1", "wolf").get("ok", false), "lumi_duplicate_kill_rejected")
+	receipt = Rescue.plan(profile, state, "abandon", 1, "payon", false, {})
+	if not _check(receipt.get("ok", false) and receipt.state.active_run.is_empty() and receipt.state.misses.is_empty(), "lumi_abandon_without_pet_no_pity"):
+		return
+	profile = JSON.parse_string(JSON.stringify(receipt.profile))
+	state = Bonds.migrate(profile.settings[Quest.KEY], profile.settings[Quest.LEGACY_FRIENDS])
+	_check(Rescue.remaining_herbs(state).size() == 1 and Rescue.remaining_targets(state).size() == 2, "lumi_partial_progress_survives_json_reload")
+	_check(not Rescue.plan(profile, state, "collect", 1, "payon", true, pet, "lumi_herb_2").get("ok", false), "lumi_closed_serial_rejected")
+	roll = Bonds.begin_run(state, 2, "payon", {"doram":"payon"}, {"payon":true}, 0, 0, true)
+	if not _check(roll.get("job") == "doram", "lumi_new_run_fixture_selected"):
+		return
+	profile.settings[Quest.KEY] = state.duplicate(true)
+	_check(not Rescue.plan(profile, state, "meet", 2, "payon", true, pet).get("ok", false), "lumi_old_pet_evidence_no_new_meeting")
+	pet["serial"] = 2
+	receipt = Rescue.plan(profile, state, "meet", 2, "payon", true, pet)
+	if not _check(receipt.get("ok", false) and Bonds.hearts(receipt.state, "doram") == 1 and Rescue.remaining_targets(receipt.state).size() == 2, "lumi_reencounter_preserves_partial_progress"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	for token in Rescue.remaining_targets(state):
+		receipt = Rescue.plan(profile, state, "kill", 2, "payon", true, pet, token, Rescue.TARGETS[token])
+		if not _check(receipt.get("ok", false), "lumi_remaining_target_" + str(token)):
+			return
+		profile = receipt.profile
+		state = receipt.state
+	_check(not Rescue.ready(state, 2, "payon", pet), "lumi_all_kills_missing_herb")
+	receipt = Rescue.plan(profile, state, "collect", 2, "payon", true, pet, "lumi_herb_2")
+	if not _check(receipt.get("ok", false) and Rescue.ready(receipt.state, 2, "payon", pet), "lumi_all_objectives_with_pet_ready"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Rescue.plan(profile, state, "turn_in", 2, "payon", true, {}).get("ok", false), "lumi_complete_items_kills_still_needs_pet")
+	receipt = Rescue.plan(profile, state, "turn_in", 2, "payon", true, pet)
+	if not _check(receipt.get("ok", false) and Bonds.hearts(receipt.state, "doram") == 2 and receipt.profile.settings[Quest.LEGACY_FRIENDS].has("doram") and Rescue.record(receipt.state).get("rescued") == true and Rescue.record(receipt.state).get("herbs", []).is_empty(), "lumi_rescue_turn_in_two_hearts"):
+		return
+	_check(Quest.same(receipt.profile.fixture_pets, original.fixture_pets) and Quest.same(receipt.profile.materials, original.materials) and receipt.profile.settings.svv_offline_party == ["swordsman"], "lumi_never_consumes_pet_inventory_or_roster")
+	_check(not Rescue.plan(receipt.profile, receipt.state, "turn_in", 2, "payon", true, pet).get("ok", false), "lumi_turn_in_replay_rejected")
+	_check(Rescue.detail(receipt.state).contains("Đã hoàn thành"), "lumi_completion_journal_text")
+	var broken: Dictionary = receipt.state.duplicate(true)
+	broken[Rescue.KEY]["rescued"] = false
+	_check(Rescue.record(broken).is_empty(), "lumi_corrupt_rescue_record_rejected")
