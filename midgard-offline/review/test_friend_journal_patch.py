@@ -32,6 +32,17 @@ class JournalIntegration(unittest.TestCase):
             MOD.transform(source.replace("func _refresh_friends() -> void:", "func different_refresh() -> void:"))
 
 
+    def test_journal_controller_scope_preserves_other_modals(self):
+        source = (ROOT / "original-addons/ui_accessibility.gd").read_text(encoding="utf-8")
+        result = MOD.transform_accessibility(source)
+        self.assertIn("if modal == SVVAssistant.panel and SVVAssistant._journal_enabled():", result)
+        self.assertIn('return SVVAssistant.journal_controller_targets(pad.call("_buttons_in", modal))', result)
+        self.assertIn('return pad.call("_buttons_in", modal)', result)
+        self.assertEqual(source.split("func pad_targets")[0], result.split("func pad_targets")[0])
+        self.assertEqual(source.split("var world: World = SVVAssistant._world()")[-1], result.split("var world: World = SVVAssistant._world()")[-1])
+        with self.assertRaises(ValueError):
+            MOD.transform_accessibility(result)
+
     def test_preparation_hook_scoped_to_real_stage_function(self):
         source = ('func show_prep(stage_id: String) -> void:\n'
                   '\tvar st: Dictionary = GameData.STAGES[stage_id]\n'

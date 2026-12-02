@@ -32,6 +32,23 @@ func unrelated():
         self.assertNotIn("private caption", str(rows))
         self.assertNotIn("different menu", str(rows))
 
+    def test_draw_geometry_is_bounded_and_redacted(self):
+        source = '''func _draw():
+	var cell := Rect2(Vector2(10, 20), Vector2(160, 50))
+	draw_string(font, cell.position, "private map caption")
+	draw_rect(cell, Color.WHITE)
+	# draw_string(font, cell.position, "private comment")
+
+func unrelated():
+	draw_rect(secret, Color.BLACK)
+'''
+        rows = AUDIT.draw_contract(source)
+        self.assertEqual(len(rows), 3)
+        self.assertIn("draw_string", str(rows))
+        self.assertNotIn("private map caption", str(rows))
+        self.assertNotIn("private comment", str(rows))
+        self.assertNotIn("secret", str(rows))
+
     def test_index_driven_candidate_selection(self):
         items = [{"path": "res://scripts/ui/server_select.gdc"},
                  {"path": "scripts/ui/region_window.gdc"},

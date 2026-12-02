@@ -372,7 +372,18 @@ func _journal_inspect(w: World, expected: int) -> void:
 		if is_instance_valid(pad):
 			pad.set("test_pad", true)
 			var targets: Array = pad.call("_targets")
-			_check(not targets.is_empty() and targets.all(func(c): return SVVAssistant.panel.is_ancestor_of(c)), prefix + "controller_focus_trapped_in_journal")
+			var target_paths: Array[String] = []
+			for control in targets:
+				if is_instance_valid(control):
+					target_paths.append(str(control.get_path()))
+			var modal: Node = SVVUIAccess.modal_root()
+			print("W45_NATIVE_QA CONTROLLER ", JSON.stringify({"modal":str(modal.get_path()) if is_instance_valid(modal) else "", "targets":target_paths, "selected":SVVAssistant.selected_class}))
+			_check(not targets.is_empty() and targets.all(func(c): return is_instance_valid(c) and SVVAssistant.panel.is_ancestor_of(c)), prefix + "controller_focus_trapped_in_journal")
+			var all_rows := true
+			for job in SVVAssistant.FRIEND_PROFILES:
+				var row_button: Button = _journal_button(job)
+				all_rows = all_rows and is_instance_valid(row_button) and targets.has(row_button)
+			_check(all_rows and targets.has(SVVAssistant.back_button) and targets.has(SVVAssistant.friend_action), prefix + "controller_all_rows_back_and_invite")
 			# Change selection first, so A must actually select Mira.
 			_journal_select("archer")
 			await _wait(0.15)
@@ -380,6 +391,9 @@ func _journal_inspect(w: World, expected: int) -> void:
 				pad.call("_go_to", _journal_button("acolyte"))
 				await _journal_press_pad(JOY_BUTTON_A)
 				_check(SVVAssistant.selected_class == "acolyte", prefix + "controller_selects_native_row")
+			await _journal_press_pad(JOY_BUTTON_DPAD_DOWN)
+			var focus: Control = get_viewport().gui_get_focus_owner()
+			_check(is_instance_valid(focus) and SVVAssistant.panel.is_ancestor_of(focus), prefix + "controller_dpad_stays_inside")
 			await _journal_press_pad(JOY_BUTTON_B)
 		else:
 			_check(false, prefix + "native_controller_missing")
@@ -434,6 +448,20 @@ func _journal_final() -> void:
 	_check(not mob_ids.is_empty() and str(stage.get("map", "")) == "pay_fild07", "elowen_payon_native_monster_candidates")
 	_check(sprite != null and look.get("gender") == "f" and str(look.get("head_key", "")).begins_with("head_f_"), "elowen_native_female_composed_asset")
 	print("W45_NATIVE_QA ELOWEN_CONTRACT ", JSON.stringify({"stage":"payon","map":"pay_fild07","monster_candidates":mob_ids.slice(0, 20),"body":sprite_id,"head":str(look.get("head_key", "")),"scope":"asset and stage data only, no encounter"}))
+	# Read the second native map and distinguish ordinary spawn IDs from
+	# other references (MVP, loot, etc.) before authoring combat objectives.
+	for stage_id in ["payon", "pay_cave"]:
+		var native_stage: Dictionary = GameData.STAGES.get(stage_id, {})
+		var spawn_text: String = JSON.stringify(native_stage.get("spawns", []))
+		var ordinary: Array[String] = []
+		for id in GameData.MONSTERS:
+			var row: Variant = GameData.MONSTERS[id]
+			if row is Dictionary and float(row.get("hp", row.get("max_hp", 0))) > 0.0 and not row.get("dummy", false) and spawn_text.contains('"' + str(id) + '"'):
+				ordinary.append(str(id))
+		ordinary.sort()
+		print("W45_NATIVE_QA ELOWEN_LEG ", JSON.stringify({"stage":stage_id,"map":str(native_stage.get("map","")),"unlock":str(native_stage.get("unlock","")),"spawn_candidates":ordinary,"scope":"ordinary stage spawn table; no objective or recruitment"}))
+		var expected_map: String = "pay_fild07" if stage_id == "payon" else "pay_dun04"
+		_check(str(native_stage.get("map","")) == expected_map and not ordinary.is_empty(), "elowen_native_spawn_contract_" + stage_id)
 	Save.flush()
 	_finish()
 

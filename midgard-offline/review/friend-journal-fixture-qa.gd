@@ -128,5 +128,24 @@ func _run() -> void:
 	_check(locked_card.find_child("MapHint", true, false).text.contains("Payon Forest"), "actual_row_contains_map")
 	_check(met_card.find_child("Progress", true, false).text.contains("1/10"), "actual_row_contains_heart_count")
 	_check(locked_card.size.x <= panel.size.x + 1.0 and met_card.size.x <= panel.size.x + 1.0, "narrow_row_width")
+	var outside := Button.new()
+	root.add_child(outside)
+	var disabled := Button.new()
+	disabled.disabled = true
+	column.add_child(disabled)
+	var hidden := Button.new()
+	column.add_child(hidden)
+	hidden.hide()
+	var no_focus := Button.new()
+	no_focus.focus_mode = Control.FOCUS_NONE
+	column.add_child(no_focus)
+	await process_frame
+	var met_button: Button = met_card.get_meta("select_button") as Button
+	var targets: Array[Control] = Journal.controller_targets(panel, [outside, panel, disabled, hidden, no_focus, button, button])
+	_check(targets.has(button) and targets.has(met_button) and targets.size() == 2, "controller_targets_include_both_scroll_rows_once")
+	_check(not targets.has(outside) and not targets.has(panel) and not targets.has(disabled) and not targets.has(hidden) and not targets.has(no_focus), "controller_targets_exclude_background_disabled_hidden")
+	_check(Journal.controller_targets(panel, []).size() == 2, "controller_targets_fallback_to_real_buttons")
+	panel.hide()
+	_check(Journal.controller_targets(panel, [button]).is_empty(), "controller_targets_hidden_modal_empty")
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)

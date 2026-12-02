@@ -190,6 +190,29 @@ static func detail_text(row: Dictionary, entries: Array) -> String:
 	return text
 
 
+# A modal can only navigate its own controls. Retain eligible native
+# candidates, then include explicitly focusable roster buttons (including
+# rows inside the scroll container). Never return the panel itself,
+# a hidden/disabled button or a control belonging to the background menu.
+static func controller_targets(modal: Control, native_targets: Array) -> Array[Control]:
+	var result: Array[Control] = []
+	if not is_instance_valid(modal) or not modal.is_visible_in_tree():
+		return result
+	for node in native_targets:
+		if node is Control:
+			var control: Control = node as Control
+			if modal.is_ancestor_of(control) and control.is_visible_in_tree() and control.focus_mode != Control.FOCUS_NONE:
+				if control is BaseButton and (control as BaseButton).disabled:
+					continue
+				if not result.has(control):
+					result.append(control)
+	for node in modal.find_children("*", "BaseButton", true, false):
+		var button: BaseButton = node as BaseButton
+		if is_instance_valid(button) and button.is_visible_in_tree() and not button.disabled and button.focus_mode != Control.FOCUS_NONE and not result.has(button):
+			result.append(button)
+	return result
+
+
 static func make_row(row: Dictionary, portrait: Texture2D, selected: bool, choose: Callable) -> PanelContainer:
 	var root := PanelContainer.new()
 	root.name = "Friend_" + str(row["job"])

@@ -43,6 +43,23 @@ def method_contract(source):
     return rows[:25]
 
 
+def draw_contract(source):
+    """Capture only bounded geometry/call shapes of the real custom picker."""
+    headers = list(HEADER.finditer(source))
+    result = []
+    for index, header in enumerate(headers):
+        if header.group(1) != "_draw":
+            continue
+        end = headers[index + 1].start() if index + 1 < len(headers) else len(source)
+        safe = STRING.sub('"<literal>"', source[header.end():end])
+        for offset, line in enumerate(safe.splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            if re.search(r"\b(?:draw_\w+|Rect2|Vector2|GameData\.STAGES|_ids|selected|font|cell|row|col|size|rect)\b", line):
+                result.append({"line_offset": offset, "indent_tabs": len(line)-len(line.lstrip("\t")), "shape": line.strip()[:220]})
+    return result[:80]
+
+
 def selector_paths(entries):
     paths = []
     for entry in entries:
@@ -98,7 +115,11 @@ def main():
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 script = directory / Path(resource).with_suffix(".gd")
                 if script.is_file():
-                    extra.append({"script": resource, "methods": method_contract(script.read_text(encoding="utf-8", errors="replace"))})
+                    source = script.read_text(encoding="utf-8", errors="replace")
+                    row = {"script": resource, "methods": method_contract(source)}
+                    if Path(resource).stem == "ro_server_select":
+                        row["draw_geometry"] = draw_contract(source)
+                    extra.append(row)
                 else:
                     extra.append({"script": resource, "status": "script_unavailable"})
             except (subprocess.SubprocessError, OSError):

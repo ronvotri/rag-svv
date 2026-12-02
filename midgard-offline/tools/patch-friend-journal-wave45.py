@@ -126,6 +126,10 @@ func journal_stage_caption(stage: String) -> String:
 	return Journal.stage_caption(_journal_rows(), stage)
 
 
+func journal_controller_targets(native_targets: Array) -> Array[Control]:
+	return Journal.controller_targets(panel, native_targets)
+
+
 func _journal_selected() -> Dictionary:
 	for row in _journal_rows():
 		if row["job"] == selected_class:
@@ -175,6 +179,19 @@ func _refresh_friends() -> void:
 
 
 
+def transform_accessibility(source):
+    """Restrict only the disposable journal to its own focusable controls."""
+    anchor = ('\tvar modal: Node = modal_root()\n'
+              '\tif modal != null:\n'
+              '\t\treturn pad.call("_buttons_in", modal)\n')
+    replacement = ('\tvar modal: Node = modal_root()\n'
+                   '\tif modal != null:\n'
+                   '\t\tif modal == SVVAssistant.panel and SVVAssistant._journal_enabled():\n'
+                   '\t\t\treturn SVVAssistant.journal_controller_targets(pad.call("_buttons_in", modal))\n'
+                   '\t\treturn pad.call("_buttons_in", modal)\n')
+    return replace_once(source, anchor, replacement)
+
+
 def transform_preparation(source):
     """Only the audited ordinary adventure preparation function, not Training."""
     import re
@@ -214,7 +231,10 @@ def install(project):
     changed = transform(assistant.read_text(encoding="utf-8"))
     menus = project / "scripts/ui/menus.gd"
     prepared = transform_preparation(menus.read_text(encoding="utf-8"))
+    access = addon / "ui_accessibility.gd"
+    accessible = transform_accessibility(access.read_text(encoding="utf-8"))
     for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_journal"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     assistant.write_text(changed, encoding="utf-8", newline="\n")
     menus.write_text(prepared, encoding="utf-8", newline="\n")
+    access.write_text(accessible, encoding="utf-8", newline="\n")

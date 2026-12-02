@@ -124,6 +124,8 @@ def main():
                         "journal_0_native_entry_opens_journal", "journal_0_actual_ten_heart_detail",
                         "journal_1_actual_partial_quest_from_disk", "journal_1_guest_not_menu_recruitable",
                         "journal_2_recruited_mira_invitable", "journal_2_controller_focus_trapped_in_journal",
+                        "journal_2_controller_all_rows_back_and_invite", "journal_2_controller_dpad_stays_inside",
+                        "elowen_native_spawn_contract_payon", "elowen_native_spawn_contract_pay_cave",
                         "journal_2_modal_close_restores_pause", "journal_real_invite_updates_native_party",
                         "journal_remove_keeps_friendship", "native_prep_correct_stage_prontera", "native_prep_counts_prontera",
                         "native_prep_correct_stage_payon", "native_prep_counts_payon",
