@@ -33,5 +33,21 @@ class NativeSlicePatch(unittest.TestCase):
             MOD.patch_party("func _add_party_hero():\n\tpass\n")
 
 
+    def test_native_guest_snapshot_is_separate_and_normal_append_survives(self):
+        source = ('static func save(w: World) -> bool:\n'
+                  '\tfor offline_hero in w.heroes:\n'
+                  '\t\tvar offline_record = hero_snapshot(w, offline_hero)\n'
+                  '\t\toffline_party.append(offline_record)\n'
+                  '\td["offline_party"] = offline_party\n\treturn true\n')
+        changed = MOD.patch_run_save(source)
+        self.assertIn('d["svv_w45_guest"] = {"schema": 1, "serial": svv_w45_serial, "hero": offline_record}', changed)
+        self.assertIn('\t\t\tcontinue\n\t\toffline_party.append(offline_record)', changed)
+        self.assertTrue(changed.endswith('\td["offline_party"] = offline_party\n\treturn true\n'))
+        with self.assertRaises(ValueError):
+            MOD.patch_run_save(changed)
+        with self.assertRaises(ValueError):
+            MOD.patch_run_save("func save():\n\tpass\n")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -89,24 +89,35 @@ def main():
             if result.returncode or report["import_script_errors"]:
                 report["diagnostic_locations"] = load("preflight-upstream-direct").diagnostic_locations(combined)
                 raise ValueError("Native encounter import failed")
-            report["stage"] = "native_runtime"
-            result = run(["res://addons/svv_offline/qa/friend_encounter_native_qa.tscn", "--",
-                          "--offline-test", "--friend-encounter-qa", "--no-native"], 300)
-            combined = result.stdout + result.stderr
-            # Only fixed authored QA markers, no recovered logs, credentials,
-            # native source, or save contents leave this ephemeral runner.
-            report["markers"] = [line for line in result.stdout.splitlines() if line.startswith("W45_NATIVE_QA ")]
-            report["runtime_script_errors"] = combined.count("SCRIPT ERROR:")
-            for line in report["markers"]:
-                print(line, flush=True)
-            if result.returncode or report["runtime_script_errors"] or "W45_NATIVE_QA COMPLETE errors=0" not in result.stdout:
-                report["diagnostic_locations"] = load("preflight-upstream-direct").diagnostic_locations(combined)
-                raise ValueError("Native friend encounter acceptance failed")
+            # Two independent Godot processes use the same isolated disk profile.
+            # The first must write the native run; the second must restore it.
+            report["runtime_script_errors"] = 0
+            report["processes"] = []
+            for phase, extra in [("native_suspend", []), ("native_restart_resume", ["--friend-resume-qa"])]:
+                report["stage"] = phase
+                result = run(["res://addons/svv_offline/qa/friend_encounter_native_qa.tscn", "--",
+                              "--offline-test", "--friend-encounter-qa", "--no-native", *extra], 300)
+                combined = result.stdout + result.stderr
+                markers = [line for line in result.stdout.splitlines() if line.startswith("W45_NATIVE_QA ")]
+                count = combined.count("SCRIPT ERROR:")
+                report["markers"].extend(markers)
+                report["runtime_script_errors"] += count
+                report["processes"].append({"phase": phase, "returncode": result.returncode,
+                                            "script_errors": count, "markers": len(markers)})
+                for line in markers:
+                    print(line, flush=True)
+                if result.returncode or count or "W45_NATIVE_QA COMPLETE errors=0" not in result.stdout:
+                    report["diagnostic_locations"] = load("preflight-upstream-direct").diagnostic_locations(combined)
+                    raise ValueError("Native friend encounter acceptance failed: " + phase)
             required = ["native_kills_rescue_one_heart", "actual_midrun_guest_joins",
                         "guest_native_ai_same_female_identity", "guest_native_ai_moves",
                         "qa_bond_state_survives_native_save_reload", "legacy_friend_and_party_survive_reload",
                         "guest_support_heals_actual_player_hp", "actual_native_deaths_drop_three_quest_bags",
-                        "partial_supply_progress_survives_encrypted_reload", "turn_in_unlocks_two_hearts_consumes_bags",
+                        "partial_supply_progress_survives_encrypted_reload", "native_suspend_writes_run",
+                        "snapshot_guest_separate_from_party", "restart_partial_quest_from_disk",
+                        "native_run_resume_after_process_restart", "restore_native_guest_after_restart",
+                        "restored_guest_level_and_hp", "restore_only_uncollected_bags_no_repeat_kills",
+                        "turn_in_unlocks_two_hearts_consumes_bags",
                         "atomic_recruitment_survives_native_save_reload", "recruitment_does_not_autoequip_saved_party"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")

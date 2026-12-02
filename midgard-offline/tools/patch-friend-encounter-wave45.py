@@ -42,6 +42,27 @@ def patch_appearance(source):
     return source.replace(anchor, anchor + addition, 1)
 
 
+def patch_run_save(source):
+    """Retain native snapshot data, but do not promote a guest into the roster.
+
+    RunSave.resume already restores offline_party in order. The explicit
+    encounter adapter restores a separately recorded guest after that API.
+    All other snapshots and existing fields remain byte-for-byte unchanged.
+    """
+    anchor = '\t\toffline_party.append(offline_record)\n'
+    if source.count(anchor) != 1 or '"svv_w45_guest"' in source:
+        raise ValueError("Offline party snapshot anchor changed or already patched")
+    addition = (
+        '\t\tif offline_hero.has_meta("svv_w45_guest_job"):\n'
+        '\t\t\tvar svv_w45_serial: int = int(w.get_meta("svv_w45_run_serial", 0))\n'
+        '\t\t\tif str(offline_hero.get_meta("svv_w45_guest_job", "")) != "acolyte" or svv_w45_serial <= 0 or d.has("svv_w45_guest"):\n'
+        '\t\t\t\treturn false\n'
+        '\t\t\td["svv_w45_guest"] = {"schema": 1, "serial": svv_w45_serial, "hero": offline_record}\n'
+        '\t\t\tcontinue\n'
+    )
+    return source.replace(anchor, addition + anchor, 1)
+
+
 def install(project):
     project = Path(project).resolve()
     if "work" not in project.parts or not (project / "project.godot").is_file():
@@ -49,6 +70,8 @@ def install(project):
     main = project / "scripts/core/main.gd"
     player = project / "scripts/core/player.gd"
     enemy = project / "scripts/core/enemy.gd"
+    run_save = project / "scripts/core/run_save.gd"
+    new_run_save = patch_run_save(run_save.read_text(encoding="utf-8"))
     new_main = patch_party(main.read_text(encoding="utf-8"))
     new_player = patch_appearance(player.read_text(encoding="utf-8"))
     spec = importlib.util.spec_from_file_location("native_death_observer", ROOT / "tools/run-world-boss-map-qa.py")
@@ -57,8 +80,8 @@ def install(project):
     new_enemy = observer.instrument_native_death(enemy.read_text(encoding="utf-8"))
     if new_enemy is None:
         raise ValueError("Native Enemy.die observer contract changed")
-    # Only this disposable QA project gets the three scoped source edits.
-    for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy)]:
+    # Only this disposable QA project gets these scoped source edits.
+    for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy), (run_save, new_run_save)]:
         path.write_text(content, encoding="utf-8", newline="\n")
     addon = project / "addons/svv_offline"
     for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native"):

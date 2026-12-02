@@ -28,6 +28,9 @@ func _run() -> void:
 		_check(false, "isolated_flags")
 		_finish()
 		return
+	if args.has("--friend-resume-qa"):
+		await _resume_run()
+		return
 	if not _check(not RunSave.exists(), "fresh_suspended_run_absent"):
 		_finish()
 		return
@@ -101,8 +104,10 @@ func _run() -> void:
 	_check(mira.input is HeroInput.BotHero and mira.appearance.get("gender") == "f" and int(mira.appearance.get("hair", -1)) == int(identity.get("hair", -2)), "guest_native_ai_same_female_identity")
 	_check(Bonds.profile(state, "acolyte").status == "quest" and Bonds.hearts(state, "acolyte") == 1, "guest_not_permanent_friend")
 	_check(Save.setting("svv_offline_friends", []) == friends and Save.setting("svv_offline_party", []) == roster and world.coop_classes.is_empty(), "legacy_friend_and_party_unchanged")
-	encounter.interact()
-	_check(world.heroes.size() == 2, "repeat_interaction_no_duplicate_guest")
+	# Do not press the general action here: in W45-03 it now starts the
+	# supply hunt. Replay the join operation itself; it must do nothing.
+	encounter._join_guest()
+	_check(world.heroes.size() == 2 and not encounter.supply_started, "repeat_interaction_no_duplicate_guest")
 	var start: Vector3 = mira.global_position
 	Input.action_press("move_right")
 	await _wait(1.0)
@@ -126,12 +131,15 @@ func _run() -> void:
 	_check(encounter._try_guest_heal() and is_equal_approx(world.player.hp, injured + recovered), "guest_support_heals_actual_player_hp")
 	_check(not encounter._try_guest_heal() and encounter.heal_cooldown > 0.0, "guest_support_cooldown_blocks_repeat")
 	_check(not encounter._turn_in() and Bonds.hearts(state, "acolyte") == 1, "no_recruit_before_supply_objectives")
+	_check(not encounter.supply_started and Quest.kills(state) == 0 and Quest.bags(state) == 0, "supply_not_started_before_request")
 	encounter.interact()
 	if not _check(encounter.supply_started and encounter.supply_targets.size() == Quest.TOKENS.size(), "native_supply_enemies_spawned"):
 		print("W45_NATIVE_QA REASON ", encounter.error_reason)
 		_finish()
 		return
 	_check(Quest.kills(state) == 0 and Quest.bags(state) == 0, "spawn_does_not_grant_supply")
+	encounter.interact()
+	_check(world.heroes.size() == 2 and encounter.supply_targets.size() == Quest.TOKENS.size(), "repeat_supply_start_no_duplicate_wave")
 	world.autopilot = true
 	Engine.time_scale = 2.0
 	deadline = Time.get_ticks_msec() + 90000
@@ -162,6 +170,74 @@ func _run() -> void:
 	Save.load_profile()
 	restored = Bonds.migrate(Save.setting(Quest.KEY, {}), friends)
 	_check(Quest.kills(restored) == 3 and Quest.bags(restored) == 1 and Bonds.hearts(restored, "acolyte") == 1, "partial_supply_progress_survives_encrypted_reload")
+	# Suspend the real native run. The new guest record is separate from
+	# offline_party; the native save still contains the regular player.
+	_check(world.running and is_instance_valid(mira) and mira.hp > 0.0, "live_guest_at_suspend")
+	if not _check(RunSave.save(world), "native_suspend_writes_run"):
+		_finish()
+		return
+	var suspended: Dictionary = RunSave.info()
+	var transient: Dictionary = suspended.get(Encounter.SNAPSHOT_KEY, {})
+	_check(suspended.get("offline_party", []).is_empty() and transient.get("serial", 0) == 1, "snapshot_guest_separate_from_party")
+	_check(transient.get("hero", {}).get("class") == "acolyte" and is_equal_approx(float(transient.get("hero", {}).get("offline_hp", -1)), mira.hp), "snapshot_guest_native_hp")
+	_check(Save.setting("svv_offline_party", []) == roster and not Save.setting(Quest.LEGACY_FRIENDS, []).has("acolyte"), "suspend_does_not_recruit_guest")
+	Save.flush()
+	# Stop the process here. The Python runner starts a second process
+	# against the same isolated save path, not the same Node instances.
+	_finish()
+
+
+func _resume_run() -> void:
+	if not _check(RunSave.exists(), "restart_native_snapshot_exists"):
+		_finish()
+		return
+	var friends: Array = Save.setting(Quest.LEGACY_FRIENDS, []).duplicate(true)
+	var roster: Array = Save.setting("svv_offline_party", []).duplicate(true)
+	var state: Dictionary = Bonds.migrate(Save.setting(Quest.KEY, {}), friends)
+	if not _check(Quest.kills(state) == 3 and Quest.bags(state) == 1 and Bonds.hearts(state, "acolyte") == 1, "restart_partial_quest_from_disk"):
+		_finish()
+		return
+	var suspended: Dictionary = RunSave.info()
+	var transient: Dictionary = suspended.get(Encounter.SNAPSHOT_KEY, {})
+	var world: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(world)
+	await _wait(0.8)
+	world.menus.auto_pick = true
+	if not _check(RunSave.resume(world), "native_run_resume_after_process_restart"):
+		_finish()
+		return
+	# Same single explicit continuation action as existing offline smoke;
+	# no frame-by-frame force-close/unpause or replacement of the native run.
+	world.menus.close()
+	get_tree().paused = false
+	world.autopilot = false
+	if not _check(world.running and world.heroes.size() == 1 and world.coop_classes.is_empty(), "native_resume_regular_roster_without_guest"):
+		_finish()
+		return
+	var encounter = Encounter.new()
+	add_child(encounter)
+	var wrong_snapshot: Dictionary = suspended.duplicate(true)
+	wrong_snapshot[Encounter.SNAPSHOT_KEY]["serial"] = 99
+	_check(not encounter.restore_guest(world, state, wrong_snapshot) and world.heroes.size() == 1, "wrong_run_serial_cannot_restore_guest")
+	if not _check(encounter.restore_guest(world, state, suspended), "restore_native_guest_after_restart"):
+		print("W45_NATIVE_QA REASON ", encounter.error_reason)
+		_finish()
+		return
+	var mira: Player = encounter.guest
+	var saved: Dictionary = transient["hero"]
+	_check(world.heroes.size() == 2 and world.coop_classes.is_empty() and mira.input is HeroInput.BotHero and mira.appearance.get("gender") == "f", "restored_guest_ai_identity_no_roster_change")
+	_check(mira.level == int(saved.get("level", -1)) and is_equal_approx(mira.hp, float(saved.get("offline_hp", -1))), "restored_guest_level_and_hp")
+	_check(not encounter.restore_guest(world, state, suspended) and world.heroes.size() == 2, "guest_restore_replay_rejected")
+	_check(not encounter._collect_bag(Quest.TOKENS[0]) and Quest.bags(state) == 1, "collected_bag_cannot_respawn")
+	# Start the remaining objective via proximity; only two uncollected
+	# bags return because all three native kills were already committed.
+	world.player.global_position = mira.global_position
+	encounter.interact()
+	if not _check(encounter.supply_started and encounter.supply_targets.is_empty() and encounter.supply_nodes.size() == 2 and not encounter.supply_nodes.has(Quest.TOKENS[0]), "restore_only_uncollected_bags_no_repeat_kills"):
+		print("W45_NATIVE_QA REASON ", encounter.error_reason)
+		_finish()
+		return
+	var restored: Dictionary = {}
 	for token in Quest.TOKENS.slice(1):
 		if not _check(encounter.supply_nodes.has(token), "remaining_bag_exists_" + token):
 			_finish()

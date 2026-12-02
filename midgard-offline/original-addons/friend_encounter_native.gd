@@ -10,6 +10,8 @@ const WAVE_SIZE := 3
 const TALK_RADIUS := 3.0
 const ENCOUNTER_META := "svv_w45_rescue_owner"
 const GUEST_META := "svv_w45_guest_job"
+const RUN_META := "svv_w45_run_serial"
+const SNAPSHOT_KEY := "svv_w45_guest"
 var world: World
 var state: Dictionary = {}
 var run_serial := 0
@@ -157,6 +159,72 @@ func begin(w: World, bonds: Dictionary, serial: int) -> bool:
 	action.hide()
 	return true
 
+# Called only after the native RunSave.resume has restored the normal party.
+# The snapshot stores the transient guest separately from offline_party.
+# Persistent quest evidence is authoritative; never restore old bag counts
+# from the adventure snapshot or turn a guest into a recruited companion.
+func restore_guest(w: World, bonds: Dictionary, snapshot: Dictionary) -> bool:
+	if _used or not _allowed(w) or get_tree().paused or not Bonds._valid(bonds):
+		return false
+	var block: Variant = snapshot.get(SNAPSHOT_KEY, {})
+	if not block is Dictionary or block.get("schema") != 1:
+		return false
+	var serial: int = int(block.get("serial", 0))
+	var hero_record: Variant = block.get("hero")
+	var status: String = str(Bonds.profile(bonds, JOB).get("status", ""))
+	var supplies: Dictionary = Quest.record(bonds)
+	if not Quest.active(bonds, serial) or status not in ["quest", "friend"] \
+		or supplies.is_empty() or bool(supplies.get("delivered", false)) != (status == "friend") \
+		or not hero_record is Dictionary or hero_record.get("class") != JOB \
+		or w.heroes.size() >= 4 or w.coop_classes.has(JOB):
+		return false
+	for h in w.heroes:
+		if is_instance_valid(h) and h != w.player and h.class_id == JOB:
+			return false
+	var saved_hp: Variant = hero_record.get("offline_hp")
+	var saved_downed: Variant = hero_record.get("offline_downed")
+	var saved_revive: Variant = hero_record.get("offline_revive_t")
+	if not (saved_hp is float or saved_hp is int) or not is_finite(float(saved_hp)) \
+		or float(saved_hp) < 0.0 or not saved_downed is bool \
+		or not (saved_revive is float or saved_revive is int) or not is_finite(float(saved_revive)) \
+		or float(saved_revive) < 0.0 or (not saved_downed and float(saved_hp) <= 0.0):
+		return false
+	_used = true
+	world = w
+	state = bonds
+	saved_state = bonds.duplicate(true)
+	run_serial = serial
+	last_roster = w.coop_classes.duplicate()
+	var count: int = w.heroes.size()
+	w.set_meta(GUEST_META, JOB)
+	w._add_party_hero(JOB, w.player.position)
+	w.remove_meta(GUEST_META)
+	if w.heroes.size() != count + 1:
+		return _fail("resume_guest_spawn_failed")
+	var candidate: Player = w.heroes.back()
+	if not is_instance_valid(candidate) or not candidate.input is HeroInput.BotHero or candidate.class_id != JOB:
+		return _fail("resume_guest_identity_failed")
+	# Reuse the actual native hero snapshot restore used by ordinary bots.
+	RunSave.apply_hero(w, hero_record, candidate, false)
+	candidate.downed = saved_downed
+	candidate.hp = 0.0 if candidate.downed else clampf(float(saved_hp), 1.0, candidate.max_hp)
+	candidate.revive_t = maxf(0.0, float(saved_revive))
+	if str(candidate.appearance.get("gender", "")) != "f" or w.coop_classes != last_roster:
+		return _fail("resume_guest_appearance_or_roster_failed")
+	guest = candidate
+	guest.set_meta(GUEST_META, JOB)
+	guest.set_meta("svv_bot_class", JOB)
+	w.set_meta(RUN_META, serial)
+	# Fresh cooldown prevents repeated reloads giving instant extra heals.
+	heal_cooldown = HEAL_INTERVAL
+	phase = "friend" if status == "friend" else "guest"
+	supply_started = false
+	prompt.text = "Mira: Chúng ta tiếp tục chuyến đi nhé!" if phase == "guest" else "Mira đang đồng hành cùng bạn. ♥ 2/10"
+	panel.show()
+	action.hide()
+	return true
+
+
 func _monster() -> String:
 	# Native table and stage data must both contain the proposed beginner mob.
 	# Never substitute a training dummy or an invented item/monster identifier.
@@ -284,6 +352,7 @@ func _join_guest() -> void:
 	if not Quest.start(state, run_serial) or not _persist():
 		_fail("quest_checkpoint_failed")
 		return
+	world.set_meta(RUN_META, run_serial)
 	phase = "guest"
 	npc.queue_free()
 	npc = null
@@ -536,6 +605,8 @@ func _process(delta: float) -> void:
 		if is_instance_valid(npc):
 			npc.queue_free()
 			npc = null
+		if is_instance_valid(world) and int(world.get_meta(RUN_META, 0)) == run_serial:
+			world.remove_meta(RUN_META)
 		phase = "ended"
 		panel.hide()
 		return
