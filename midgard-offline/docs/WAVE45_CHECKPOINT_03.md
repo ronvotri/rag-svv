@@ -41,3 +41,13 @@ This commit builds the next **disposable** slice:
 Next: verify native QA results, connect genuine run save/resume and
 safe guest reconstruction, then enable a single ordinary adventure
 route with Sổ tay Bạn bè and legacy-quest migration, only after gates.
+
+## Verification at 0fa8d2e
+
+- Rules run 46787199575, job 143140115867: SUCCESS. 71/71 authored
+  isolated Godot 4.7.2 checks, 2 stage parser tests. Includes 20 new
+  supply quest/transaction checks, not native gameplay results.
+- Native run 46787199617: three patch tests and pinned-input fetch passed;
+  actual native quest acceptance in progress at checkpoint. Do not infer
+  successful quest play or save/restart from isolated fixture results.
+- Release branch remains untouched. No export or deployment.
