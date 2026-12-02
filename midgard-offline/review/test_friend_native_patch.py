@@ -22,7 +22,8 @@ class NativeSlicePatch(unittest.TestCase):
 
     def test_appearance_is_scoped_and_copied(self):
         changed = MOD.patch_appearance("func setup():\n\tappearance = profile.look\n\t_build_visual()\n")
-        self.assertIn('if str(get_meta("svv_w45_guest_job", "")) == "acolyte":', changed)
+        self.assertIn('if svv_w45_guest in ["acolyte", "archer"]:', changed)
+        self.assertIn('SVVCompanionTown._resolved_look(svv_w45_guest)', changed)
         self.assertIn("appearance = appearance.duplicate(true)", changed)
         self.assertTrue(changed.endswith("\t_build_visual()\n"))
         with self.assertRaises(ValueError):

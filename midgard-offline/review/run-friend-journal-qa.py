@@ -29,7 +29,7 @@ def main():
         fixture.mkdir()
         (fixture / "project.godot").write_text(
             '[application]\nconfig/name="Wave45 journal fixture"\n[display]\nwindow/size/viewport_width=390\nwindow/size/viewport_height=700\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n', encoding="utf-8")
-        for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_journal"):
+        for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_journal", "friend_elowen_quest"):
             shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), fixture / (name + ".gd"))
         shutil.copyfile(ROOT / "review/friend-journal-fixture-qa.gd", fixture / "qa.gd")
         result = subprocess.run([str(godot), "--headless", "--path", str(fixture), "--script", "res://qa.gd"],

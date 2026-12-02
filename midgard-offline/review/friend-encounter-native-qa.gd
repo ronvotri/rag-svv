@@ -4,6 +4,8 @@ extends Node
 const Encounter = preload("res://addons/svv_offline/friend_encounter_native.gd")
 const Bonds = preload("res://addons/svv_offline/friend_bonds.gd")
 const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
+const Hunt = preload("res://addons/svv_offline/friend_elowen_quest.gd")
+const Elowen = preload("res://addons/svv_offline/friend_elowen_native.gd")
 var errors: Array[String] = []
 
 func _ready() -> void:
@@ -27,6 +29,9 @@ func _run() -> void:
 	if Save._name != "profile_offline_test" or not args.has("--offline-test") or not args.has("--friend-encounter-qa"):
 		_check(false, "isolated_flags")
 		_finish()
+		return
+	if args.has("--elowen-native-qa"):
+		await _elowen_leg("pay_cave" if args.has("--elowen-cave-qa") else "payon")
 		return
 	if args.has("--friend-journal-final-qa"):
 		await _journal_final()
@@ -462,6 +467,7 @@ func _journal_final() -> void:
 		print("W45_NATIVE_QA ELOWEN_LEG ", JSON.stringify({"stage":stage_id,"map":str(native_stage.get("map","")),"unlock":str(native_stage.get("unlock","")),"spawn_candidates":ordinary,"scope":"ordinary stage spawn table; no objective or recruitment"}))
 		var expected_map: String = "pay_fild07" if stage_id == "payon" else "pay_dun04"
 		_check(str(native_stage.get("map","")) == expected_map and not ordinary.is_empty(), "elowen_native_spawn_contract_" + stage_id)
+	_check(Hunt.native_contract(GameData.STAGES, GameData.MONSTERS), "elowen_exact_native_quest_targets")
 	Save.flush()
 	_finish()
 
@@ -473,6 +479,25 @@ func _check_preparation_captions(w: World) -> void:
 	var before: Dictionary = Save.data.duplicate(true)
 	w.menus.show_server_select("mage")
 	await _wait(0.4)
+	var visible_grid: Dictionary = {}
+	var visible_previews: Array[String] = []
+	var screen_scripts: Array[String] = []
+	for node in w.menus.find_children("*", "Control", true, false):
+		if not node.is_visible_in_tree():
+			continue
+		if node.has_meta("svv_friend_grid_counters"):
+			visible_grid.merge(node.get_meta("svv_friend_grid_counters"), true)
+		if node.name == "SVVFriendPreviewCaption":
+			visible_previews.append(str(node.get_meta("svv_friend_stage", "")))
+		var script: Script = node.get_script()
+		if script != null and not screen_scripts.has(script.resource_path):
+			screen_scripts.append(script.resource_path)
+	print("W45_NATIVE_QA SELECTOR ", JSON.stringify({"grid":visible_grid,"previews":visible_previews,"visible_script_paths":screen_scripts.slice(0,30)}))
+	# Report real route coverage separately: a different native picker may
+	# delegate to another custom Control; never claim a draw hook is visible
+	# merely because its source compiled.
+	if not visible_grid.is_empty():
+		_check(visible_grid.get("prontera") == "Bạn 1/2" and visible_grid.get("payon") == "Bạn 0/2", "native_selector_drawn_correct_counters")
 	for stage in ["prontera", "payon"]:
 		w.menus.show_prep(stage)
 		await _wait(0.3)
@@ -506,3 +531,72 @@ func _check_preparation_captions(w: World) -> void:
 		Save.setting(Quest.LEGACY_FRIENDS, []) == before.get("settings", {}).get(Quest.LEGACY_FRIENDS, []),
 		"native_prep_read_only_relationship")
 	w.menus.close()
+
+
+func _elowen_leg(stage: String) -> void:
+	# Separate QA disk profile: direct map startup, not proof of completing
+	# native unlock requirements. No stage-clear flag or enemy HP is edited.
+	RunSave.clear()
+	Save.set_setting("privacy_seen", true)
+	Save.set_setting("onboarded", true)
+	var start: Dictionary = Bonds.migrate(Save.setting(Quest.KEY, {}), Save.setting(Quest.LEGACY_FRIENDS, []))
+	var leg: int = 1 if stage == "payon" else 2
+	if not _check(Hunt.stage_for(start) == stage and (leg == 1 or Hunt.record(start).get("chapter") == 1), "elowen_disk_chapter_" + stage):
+		_finish()
+		return
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await _wait(0.8)
+	w.enter_town("mage")
+	await _wait(0.5)
+	w.menus.auto_pick = true
+	w.coop_classes.clear()
+	w.training = false
+	w.festival_mode = false
+	w.set_stage(stage)
+	w.start_run("mage")
+	var deadline: int = Time.get_ticks_msec() + 25000
+	while Time.get_ticks_msec() < deadline and (not w.running or not is_instance_valid(w.player) or w.map == null or get_tree().paused):
+		await get_tree().process_frame
+	if not _check(w.running and is_instance_valid(w.player) and w.map != null and str(w.stage_id) == stage and not get_tree().paused, "elowen_real_adventure_" + stage):
+		_finish()
+		return
+	print("W45_NATIVE_QA ELOWEN_MAP_FIXTURE ", JSON.stringify({"stage":stage,"native_unlocked":w.is_stage_unlocked(stage),"direct":true}))
+	w.autopilot = false
+	var encounter = Elowen.new()
+	add_child(encounter)
+	if not _check(encounter.begin(w, leg, true), "elowen_native_encounter_" + stage):
+		print("W45_NATIVE_QA REASON ", encounter.reason)
+		_finish()
+		return
+	_check(is_instance_valid(encounter.npc) and encounter.npc.sprite.texture != null and str(encounter.npc.get_meta("svv_friend_head", "")).begins_with("head_f_"), "elowen_native_sprite_" + stage)
+	encounter.interact()
+	_check(encounter.phase == "waiting", "elowen_distant_interaction_" + stage)
+	w.player.global_position = encounter.point
+	encounter.interact()
+	if not _check(encounter.phase == "hunt" and encounter.targets.size() == 3 and is_instance_valid(encounter.guest) and w.heroes.size() == 2, "elowen_guest_and_targets_" + stage):
+		print("W45_NATIVE_QA REASON ", encounter.reason)
+		_finish()
+		return
+	var look: Dictionary = SVVCompanionTown._resolved_look("archer")
+	_check(encounter.guest.input is HeroInput.BotHero and encounter.guest.appearance.get("gender") == "f" and int(encounter.guest.appearance.get("hair", -1)) == int(look.get("hair", -2)), "elowen_guest_native_identity_" + stage)
+	_check(not Save.setting(Quest.LEGACY_FRIENDS, []).has("archer") and Save.setting("svv_offline_party", []).is_empty() and w.coop_classes.is_empty(), "elowen_guest_not_friend_" + stage)
+	w.autopilot = true
+	Engine.time_scale = 2.0
+	deadline = Time.get_ticks_msec() + 100000
+	while Time.get_ticks_msec() < deadline and encounter.phase == "hunt" and not Hunt.ready(encounter.state, leg, stage) and w.running and not w.player.downed:
+		await get_tree().process_frame
+	Engine.time_scale = 1.0
+	w.autopilot = false
+	if not _check(Hunt.ready(encounter.state, leg, stage) and encounter.targets.is_empty(), "elowen_real_native_kills_" + stage):
+		print("W45_NATIVE_QA REASON ", encounter.reason, " phase=", encounter.phase, " remaining=", Hunt.remaining(encounter.state))
+		_finish()
+		return
+	w.player.global_position = encounter.guest.global_position
+	encounter.interact()
+	_check(encounter.phase == "chapter_done" and Hunt.record(encounter.state).get("chapter") == leg, "elowen_turn_in_" + stage)
+	var legacy: Array = Save.setting(Quest.LEGACY_FRIENDS, [])
+	_check(legacy.has("archer") == (leg == 2) and Bonds.hearts(encounter.state, "archer") == leg and Save.setting("svv_offline_party", []).is_empty(), "elowen_correct_friend_boundary_" + stage)
+	_check(Hunt.record(Save.setting(Quest.KEY, {})).get("chapter") == leg, "elowen_persistent_chapter_" + stage)
+	Save.flush()
+	_finish()

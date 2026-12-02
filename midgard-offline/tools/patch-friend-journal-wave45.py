@@ -126,6 +126,12 @@ func journal_stage_caption(stage: String) -> String:
 	return Journal.stage_caption(_journal_rows(), stage)
 
 
+func journal_grid_caption(stage: String) -> String:
+	if not _journal_enabled():
+		return ""
+	return Journal.grid_caption(_journal_rows(), stage)
+
+
 func journal_controller_targets(native_targets: Array) -> Array[Control]:
 	return Journal.controller_targets(panel, native_targets)
 
@@ -222,6 +228,68 @@ def transform_preparation(source):
     return source[:start] + body + source[stop:]
 
 
+def transform_selector(source):
+    """Use the audited native custom-drawn stage rows, preserving route and lock logic."""
+    import re
+    header = re.search(r"(?m)^func _draw\([^\n]*\)[^\n]*:\s*\n", source)
+    if not header or "svv_friend_grid_counters" in source:
+        raise ValueError("Native selector draw contract changed")
+    end = re.search(r"(?m)^(?:static )?func ", source[header.end():])
+    stop = header.end() + end.start() if end else len(source)
+    body = source[header.end():stop]
+    title = "\t\tdraw_string(_font_bold, Vector2(10, y + 10), stage_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, color)\n"
+    info = "\t\tdraw_string(_font, Vector2(10, y + 10), info, HORIZONTAL_ALIGNMENT_RIGHT, SIZE.x - 20, 9, color)\n"
+    loop = "\tfor i in _ids.size():\n"
+    if any(body.count(anchor) != 1 for anchor in (title, info, loop)) or "GameData.STAGES[id]" not in body:
+        raise ValueError("Audited selector row anchors changed")
+    body = body.replace(loop, "\tvar svv_friend_grid_counters: Dictionary = {}\n" + loop, 1)
+    body = body.replace(title, "", 1)
+    addition = '''		var svv_counter: String = SVVAssistant.journal_grid_caption(id)
+		var svv_info_width: float = _font.get_string_size(info, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+		var svv_left: float = maxf(0.0, SIZE.x - 24.0 - svv_info_width)
+		var svv_count_width: float = _font.get_string_size(svv_counter, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+		if not svv_counter.is_empty() and svv_left > svv_count_width + 34.0:
+			var svv_title_width: float = minf(_font_bold.get_string_size(stage_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x, svv_left - svv_count_width - 6.0)
+			draw_string(_font_bold, Vector2(10, y + 10), stage_name, HORIZONTAL_ALIGNMENT_LEFT, svv_title_width, 10, color)
+			draw_string(_font, Vector2(16.0 + svv_title_width, y + 10), svv_counter, HORIZONTAL_ALIGNMENT_LEFT, svv_count_width + 1.0, 9, color)
+			svv_friend_grid_counters[id] = svv_counter
+		else:
+			draw_string(_font_bold, Vector2(10, y + 10), stage_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, color)
+'''
+    body = body.replace(info, addition + info, 1)
+    anchor = "\tvar sel: Dictionary = GameData.STAGES[_ids[selected]]\n"
+    body = replace_once(body, anchor, '\tset_meta("svv_friend_grid_counters", svv_friend_grid_counters)\n' + anchor)
+    return source[:header.end()] + body + source[stop:]
+
+
+def transform_preview(source):
+    """Full counter on the actual stage preview, independent of narrow rows."""
+    import re
+    header = re.search(r"(?m)^func show_stage\(id\s*:\s*String[^\n]*\)[^\n]*:\s*\n", source)
+    if not header or "SVVFriendPreviewCaption" in source:
+        raise ValueError("Stage preview contract changed")
+    end = re.search(r"(?m)^(?:static )?func ", source[header.end():])
+    stop = header.end() + end.start() if end else len(source)
+    body = source[header.end():stop]
+    anchor = "\t_content.add_child(head)\n"
+    if "GameData.STAGES[id]" not in body:
+        raise ValueError("Stage preview uses different data")
+    addition = '''	var svv_preview_caption: String = SVVAssistant.journal_stage_caption(id)
+	if not svv_preview_caption.is_empty():
+		var svv_preview := Label.new()
+		svv_preview.name = "SVVFriendPreviewCaption"
+		svv_preview.text = svv_preview_caption
+		svv_preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		svv_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		svv_preview.add_theme_font_size_override("font_size", 12)
+		svv_preview.add_theme_color_override("font_color", UiKit.MUTED)
+		svv_preview.set_meta("svv_friend_stage", id)
+		_content.add_child(svv_preview)
+'''
+    body = replace_once(body, anchor, anchor + addition)
+    return source[:header.end()] + body + source[stop:]
+
+
 def install(project):
     project = Path(project).resolve()
     if "work" not in project.parts or not (project / "project.godot").is_file():
@@ -233,8 +301,14 @@ def install(project):
     prepared = transform_preparation(menus.read_text(encoding="utf-8"))
     access = addon / "ui_accessibility.gd"
     accessible = transform_accessibility(access.read_text(encoding="utf-8"))
-    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_journal"):
+    selector = project / "scripts/ui/ro_server_select.gd"
+    selected = transform_selector(selector.read_text(encoding="utf-8"))
+    preview = project / "scripts/ui/stage_preview.gd"
+    previewed = transform_preview(preview.read_text(encoding="utf-8"))
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_journal", "friend_elowen_quest"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     assistant.write_text(changed, encoding="utf-8", newline="\n")
     menus.write_text(prepared, encoding="utf-8", newline="\n")
     access.write_text(accessible, encoding="utf-8", newline="\n")
+    selector.write_text(selected, encoding="utf-8", newline="\n")
+    preview.write_text(previewed, encoding="utf-8", newline="\n")

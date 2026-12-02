@@ -3,6 +3,7 @@ const Bonds = preload("friend_bonds.gd")
 const Catalog = preload("friend_encounter_catalog.gd")
 const Quest = preload("friend_mira_quest.gd")
 const Journal = preload("friend_journal.gd")
+const Hunt = preload("friend_elowen_quest.gd")
 var errors := 0
 var checks := 0
 var selected := ""
@@ -147,5 +148,53 @@ func _run() -> void:
 	_check(Journal.controller_targets(panel, []).size() == 2, "controller_targets_fallback_to_real_buttons")
 	panel.hide()
 	_check(Journal.controller_targets(panel, [button]).is_empty(), "controller_targets_hidden_modal_empty")
+	_check(Journal.grid_caption(rows, "payon") == "Bạn 0/2" and Journal.grid_caption(rows, "unknown").is_empty(), "compact_map_counter")
+	_test_elowen()
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
+
+
+func _test_elowen() -> void:
+	var state := Bonds.migrate({}, ["acolyte"])
+	var initial := state.duplicate(true)
+	_check(not Hunt.begin(state, 1, "pay_cave", true) and not Hunt.begin(state, 1, "payon", false) and state == initial, "elowen_wrong_or_locked_map_rejected")
+	_check(Hunt.begin(state, 1, "payon", true) and Bonds.hearts(state, Hunt.JOB) == 0, "elowen_begin_not_meeting")
+	_check(not Hunt.kill(state, 1, "payon", "forest_wolf_1", "wolf") and not Hunt.turn_in(state, 1, "payon"), "elowen_no_kill_before_meeting")
+	_check(Hunt.meet(state, 1, "payon") and Bonds.hearts(state, Hunt.JOB) == 1, "elowen_meet_one_heart")
+	_check(not Hunt.kill(state, 1, "payon", "forest_wolf_1", "spore") and not Hunt.kill(state, 2, "payon", "forest_wolf_1", "wolf"), "elowen_wrong_monster_or_serial")
+	_check(Hunt.kill(state, 1, "payon", "forest_wolf_1", "wolf") and not Hunt.kill(state, 1, "payon", "forest_wolf_1", "wolf"), "elowen_unique_kill")
+	_check(Hunt.abandon(state, 1, "payon") and Hunt.remaining(state).size() == 2 and not Hunt.begin(state, 1, "payon", true), "elowen_abandon_keeps_kills_blocks_replay")
+	_check(Hunt.begin(state, 2, "payon", true) and Hunt.meet(state, 2, "payon"), "elowen_resume_next_forest_run")
+	for token in Hunt.remaining(state):
+		_check(Hunt.kill(state, 2, "payon", token, Hunt.TARGETS[0][token]), "elowen_forest_" + str(token))
+	_check(Hunt.turn_in(state, 2, "payon") and Hunt.stage_for(state) == "pay_cave" and Bonds.hearts(state, Hunt.JOB) == 1 and Bonds.profile(state, Hunt.JOB).status == "quest", "elowen_forest_not_recruited")
+	_check(not Hunt.begin(state, 3, "payon", true) and not Hunt.begin(state, 2, "pay_cave", true), "elowen_second_leg_requires_new_correct_run")
+	var save := {"settings":{Quest.KEY:state, Quest.LEGACY_FRIENDS:["acolyte"], "svv_offline_party":["acolyte"], "other":42}, "other_root":true}
+	var old := state.duplicate(true)
+	var receipt := Hunt.plan(save, state, "begin", 3, "pay_cave", true)
+	_check(receipt.get("ok", false) and save.settings[Quest.KEY] == old and receipt.profile.settings.svv_offline_party == ["acolyte"], "elowen_plan_read_only")
+	if not receipt.get("ok", false):
+		return
+	save = receipt.profile
+	state = receipt.state
+	_check(not Hunt.plan(save, old, "meet", 3, "pay_cave", true).get("ok", false), "elowen_stale_checkpoint_rejected")
+	receipt = Hunt.plan(save, state, "meet", 3, "pay_cave", true)
+	if not _check(receipt.get("ok", false), "elowen_second_meeting"):
+		return
+	save = receipt.profile
+	state = receipt.state
+	_check(not Hunt.plan(save, state, "turn_in", 3, "pay_cave", true).get("ok", false), "elowen_no_early_recruit")
+	for token in Hunt.remaining(state):
+		receipt = Hunt.plan(save, state, "kill", 3, "pay_cave", true, token, Hunt.TARGETS[1][token])
+		if not _check(receipt.get("ok", false), "elowen_cave_" + str(token)):
+			return
+		save = receipt.profile
+		state = receipt.state
+	receipt = Hunt.plan(save, state, "turn_in", 3, "pay_cave", true)
+	if not _check(receipt.get("ok", false), "elowen_second_turn_in"):
+		return
+	_check(receipt.profile.settings[Quest.LEGACY_FRIENDS] == ["acolyte", "archer"] and receipt.profile.settings.svv_offline_party == ["acolyte"] and receipt.profile.settings.other == 42 and receipt.profile.other_root and Bonds.hearts(receipt.state, Hunt.JOB) == 2, "elowen_atomic_recruit_preserves_mira_party")
+	_check(not Hunt.plan(receipt.profile, receipt.state, "turn_in", 3, "pay_cave", true).get("ok", false), "elowen_no_duplicate_recruit")
+	var corrupt: Dictionary = receipt.state.duplicate(true)
+	corrupt[Hunt.KEY]["chapter"] = 1.5
+	_check(Hunt.record(corrupt).is_empty(), "elowen_corrupt_record_rejected")

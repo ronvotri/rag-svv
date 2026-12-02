@@ -43,6 +43,39 @@ class JournalIntegration(unittest.TestCase):
         with self.assertRaises(ValueError):
             MOD.transform_accessibility(result)
 
+    def test_native_selector_uses_audited_draw_rows(self):
+        source = '''func _draw():
+	for i in _ids.size():
+		var id: String = _ids[i]
+		var st: Dictionary = GameData.STAGES[id]
+		draw_string(_font_bold, Vector2(10, y + 10), stage_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, color)
+		draw_string(_font, Vector2(10, y + 10), info, HORIZONTAL_ALIGNMENT_RIGHT, SIZE.x - 20, 9, color)
+	var sel: Dictionary = GameData.STAGES[_ids[selected]]
+func _input(event):
+	pass
+'''
+        changed = MOD.transform_selector(source)
+        self.assertIn("SVVAssistant.journal_grid_caption(id)", changed)
+        self.assertIn("svv_left > svv_count_width + 34.0", changed)
+        self.assertEqual(source.split("func _input")[1], changed.split("func _input")[1])
+        with self.assertRaises(ValueError):
+            MOD.transform_selector(changed)
+        with self.assertRaises(ValueError):
+            MOD.transform_selector(source.replace("stage_name, HORIZONTAL", "other_name, HORIZONTAL"))
+
+    def test_preview_hook_is_read_only(self):
+        source = '''func show_stage(id: String, celebrate = false):
+	var st: Dictionary = GameData.STAGES[id]
+	_content.add_child(head)
+func unrelated():
+	_content.add_child(head)
+'''
+        changed = MOD.transform_preview(source)
+        self.assertIn('svv_preview.name = "SVVFriendPreviewCaption"', changed)
+        self.assertEqual(source.split("func unrelated")[1], changed.split("func unrelated")[1])
+        with self.assertRaises(ValueError):
+            MOD.transform_preview(changed)
+
     def test_preparation_hook_scoped_to_real_stage_function(self):
         source = ('func show_prep(stage_id: String) -> void:\n'
                   '\tvar st: Dictionary = GameData.STAGES[stage_id]\n'

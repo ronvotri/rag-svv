@@ -32,8 +32,9 @@ def patch_appearance(source):
     if source.count(anchor) != 1 or MARK in source:
         raise ValueError("Native appearance assignment changed or already patched")
     addition = (
-        '\tif str(get_meta("svv_w45_guest_job", "")) == "acolyte":\n'
-        '\t\tvar svv_w45_identity: Dictionary = SVVCompanionTown._resolved_look("acolyte")\n'
+        '\tvar svv_w45_guest: String = str(get_meta("svv_w45_guest_job", ""))\n'
+        '\tif svv_w45_guest in ["acolyte", "archer"]:\n'
+        '\t\tvar svv_w45_identity: Dictionary = SVVCompanionTown._resolved_look(svv_w45_guest)\n'
         '\t\tif not svv_w45_identity.is_empty():\n'
         '\t\t\tappearance = appearance.duplicate(true)\n'
         '\t\t\tfor svv_w45_key in ["gender", "hair", "hair_color", "cloth"]:\n'
@@ -84,7 +85,7 @@ def install(project):
     for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy), (run_save, new_run_save)]:
         path.write_text(content, encoding="utf-8", newline="\n")
     addon = project / "addons/svv_offline"
-    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native"):
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     shutil.copyfile(ROOT / "review/friend-encounter-native-qa.gd", addon / "qa/friend_encounter_native_qa.gd")
     (addon / "qa/friend_encounter_native_qa.tscn").write_text(

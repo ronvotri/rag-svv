@@ -4,6 +4,7 @@ extends RefCounted
 const Bonds = preload("friend_bonds.gd")
 const Catalog = preload("friend_encounter_catalog.gd")
 const Quest = preload("friend_mira_quest.gd")
+const Hunt = preload("friend_elowen_quest.gd")
 
 static func legacy_pending(quests: Dictionary, job: String) -> bool:
 	var row: Variant = quests.get(job, {})
@@ -88,6 +89,8 @@ static func entry(job: String, profile: Dictionary, job_label: String, bonds: Di
 			int(progress.get("kills", 0)), int(profile.get("kills", 0)), int(progress.get("runs", 0)), int(profile.get("runs", 0))]
 	elif not recruited and status == "quest" and job == Quest.JOB and not Quest.record(bonds).is_empty():
 		detail = "Tiếp tế cho Mira\nHạ quái: %d/3 · Túi tiếp tế: %d/3\nGặp Mira để giao đủ túi tiếp tế." % [Quest.kills(bonds), Quest.bags(bonds)]
+	elif not recruited and job == Hunt.JOB and status in ["met", "quest"] and not Hunt.detail(bonds).is_empty():
+		detail = Hunt.detail(bonds)
 	elif not recruited and status == "met":
 		detail = "Tìm lại nhân vật để tiếp tục câu chuyện."
 	elif recruited:
@@ -141,6 +144,11 @@ static func stage_caption(entries: Array, stage: String) -> String:
 	if planned > 0:
 		text += "\n%d nhân vật chưa mở sự kiện" % planned
 	return text
+
+
+static func grid_caption(entries: Array, stage: String) -> String:
+	var count := map_counts(entries, stage)
+	return "Bạn %d/%d" % [count.friends, count.total] if count.total > 0 else ""
 
 
 static func hearts_text(value: int) -> String:

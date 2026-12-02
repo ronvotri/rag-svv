@@ -28,7 +28,7 @@ def main():
     pin = json.loads((ROOT / "review/upstream-0.2.13-update.json").read_text())["observed_merged_pck"]
     if pck.stat().st_size != pin["size"] or cloud.digest(pck) != pin["sha256"]:
         raise ValueError("Native QA PCK checksum mismatch")
-    report = {"scope": "disposable native Mira encounter and journal; not export or manual play",
+    report = {"scope": "disposable native Mira and Elowen encounter, journal and direct map probes; not export, unlock progression or manual play",
               "source_hash_matched": True, "stage": "prepare", "markers": [],
               "native_encounter_passed": False, "deployed": False}
     report_path = ROOT / "work/wave45-native-qa.json"
@@ -95,7 +95,14 @@ def main():
             report["runtime_script_errors"] = 0
             report["processes"] = []
             for phase, extra in [("native_suspend", []), ("native_restart_resume", ["--friend-resume-qa"]),
-                                 ("native_recruited_journal", ["--friend-journal-final-qa"])]:
+                                 ("native_recruited_journal", ["--friend-journal-final-qa"]),
+                                 ("elowen_forest", ["--elowen-native-qa", "--elowen-direct-map-fixture"]),
+                                 ("elowen_cave", ["--elowen-native-qa", "--elowen-direct-map-fixture", "--elowen-cave-qa"])]:
+                if phase.startswith("elowen_"):
+                    for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+                        location = work / "elowen-profile" / key.lower()
+                        location.mkdir(parents=True, exist_ok=True)
+                        env[key] = str(location)
                 report["stage"] = phase
                 result = run(["res://addons/svv_offline/qa/friend_encounter_native_qa.tscn", "--",
                               "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)
@@ -131,7 +138,10 @@ def main():
                         "native_prep_correct_stage_payon", "native_prep_counts_payon",
                         "native_training_teleporter_no_friend_caption", "native_prep_read_only_relationship",
                         "elowen_payon_native_monster_candidates",
-                        "elowen_native_female_composed_asset"]
+                        "elowen_native_female_composed_asset", "elowen_exact_native_quest_targets",
+                        "elowen_real_native_kills_payon", "elowen_real_native_kills_pay_cave",
+                        "elowen_correct_friend_boundary_payon", "elowen_correct_friend_boundary_pay_cave",
+                        "elowen_disk_chapter_pay_cave", "elowen_persistent_chapter_pay_cave"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")
             report["native_encounter_passed"] = True
