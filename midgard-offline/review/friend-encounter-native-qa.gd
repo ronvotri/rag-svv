@@ -712,6 +712,15 @@ func _elowen_resume() -> void:
 	_finish()
 
 
+# Object.get accepts only the property name. Dictionary.get may also take
+# a default. Keep these APIs distinct and validate the retrieved payload.
+func _runtime_decision(runtime: Node) -> Dictionary:
+	if not is_instance_valid(runtime):
+		return {}
+	var value: Variant = runtime.get("decision")
+	return value if value is Dictionary else {}
+
+
 func _wait_schedule_runtime(w: World) -> Node:
 	var deadline: int = Time.get_ticks_msec() + 25000
 	while Time.get_ticks_msec() < deadline:
@@ -746,7 +755,7 @@ func _schedule_native(resume: bool) -> void:
 		w.menus.close()
 		get_tree().paused = false
 		var runtime: Node = await _wait_schedule_runtime(w)
-		if not _check(is_instance_valid(runtime) and runtime.get("status") == "existing" and Quest.same(runtime.get("decision"), old), "schedule_native_resume_same_decision"):
+		if not _check(is_instance_valid(runtime) and runtime.get("status") == "existing" and Quest.same(_runtime_decision(runtime), old), "schedule_native_resume_same_decision"):
 			_finish()
 			return
 		var adapter: Node = runtime.get("adapter")
@@ -763,7 +772,7 @@ func _schedule_native(resume: bool) -> void:
 		w.set_stage("prontera")
 		w.start_run("mage")
 		runtime = await _wait_schedule_runtime(w)
-		_check(is_instance_valid(runtime) and runtime.get("status") == "new" and int(runtime.get("decision", {}).get("serial", 0)) == 2 and runtime.get("decision", {}).get("job") == "acolyte", "schedule_native_new_adventure_next_serial")
+		_check(is_instance_valid(runtime) and runtime.get("status") == "new" and int(_runtime_decision(runtime).get("serial", 0)) == 2 and _runtime_decision(runtime).get("job") == "acolyte", "schedule_native_new_adventure_next_serial")
 		Save.flush()
 		_finish()
 		return
@@ -779,7 +788,7 @@ func _schedule_native(resume: bool) -> void:
 	w.set_stage("prontera")
 	w.start_run("mage")
 	var runtime: Node = await _wait_schedule_runtime(w)
-	if not _check(is_instance_valid(runtime) and runtime.get("status") == "new" and runtime.get("decision", {}).get("job") == "acolyte", "schedule_native_start_automatically_spawns"):
+	if not _check(is_instance_valid(runtime) and runtime.get("status") == "new" and _runtime_decision(runtime).get("job") == "acolyte", "schedule_native_start_automatically_spawns"):
 		if is_instance_valid(runtime):
 			print("W45_NATIVE_QA REASON ", runtime.get("reason"))
 		_finish()
@@ -790,6 +799,6 @@ func _schedule_native(resume: bool) -> void:
 	_check(Bonds.hearts(state, "acolyte") == 0 and state["active_run"].get("scheduler_version") == 1 and int(state["active_run"].get("serial", 0)) == 1, "schedule_native_persisted_before_meeting")
 	w.autopilot = false
 	if _check(RunSave.save(w), "schedule_native_waiting_suspend"):
-		_check(Quest.same(RunSave.info().get(SCHEDULE_SNAPSHOT_KEY, {}), runtime.get("decision")), "schedule_native_snapshot_durable_decision")
+		_check(Quest.same(RunSave.info().get(SCHEDULE_SNAPSHOT_KEY, {}), _runtime_decision(runtime)), "schedule_native_snapshot_durable_decision")
 	Save.flush()
 	_finish()

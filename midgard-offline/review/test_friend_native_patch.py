@@ -82,6 +82,17 @@ static func other():
         self.assertIn("SCRIPT ERROR", result.stderr)
         self.assertIn("W45_QA_TIMEOUT", result.stderr)
 
+    def test_native_harness_object_get_is_not_dictionary_get(self):
+        import re
+        source = (PATH.parents[1] / "review/friend-encounter-native-qa.gd").read_text(encoding="utf-8")
+        # These are typed Godot Object/Node references. Unlike Dictionary.get,
+        # Object.get has exactly one argument, even when returning a Dictionary.
+        self.assertIsNone(re.search(r'\b(?:runtime|adapter|real_world_selector)\.get\(\s*"[^"]+"\s*,', source))
+        self.assertIn('var value: Variant = runtime.get("decision")', source)
+        self.assertIn('func _runtime_decision(runtime: Node) -> Dictionary:', source)
+        self.assertIn('value if value is Dictionary else {}', source)
+        self.assertIn('Quest.same(_runtime_decision(runtime), old)', source)
+
     def test_missing_party_anchor_rejected(self):
         with self.assertRaises(ValueError):
             MOD.patch_party("func _add_party_hero():\n\tpass\n")
