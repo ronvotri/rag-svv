@@ -44,3 +44,12 @@ Elowen is playable. No new asset or arbitrary monster IDs committed.
 
 Only disposable QA installer changed. No Web/PC/Android deploy or normal
 save changes. Wave44 and normal adventure auto-activation remain open.
+
+## W45-07 verified isolated result
+
+Commit c44d57f, run 46804371566: SUCCESS, 30/30 Godot fixture checks
+and 3 Python source-anchor tests. Added four missing-class portrait/
+party/quest safety tests. Native acceptance 46804371595 and extended
+selector audit 46804371604 still in progress when recorded; the new
+native preparation captions and exact eleven real portrait rows are
+not yet runtime verified. No deploy.
