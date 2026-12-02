@@ -23,7 +23,8 @@ def transform(source):
                           'const JournalBonds = preload("res://addons/svv_offline/friend_bonds.gd")\n'
                           'const JournalCatalog = preload("res://addons/svv_offline/friend_encounter_catalog.gd")\n'
                           'const JournalHunt = preload("res://addons/svv_offline/friend_elowen_quest.gd")\n'
-                          'const JournalResearch = preload("res://addons/svv_offline/friend_eira_quest.gd")\n')
+                          'const JournalResearch = preload("res://addons/svv_offline/friend_eira_quest.gd")\n'
+                          'const JournalRescue = preload("res://addons/svv_offline/friend_lumi_quest.gd")\n')
     source = replace_once(source, 'title.text = "Bằng hữu Midgard"', 'title.text = "Sổ tay Bạn bè"')
     source = replace_once(source, 'roster_heading.text = "Cư dân Midgard · chọn NPC để xem nhiệm vụ"',
                           'roster_heading.text = "Cư dân Midgard · nơi gặp và tình bạn"')
@@ -120,6 +121,11 @@ func _journal_rows() -> Array[Dictionary]:
 			enabled.append("archer")
 		if JournalResearch.native_contract(GameData.STAGES, GameData.MONSTERS):
 			enabled.append("mage")
+		# The journal can check equipped ownership in town. The runtime
+		# separately verifies that the real follower exists in the run.
+		var selected_pet: String = Save.active_pet()
+		if not selected_pet.is_empty() and Save.has_pet(selected_pet) and GameData.PETS.has(selected_pet) and JournalRescue.native_map_contract(GameData.STAGES, GameData.MONSTERS):
+			enabled.append("doram")
 	var rows: Array[Dictionary] = []
 	available_ids = Journal.roster_ids(GameData.CLASSES, FRIEND_PROFILES, unlocked, quests)
 	for job in available_ids:
@@ -349,7 +355,7 @@ def install(project):
     previewed = transform_preview(preview.read_text(encoding="utf-8"))
     world_selector = project / "scripts/ui/world_select.gd"
     world_selected = transform_world_selector(world_selector.read_text(encoding="utf-8"))
-    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_journal", "friend_elowen_quest", "friend_eira_quest"):
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_journal", "friend_elowen_quest", "friend_eira_quest", "friend_lumi_quest"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     assistant.write_text(changed, encoding="utf-8", newline="\n")
     menus.write_text(prepared, encoding="utf-8", newline="\n")

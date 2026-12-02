@@ -158,6 +158,7 @@ func _run() -> void:
 	_eira_rules(native, classes)
 	_lumi_rules(native, classes)
 	_eira_schedule_rules(native, classes)
+	_lumi_schedule_rules(native, classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -259,7 +260,7 @@ func _test_scheduler(native: Dictionary, classes: Dictionary) -> void:
 	profile = _schedule_profile(state, legacy)
 	ctx = _schedule_context(native, classes, "payon")
 	ctx["enabled_jobs"].append("doram")
-	_check(Scheduler.assignments(state, profile, ctx) == {"archer":"payon"}, "schedule_unimplemented_and_recruited_excluded")
+	_check(Scheduler.assignments(state, profile, ctx) == {"archer":"payon"}, "schedule_petless_doram_and_recruited_excluded")
 	var rejected := ctx.duplicate(true)
 	rejected["online"] = true
 	_check(not Scheduler.plan_start(profile, state, 1, rejected, 0, 0).get("ok", false), "schedule_online_rejected")
@@ -438,7 +439,7 @@ func _lumi_rules(native: Dictionary, classes: Dictionary) -> void:
 	var profile := _schedule_profile(state, ["swordsman"])
 	var ctx := _schedule_context(native, classes, "payon")
 	ctx["enabled_jobs"] = ["doram"]
-	_check(Scheduler.assignments(state, profile, ctx).is_empty(), "lumi_not_enabled_before_native_pet_audit")
+	_check(Scheduler.assignments(state, profile, ctx).is_empty(), "lumi_scheduler_missing_pet_excluded")
 	var hits := 0
 	for roll in range(100):
 		var copy: Dictionary = state.duplicate(true)
@@ -627,3 +628,99 @@ func _eira_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
 		return
 	var moved := Journal.entry("archer", {"name":"Elowen"}, "Cung Thủ", hunt_state, Catalog.resolve(native), [], [], {}, {}, ["archer"])
 	_check(moved.stage == "pay_cave" and moved.location == "Payon Cave" and Journal.map_counts([moved], "payon").total == 0 and Journal.map_counts([moved], "pay_cave").total == 1, "journal_elowen_destination_moves_without_duplicate")
+
+
+func _lumi_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	var ctx := _schedule_context(native, classes, "payon")
+	ctx["enabled_jobs"] = ["archer", "doram"]
+	ctx["run_serial"] = 1
+	var pet := {"verified_native":true,"pet_id":"fixture_pet","owned":true,"active":true,"alive":true,"serial":1,"stage":"payon"}
+	_check(Scheduler.assignments(state, profile, ctx) == {"archer":"payon"}, "lumi_scheduler_without_pet_preserves_archer")
+	var no_pet := Scheduler.plan_start(profile, state, 1, ctx, 99, 0)
+	_check(no_pet.get("ok", false) and no_pet.state.active_run.eligible_rarities == ["Normal"], "lumi_scheduler_no_pet_no_ultra_pity_eligibility")
+	var miss := Scheduler.plan_finish(no_pet.profile, no_pet.state, 1, "payon", true)
+	_check(miss.get("ok", false) and not miss.state.misses.payon.has("Ultra Rare"), "lumi_scheduler_no_pet_no_ultra_pity")
+	ctx["pet_evidence"] = pet
+	_check(Scheduler.assignments(state, profile, ctx).get("doram") == "payon", "lumi_scheduler_verified_pet_eligible")
+	var hits := {"doram":0,"archer":0,"":0}
+	for roll in range(100):
+		var draw := Scheduler.plan_start(profile, state, 1, ctx, roll, 0)
+		var job: String = str(draw.get("decision", {}).get("job", "invalid"))
+		if hits.has(job):
+			hits[job] += 1
+	_check(hits == {"doram":2,"archer":20,"":78}, "lumi_scheduler_disjoint_two_percent_preserves_archer")
+	var stale := ctx.duplicate(true)
+	stale["pet_evidence"]["serial"] = 99
+	_check(Scheduler.plan_start(profile, state, 1, stale, 0, 0).decision.job == "archer", "lumi_scheduler_stale_pet_serial_rejected")
+	var other_map := ctx.duplicate(true)
+	other_map["stage"] = "pay_cave"
+	_check(not Scheduler.assignments(state, profile, other_map).has("doram"), "lumi_scheduler_pet_wrong_map_rejected")
+	var duplicate := ctx.duplicate(true)
+	duplicate["hero_count"] = 2
+	duplicate["companion_jobs"] = ["doram"]
+	_check(not Scheduler.assignments(state, profile, duplicate).has("doram"), "lumi_scheduler_duplicate_guest_excluded")
+	_check(not Scheduler.assignments(state, _schedule_profile(state, [], {"doram":{"kills_at_start":0,"runs_at_start":0}}), ctx).has("doram"), "lumi_scheduler_legacy_pending_preserved")
+	var receipt := Scheduler.plan_start(profile, state, 1, ctx, 0, 0)
+	if not _check(receipt.get("ok", false) and receipt.decision.job == "doram" and receipt.state.has(Rescue.KEY) and receipt.state.active_run.scheduler_version == 1, "lumi_scheduler_selects_durable_quest"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var durable: Dictionary = receipt.decision.duplicate(true)
+	var missing := ctx.duplicate(true)
+	missing.erase("pet_evidence")
+	receipt = Scheduler.plan_start(profile, state, 1, missing, 99, 100)
+	_check(receipt.get("status") == "existing" and Quest.same(receipt.decision, durable), "lumi_scheduler_resume_never_rerolls_without_pet")
+	_check(not Rescue.plan(profile, state, "meet", 1, "payon", true, {}).get("ok", false), "lumi_scheduler_meet_still_requires_pet")
+	receipt = Rescue.plan(profile, state, "meet", 1, "payon", true, pet)
+	if not _check(receipt.get("ok", false) and Bonds.hearts(receipt.state, "doram") == 1, "lumi_scheduler_meet_adopts_run"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var info := {"name":"Lumi","rarity":"Ultra Rare","role":"Doram"}
+	var row := Journal.entry("doram", info, "Doram", state, Catalog.resolve(native), [], [], {}, {}, ctx.enabled_jobs)
+	_check(row.detail.contains("Thảo dược: 0/2") and row.detail.contains("Thú cưng cần đang đồng hành") and row.hearts == 1, "lumi_scheduler_journal_actual_progress")
+	receipt = Rescue.plan(profile, state, "collect", 1, "payon", true, pet, "lumi_herb_1")
+	if not _check(receipt.get("ok", false), "lumi_scheduler_collect"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Scheduler.plan_finish(profile, state, 1, "payon", false)
+	if not _check(receipt.get("ok", false) and receipt.state.misses.is_empty() and Rescue.remaining_herbs(receipt.state).size() == 1, "lumi_scheduler_abandon_keeps_progress_without_pity"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	pet["serial"] = 2
+	ctx["pet_evidence"] = pet
+	ctx["run_serial"] = 2
+	receipt = Scheduler.plan_start(profile, state, 2, ctx, 0, 0)
+	if not _check(receipt.get("ok", false) and receipt.decision.job == "doram" and Rescue.remaining_herbs(receipt.state).size() == 1, "lumi_scheduler_new_run_keeps_herb"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Rescue.plan(profile, state, "meet", 2, "payon", true, pet)
+	if not _check(receipt.get("ok", false), "lumi_scheduler_reencounter"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	for token in Rescue.remaining_targets(state):
+		receipt = Rescue.plan(profile, state, "kill", 2, "payon", true, pet, token, Rescue.TARGETS[token])
+		if not _check(receipt.get("ok", false), "lumi_scheduler_target_" + str(token)):
+			return
+		profile = receipt.profile
+		state = receipt.state
+	receipt = Rescue.plan(profile, state, "collect", 2, "payon", true, pet, "lumi_herb_2")
+	if not _check(receipt.get("ok", false), "lumi_scheduler_final_herb"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Rescue.plan(profile, state, "turn_in", 2, "payon", true, pet)
+	if not _check(receipt.get("ok", false) and receipt.profile.settings[Quest.LEGACY_FRIENDS].has("doram"), "lumi_scheduler_real_rule_recruitment"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(Scheduler.plan_finish(profile, state, 2, "payon", true).get("status") == "closed", "lumi_scheduler_no_double_finish")
+	_check(not Scheduler.assignments(state, profile, ctx).has("doram"), "lumi_scheduler_recruited_excluded")
+	row = Journal.entry("doram", info, "Doram", state, Catalog.resolve(native), ["doram"], [], {}, {}, ctx.enabled_jobs)
+	_check(row.detail.contains("Đã hoàn thành Cứu lấy Cục Bông.") and row.action == "party", "lumi_scheduler_journal_recruited_invitable")

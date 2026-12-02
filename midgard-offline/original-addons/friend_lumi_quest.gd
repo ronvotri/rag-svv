@@ -184,11 +184,15 @@ static func detail(state: Dictionary) -> String:
 	return "Cứu lấy Cục Bông · Payon Forest\nThú cưng cần đang đồng hành\nThảo dược: %d/2 · Quái nhiệm vụ: %d/3\nCùng Lumi cứu sinh vật bị thương." % [row["herbs"].size(), row["killed"].size()]
 
 
-# Direct-map native QA only. Pet evidence is obtained by the native adapter.
+# Managed scheduler or direct-map native QA. Pet evidence is obtained by the adapter.
 static func settle(save: Node, expected: Dictionary, event: String, serial: int, stage: String, eligible: bool, pet: Dictionary, token: String = "", monster: String = "") -> Dictionary:
 	var args := OS.get_cmdline_user_args()
-	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not args.has("--offline-test") or not args.has("--lumi-quest-native-qa") or not args.has("--lumi-direct-map-fixture"):
+	var managed: bool = args.has("--friend-schedule-qa") and args.has("--friend-encounter-qa")
+	var direct: bool = args.has("--lumi-quest-native-qa") and args.has("--lumi-direct-map-fixture")
+	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not args.has("--offline-test") or not (managed or direct):
 		return Mira.reject("isolated_lumi_profile_required")
+	if managed and (event in ["begin_fixture", "abandon"] or not active(expected, serial, stage, false) or expected["active_run"].get("scheduler_version") != 1):
+		return Mira.reject("managed_scheduler_owns_run")
 	var importer: Node = save.get_node_or_null("/root/SVVSaveManager")
 	if is_instance_valid(importer) and importer.get("import_in_progress") == true:
 		return Mira.reject("import_in_progress")

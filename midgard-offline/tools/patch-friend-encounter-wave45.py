@@ -39,7 +39,7 @@ def patch_appearance(source):
         '\t\t\tappearance = appearance.duplicate(true)\n'
         '\t\t\tfor svv_w45_key in ["gender", "hair", "hair_color", "cloth"]:\n'
         '\t\t\t\tappearance[svv_w45_key] = svv_w45_identity[svv_w45_key]\n'
-        '\telif svv_w45_guest == "doram" and OS.get_cmdline_user_args().has("--lumi-pet-native-qa"):\n'
+        '\telif svv_w45_guest == "doram" and (OS.get_cmdline_user_args().has("--lumi-pet-native-qa") or OS.get_cmdline_user_args().has("--friend-schedule-qa")):\n'
         '\t\tappearance = appearance.duplicate(true)\n'
         '\t\tappearance.merge({"gender":"f", "hair":1, "hair_color":0, "cloth":0}, true)\n'
     )

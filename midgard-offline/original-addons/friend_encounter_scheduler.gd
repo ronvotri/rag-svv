@@ -8,7 +8,8 @@ const Mira = preload("friend_mira_quest.gd")
 const Hunt = preload("friend_elowen_quest.gd")
 const KEY := "encounter_schedule_v1"
 const Research = preload("friend_eira_quest.gd")
-const IMPLEMENTED := ["acolyte", "archer", "mage"]
+const Rescue = preload("friend_lumi_quest.gd")
+const IMPLEMENTED := ["acolyte", "archer", "mage", "doram"]
 const OLD_QUESTS := "svv_friend_quests"
 
 static func _state(profile: Dictionary) -> Dictionary:
@@ -70,6 +71,17 @@ static func assignments(state: Dictionary, profile: Dictionary, context: Diction
 			if research.is_empty() or research.get("delivered", false) or (row.get("status") == "quest" and not state.has(Research.KEY)):
 				continue
 			result[job] = Research.STAGE
+		elif job == Rescue.JOB:
+			# Pet evidence belongs to this actual proposed run. No saved pet,
+			# summons, or arbitrary profile key substitutes for the follower.
+			var pet: Variant = context.get("pet_evidence", {})
+			var serial: int = int(context.get("run_serial", 0))
+			if not pet is Dictionary or not Rescue.pet_ready(pet, serial, stage):
+				continue
+			var rescue := Rescue.record(state)
+			if rescue.is_empty() or rescue.get("delivered", false) or (row.get("status") == "quest" and not state.has(Rescue.KEY)):
+				continue
+			result[job] = Rescue.STAGE
 	return result
 
 static func _receipt(profile: Dictionary, state: Dictionary, decision: Dictionary, status: String, changed: bool) -> Dictionary:
@@ -116,7 +128,10 @@ static func plan_start(profile: Dictionary, expected: Dictionary, serial: int, c
 		return _receipt(profile, state, old, "closed", false)
 	if serial <= int(state["last_run_serial"]):
 		return Mira.reject("stale_serial")
-	var chosen := Bonds.begin_run(state, serial, stage, assignments(state, profile, context), Catalog.allowed_stages(context["stages"]), roll, pick, true)
+	# Bind pet eligibility to the serial supplied by the scheduler caller.
+	var actual: Dictionary = context.duplicate(true)
+	actual["run_serial"] = serial
+	var chosen := Bonds.begin_run(state, serial, stage, assignments(state, profile, actual), Catalog.allowed_stages(context["stages"]), roll, pick, true)
 	if chosen.is_empty():
 		return Mira.reject("roll_rejected")
 	var job: String = str(chosen["job"])
@@ -132,6 +147,11 @@ static func plan_start(profile: Dictionary, expected: Dictionary, serial: int, c
 		if research.is_empty() or research.get("delivered", false):
 			return Mira.reject("invalid_research")
 		state[Research.KEY] = research
+	elif job == Rescue.JOB:
+		var rescue := Rescue.record(state)
+		if rescue.is_empty() or rescue.get("delivered", false):
+			return Mira.reject("invalid_rescue")
+		state[Rescue.KEY] = rescue
 	state["active_run"]["scheduler_version"] = 1
 	var decision := {"version":1, "serial":serial, "stage":stage, "job":job}
 	state[KEY] = decision
