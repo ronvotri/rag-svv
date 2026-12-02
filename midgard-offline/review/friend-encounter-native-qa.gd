@@ -3,6 +3,7 @@ extends Node
 ## the real combat engine. Never set enemy HP, invoke die(), or force victory.
 const Encounter = preload("res://addons/svv_offline/friend_encounter_native.gd")
 const Bonds = preload("res://addons/svv_offline/friend_bonds.gd")
+const Catalog = preload("res://addons/svv_offline/friend_encounter_catalog.gd")
 const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
 const Hunt = preload("res://addons/svv_offline/friend_elowen_quest.gd")
 const Elowen = preload("res://addons/svv_offline/friend_elowen_native.gd")
@@ -350,7 +351,7 @@ func _journal_inspect(w: World, expected: int) -> void:
 	var native_missing: Array[String] = []
 	var complete_atlas := true
 	for job in SVVAssistant.FRIEND_PROFILES:
-		if not GameData.CLASSES.has(job):
+		if not GameData.CLASSES.has(Catalog.native_job(str(job))):
 			native_missing.append(job)
 		if is_instance_valid(_journal_button(job)):
 			canonical.append(job)
@@ -363,6 +364,13 @@ func _journal_inspect(w: World, expected: int) -> void:
 			_check(unavailable.get("native_available") == false and unavailable.get("active") == false and SVVAssistant.friend_action.disabled, prefix + "missing_class_locked_" + job)
 		else:
 			_check(false, prefix + "missing_class_profile_absent_" + job)
+	# The canonical Nao profile is backed by the verified Super Novice
+	# class. Native availability does not imply quest activation/recruitment.
+	if _check(_journal_select("novice"), prefix + "native_select_nao"):
+		var nao: Dictionary = SVVAssistant._journal_selected()
+		_check(GameData.CLASSES.has("super_novice") and not GameData.CLASSES.has("novice") and nao.get("native_available") == true and nao.get("active") == false and nao.get("hidden") == true and SVVAssistant.friend_action.disabled, prefix + "nao_native_alias_available_event_locked")
+		SVVAssistant._friend_action_pressed()
+		_check(Save.setting("svv_friend_quests", {}) == before_quests and Save.setting(Quest.LEGACY_FRIENDS, []) == before_friends, prefix + "nao_unmet_no_menu_recruit")
 	if _check(_journal_select("archer"), prefix + "native_select_elowen"):
 		await _wait(0.15)
 		var elowen: Dictionary = SVVAssistant._journal_selected()

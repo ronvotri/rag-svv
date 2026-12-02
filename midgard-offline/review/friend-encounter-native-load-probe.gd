@@ -34,5 +34,24 @@ func _probe() -> void:
 		print("W45_LOAD_PROBE ", "PASS " if ok else "FAIL ", path)
 		if not ok:
 			errors += 1
+	if errors == 0:
+		_native_contract_report()
 	print("W45_LOAD_PROBE COMPLETE errors=", errors)
 	get_tree().quit(0 if errors == 0 else 1)
+
+
+func _native_contract_report() -> void:
+	var sn: Dictionary = GameData.CLASSES.get("super_novice", {})
+	var body: String = str(sn.get("body", ""))
+	var rows: Dictionary = {}
+	for sid in ["prontera", "orc", "pyramid", "mjolnir", "turtle", "niflheim"]:
+		var st: Dictionary = GameData.STAGES.get(sid, {})
+		var raw: Variant = st.get("spawns", [])
+		var serialized: String = JSON.stringify(raw)
+		var found: Dictionary = {}
+		for id in GameData.MONSTERS:
+			if serialized.contains('"' + str(id) + '"'):
+				var mob: Dictionary = GameData.MONSTERS[id]
+				found[id] = {"hp":mob.get("hp", mob.get("max_hp",0)), "boss":mob.get("boss",""), "mvp":mob.get("mvp",false)}
+		rows[sid] = {"map":st.get("map",""),"unlock":st.get("unlock",""),"spawn_type":typeof(raw),"spawn_monsters":found,"boss":st.get("boss","")}
+	print("W45_LOAD_PROBE CLASS_CONTRACT ", JSON.stringify({"native_job":"super_novice","body":body,"body_sprite":not body.is_empty() and RoAssets.has_sprite(body),"female_sprite":not body.is_empty() and RoAssets.has_sprite(body+"_f"),"weapon":sn.get("weapon",""),"maps":rows}))

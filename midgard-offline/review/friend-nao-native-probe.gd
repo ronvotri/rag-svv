@@ -64,10 +64,6 @@ func _run() -> void:
 	Save.set_setting("privacy_seen", true)
 	Save.set_setting("onboarded", true)
 	var state: Dictionary = Bonds.migrate(Save.setting(Quest.KEY, {}), Save.setting(Quest.LEGACY_FRIENDS, []))
-	# Log allowlisted native metadata before any Nao early exit. In the
-	# authored static parser, spawns were unresolved; this sees actual
-	# evaluated GameData values. No raw publisher source or save data.
-	_native_contract_report()
 	if not _check(Escort.native_contract(GameData.STAGES, GameData.CLASSES), "nao_native_map_class_contract"):
 		_finish()
 		return
@@ -115,7 +111,8 @@ func _run() -> void:
 		Save.flush()
 		Save.load_profile()
 		_check(Escort.record(Save.setting(Quest.KEY,{})).get("delivered") == true and Save.setting(Quest.LEGACY_FRIENDS, []).has("novice") and Save.setting("svv_offline_party",[]) == before_party, "nao_native_persistent_completion")
-		_check(RunSave.save(w) and Escort.snapshot_matches(encounter.state, RunSave.info(),"prontera"), "nao_native_completed_snapshot")
+		if _check(RunSave.save(w) and Escort.snapshot_matches(encounter.state, RunSave.info(),"prontera"), "nao_native_completed_snapshot"):
+			await _invite_recruited(w, before_party)
 	else:
 		if not _check(not RunSave.exists() and state["active_run"].is_empty(), "nao_native_fresh_profile"):
 			_finish()
@@ -164,18 +161,29 @@ func _run() -> void:
 	_finish()
 
 
-func _native_contract_report() -> void:
-	var sn: Dictionary = GameData.CLASSES.get(Escort.NATIVE_JOB, {})
-	var body: String = str(sn.get("body", ""))
-	var rows: Dictionary = {}
-	for sid in ["prontera", "orc", "pyramid", "mjolnir", "turtle", "niflheim"]:
-		var st: Dictionary = GameData.STAGES.get(sid, {})
-		var raw: Variant = st.get("spawns", [])
-		var serialized: String = JSON.stringify(raw)
-		var found: Dictionary = {}
-		for id in GameData.MONSTERS:
-			if serialized.contains('"' + str(id) + '"'):
-				var mob: Dictionary = GameData.MONSTERS[id]
-				found[id] = {"hp":mob.get("hp", mob.get("max_hp",0)), "boss":mob.get("boss",""), "mvp":mob.get("mvp",false)}
-		rows[sid] = {"map":st.get("map",""),"unlock":st.get("unlock",""),"spawn_type":typeof(raw),"spawn_monsters":found,"boss":st.get("boss","")}
-	print("W45_NATIVE_QA CLASS_CONTRACT ", JSON.stringify({"native_job":Escort.NATIVE_JOB,"body":body,"body_sprite":not body.is_empty() and RoAssets.has_sprite(body),"female_sprite":not body.is_empty() and RoAssets.has_sprite(body+"_f"),"weapon":sn.get("weapon",""),"maps":rows}))
+func _invite_recruited(w: World, before_party: Array) -> void:
+	# Third part of the native acceptance, only after real escort success.
+	# No fixture grant of friendship or use of a fake class.
+	RunSave.clear()
+	w.enter_town("mage")
+	await _wait(0.5)
+	w.menus.show_friends()
+	await _wait(0.3)
+	var button: Button = null
+	for child in SVVAssistant.friend_list.get_children():
+		if str(child.get_meta("friend_job", "")) == Escort.JOB:
+			button = child.get_meta("select_button", null) as Button
+			break
+	if not _check(SVVAssistant.panel.visible and is_instance_valid(button), "nao_native_recruited_journal_row"):
+		return
+	button.pressed.emit()
+	var row: Dictionary = SVVAssistant._journal_selected()
+	if not _check(row.get("native_available") == true and row.get("action") == "party" and int(row.get("hearts",0)) == 2 and not SVVAssistant.friend_action.disabled, "nao_native_recruited_invitable"):
+		return
+	SVVAssistant.friend_action.pressed.emit()
+	await _wait(0.2)
+	_check(Save.setting("svv_offline_party",[]) == [Escort.JOB] and w.coop_classes == [Escort.NATIVE_JOB] and SVVAssistant.friend_action.text == "Rời tổ đội", "nao_native_invite_canonical_save_actual_engine_id")
+	SVVAssistant.friend_action.pressed.emit()
+	await _wait(0.2)
+	_check(Save.setting("svv_offline_party",[]) == before_party and w.coop_classes.is_empty() and Save.setting(Quest.LEGACY_FRIENDS,[]).count(Escort.JOB) == 1, "nao_native_remove_preserves_friend")
+	SVVAssistant.back_button.pressed.emit()

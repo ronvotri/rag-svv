@@ -84,6 +84,20 @@ static func other():
         self.assertIn("SCRIPT ERROR", result.stderr)
         self.assertIn("W45_QA_TIMEOUT", result.stderr)
 
+    def test_native_groups_keep_dependent_resume_and_independent_failures(self):
+        runner_path = PATH.parents[1] / "review/run-friend-encounter-native-qa.py"
+        spec = importlib.util.spec_from_file_location("wave45_runner", runner_path)
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        self.assertEqual(runner.phase_group("nao_suspend"), runner.phase_group("nao_resume"))
+        self.assertEqual(runner.phase_group("native_suspend"), runner.phase_group("native_recruited_journal"))
+        self.assertNotEqual(runner.phase_group("nao_resume"), runner.phase_group("native_suspend"))
+        self.assertNotEqual(runner.phase_group("lumi_pet"), runner.phase_group("lumiquest_suspend"))
+        source = runner_path.read_text(encoding="utf-8")
+        self.assertIn('if group in failed_groups:', source)
+        self.assertIn('failed_groups.add(group)', source)
+        self.assertIn('if report["failed_phases"]:', source)
+
     def test_native_harness_object_get_is_not_dictionary_get(self):
         import re
         source = (PATH.parents[1] / "review/friend-encounter-native-qa.gd").read_text(encoding="utf-8")

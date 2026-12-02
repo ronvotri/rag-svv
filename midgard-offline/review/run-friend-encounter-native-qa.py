@@ -63,6 +63,12 @@ def diagnostics(output):
             "timed_out": "W45_QA_TIMEOUT" in output}
 
 
+def phase_group(phase):
+    # All stages that depend on the same saved adventure share a group.
+    # Failed groups cannot resume; independent groups still run.
+    return phase.split("_", 1)[0]
+
+
 def main():
     cloud = load("cloud-build-original")
     config = json.loads((ROOT / "config/cloud-tools.json").read_text())
@@ -70,7 +76,7 @@ def main():
     pin = json.loads((ROOT / "review/upstream-0.2.13-update.json").read_text())["observed_merged_pck"]
     if pck.stat().st_size != pin["size"] or cloud.digest(pck) != pin["sha256"]:
         raise ValueError("Native QA PCK checksum mismatch")
-    report = {"scope": "disposable native Mira and Elowen encounter, journal and direct map probes; not export, unlock progression or manual play",
+    report = {"scope": "disposable native friend encounter, journal, independent profile groups and map probes; not export, unlock progression or manual play",
               "source_hash_matched": True, "stage": "prepare", "markers": [],
               "native_encounter_passed": False, "deployed": False}
     report_path = ROOT / "work/wave45-native-qa.json"
@@ -146,6 +152,9 @@ def main():
             # Before rescue, after restart with partial quest, and after recruitment.
             report["runtime_script_errors"] = 0
             report["processes"] = []
+            report["failed_phases"] = []
+            report["skipped_phases"] = []
+            failed_groups = set()
             for phase, extra in [("native_suspend", []), ("native_restart_resume", ["--friend-resume-qa"]),
                                  ("native_recruited_journal", ["--friend-journal-final-qa"]),
                                  ("elowen_forest_suspend", ["--elowen-native-qa", "--elowen-direct-map-fixture", "--elowen-partial-spawn-fixture"]),
@@ -160,11 +169,15 @@ def main():
                                  ("lumiquest_resume", ["--lumi-pet-native-qa", "--lumi-quest-native-qa", "--lumi-direct-map-fixture", "--lumi-quest-resume-qa"]),
                                  ("nao_suspend", ["--nao-native-qa"]),
                                  ("nao_resume", ["--nao-native-qa", "--nao-resume-qa"])]:
-                if phase.startswith(("elowen_", "schedule_", "eira_", "lumi_", "lumiquest_", "nao_")):
-                    for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
-                        location = work / (phase.split("_", 1)[0] + "-profile") / key.lower()
-                        location.mkdir(parents=True, exist_ok=True)
-                        env[key] = str(location)
+                group = phase_group(phase)
+                if group in failed_groups:
+                    report["skipped_phases"].append({"phase": phase, "reason": "earlier dependent phase failed"})
+                    print("W45_NATIVE_SKIP " + phase, flush=True)
+                    continue
+                for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+                    location = work / (group + "-profile") / key.lower()
+                    location.mkdir(parents=True, exist_ok=True)
+                    env[key] = str(location)
                 report["stage"] = phase
                 print("W45_NATIVE_PHASE " + phase, flush=True)
                 scene = "friend_lumi_pet_probe" if phase.startswith(("lumi_", "lumiquest_")) else "friend_encounter_native_qa"
@@ -183,11 +196,16 @@ def main():
                 for line in markers:
                     print(line, flush=True)
                 if result.returncode or count or "W45_NATIVE_QA COMPLETE errors=0" not in result.stdout:
-                    report.update(diagnostics(combined))
+                    failed_groups.add(group)
+                    failure = {"phase":phase, **diagnostics(combined)}
+                    report["failed_phases"].append(failure)
+                    print("W45_NATIVE_FAILURE " + json.dumps(failure), flush=True)
                     for line in result.stdout.splitlines():
                         if line.startswith("W45_SCHEDULE_STATUS "):
                             print(line, flush=True)
-                    raise ValueError("Native friend encounter acceptance failed: " + phase)
+            if report["failed_phases"]:
+                report["stage"] = "failed_groups"
+                raise ValueError("Native friend encounter acceptance failed: " + ", ".join(row["phase"] for row in report["failed_phases"]))
             required = ["native_kills_rescue_one_heart", "actual_midrun_guest_joins",
                         "guest_native_ai_same_female_identity", "guest_native_ai_moves",
                         "qa_bond_state_survives_native_save_reload", "legacy_friend_and_party_survive_reload",
@@ -247,7 +265,9 @@ def main():
                         "nao_native_restart_disk", "nao_native_resume_original_route", "nao_native_remaining_route_only",
                         "nao_native_restored_identity_hp", "nao_native_wrong_serial_rejected",
                         "nao_native_second_arrival", "nao_native_final_arrival", "nao_native_recruits_two_hearts",
-                        "nao_native_persistent_completion", "nao_native_completed_snapshot"]
+                        "nao_native_persistent_completion", "nao_native_completed_snapshot",
+                        "journal_0_nao_native_alias_available_event_locked", "journal_0_nao_unmet_no_menu_recruit",
+                        "nao_native_recruited_invitable", "nao_native_invite_canonical_save_actual_engine_id", "nao_native_remove_preserves_friend"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")
             report["native_encounter_passed"] = True
