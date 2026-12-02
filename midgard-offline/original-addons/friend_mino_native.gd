@@ -61,7 +61,10 @@ func _allowed(w: World) -> bool:
 	return stage == Cargo.STAGE and str(w.stage_id) == stage and str(w.map.map_name) == str(GameData.STAGES[stage].map) and w.is_stage_exported(stage) and (w.is_stage_unlocked(stage) or direct_fixture)
 
 func clear_guard() -> void:
-	Guard.clear(guest)
+	if is_instance_valid(guest):
+		Guard.clear(guest)
+	else:
+		guest = null
 
 func _clear_objects() -> void:
 	clear_guard()
@@ -446,6 +449,7 @@ func _process(_delta: float) -> void:
 		if phase in ["waiting","cargo","failed"] and Cargo.active(state,serial,stage,false) and not suspended:
 			_settle("abandon")
 		phase = "ended"
+		set_process(false)
 		_clear_objects()
 		panel.hide()
 		return

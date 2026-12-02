@@ -123,6 +123,13 @@ func _run() -> void:
 		_check(Escort.record(Save.setting(Quest.KEY,{})).get("delivered") == true and Save.setting(Quest.LEGACY_FRIENDS, []).has("novice") and Save.setting("svv_offline_party",[]) == before_party, "nao_native_persistent_completion")
 		if _check(RunSave.save(w) and Escort.snapshot_matches(encounter.state, RunSave.info(),"prontera"), "nao_native_completed_snapshot"):
 			await _invite_recruited(w, before_party)
+			# The original town transition frees run_root and the guest.
+			# Keep the former adapter alive for several frames and verify
+			# cleanup is safe, including a repeated explicit retirement.
+			await _wait(0.2)
+			encounter.clear_guard()
+			encounter.clear_guard()
+			_check(encounter.phase == "ended" and not is_instance_valid(encounter.guest) and not encounter.is_processing(),"nao_native_town_retires_freed_guest")
 	else:
 		if not _check(not RunSave.exists() and state["active_run"].is_empty(), "nao_native_fresh_profile"):
 			_finish()

@@ -6,12 +6,14 @@ extends RefCounted
 const META := "svv_w45_guard_goal"
 const JOB_STAGE := {"novice":"prontera","swordsman":"orc","merchant":"orc"}
 
-static func clear(hero: Node3D) -> void:
-	if is_instance_valid(hero) and hero.has_meta(META):
+## A freed Object can fail a typed Node3D argument before the function body.
+## Accept Variant at the lifetime boundary and validate before any access.
+static func clear(hero: Variant) -> void:
+	if is_instance_valid(hero) and hero is Node3D and hero.has_meta(META):
 		hero.remove_meta(META)
 
-static func goal_for(hero: Node3D, serial: int, stage: String) -> Vector3:
-	if not is_instance_valid(hero) or serial <= 0:
+static func goal_for(hero: Variant, serial: int, stage: String) -> Vector3:
+	if not is_instance_valid(hero) or not hero is Node3D or serial <= 0:
 		return Vector3.INF
 	var job: String = str(hero.get_meta("svv_w45_guest_job",""))
 	if JOB_STAGE.get(job,"") != stage or stage.is_empty():
@@ -22,8 +24,8 @@ static func goal_for(hero: Node3D, serial: int, stage: String) -> Vector3:
 	var target: Variant = guard.get("point")
 	return target if target is Vector3 and target.is_finite() else Vector3.INF
 
-static func guide(hero: Node3D, serial: int, stage: String, point: Vector3, trigger: float, release: float) -> bool:
-	if not is_instance_valid(hero):
+static func guide(hero: Variant, serial: int, stage: String, point: Vector3, trigger: float, release: float) -> bool:
+	if not is_instance_valid(hero) or not hero is Node3D:
 		return false
 	var job: String = str(hero.get_meta("svv_w45_guest_job",""))
 	if serial <= 0 or stage.is_empty() or JOB_STAGE.get(job,"") != stage or not point.is_finite() or not hero.global_position.is_finite() or not is_finite(trigger) or not is_finite(release) or trigger <= 0.0 or release < 0.0 or release >= trigger:

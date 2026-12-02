@@ -64,7 +64,10 @@ func _allowed(w: World) -> bool:
 	return stage == Escort.STAGE and str(w.stage_id) == stage and str(w.map.map_name) == str(GameData.STAGES[stage].map) and w.is_stage_exported(stage) and w.is_stage_unlocked(stage)
 
 func clear_guard() -> void:
-	Guard.clear(guest)
+	if is_instance_valid(guest):
+		Guard.clear(guest)
+	else:
+		guest = null
 
 func _fail(message: String) -> bool:
 	clear_guard()
@@ -314,13 +317,14 @@ func restore_guest(w: World, snapshot: Dictionary) -> bool:
 
 func _process(delta: float) -> void:
 	if phase in ["idle", "failed", "ended"]:
-		clear_guard()
+		# Terminal phases need no per-frame work. Guard already cleared.
 		return
 	if not _allowed(world):
 		var suspended: bool = RunSave.exists() and Escort.snapshot_matches(state, RunSave.info(), stage)
 		if phase in ["waiting","escort"] and Escort.active(state, serial, stage, false) and not suspended and not managed_schedule:
 			_settle("abandon")
 		phase = "ended"
+		set_process(false)
 		clear_guard()
 		tracker.clear()
 		panel.hide()

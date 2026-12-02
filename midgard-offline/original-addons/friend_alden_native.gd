@@ -62,7 +62,10 @@ func _allowed(w: World) -> bool:
 	return stage == Defense.STAGE and str(w.stage_id) == stage and str(w.map.map_name) == str(GameData.STAGES[stage].map) and w.is_stage_exported(stage) and (w.is_stage_unlocked(stage) or direct_fixture)
 
 func clear_guard() -> void:
-	Guard.clear(guest)
+	if is_instance_valid(guest):
+		Guard.clear(guest)
+	else:
+		guest = null
 
 func _fail(message: String) -> bool:
 	reason = message
@@ -374,13 +377,14 @@ func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> boo
 
 func _process(delta: float) -> void:
 	if phase in ["idle","failed","ended"]:
-		clear_guard()
+		# Terminal phases need no per-frame work. Guard already cleared.
 		return
 	if not _allowed(world):
 		var suspended: bool = RunSave.exists() and Defense.snapshot_matches(state,RunSave.info(),stage)
 		if phase in ["waiting","defense"] and Defense.active(state,serial,stage,false) and not suspended:
 			_settle("abandon")
 		phase = "ended"
+		set_process(false)
 		clear_guard()
 		panel.hide()
 		tracker.clear()

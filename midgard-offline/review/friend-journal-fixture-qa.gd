@@ -1315,4 +1315,19 @@ func _guard_rules() -> void:
 	Guard.clear(hero)
 	_check(not hero.has_meta(Guard.META) and Guard.goal_for(hero,3,"orc") == Vector3.INF,"guard_retirement_removes_intent")
 	other.queue_free()
-	hero.queue_free()
+	# Deliberately retain a Variant pointing at a freed Node3D. The
+	# previous typed guard signature raised before its validity check.
+	var dead: Variant = hero
+	hero.free()
+	_check(not is_instance_valid(dead),"guard_freed_reference_fixture")
+	Guard.clear(dead)
+	_check(Guard.goal_for(dead,3,"orc") == Vector3.INF,"guard_freed_goal_safe")
+	_check(not Guard.guide(dead,3,"orc",at,6.0,3.0),"guard_freed_guide_safe")
+	Guard.clear(null)
+	_check(Guard.goal_for(null,3,"orc") == Vector3.INF,"guard_null_safe")
+	var non_spatial := Node.new()
+	root.add_child(non_spatial)
+	non_spatial.set_meta(Guard.META,{"sentinel":true})
+	Guard.clear(non_spatial)
+	_check(non_spatial.has_meta(Guard.META) and Guard.goal_for(non_spatial,3,"orc") == Vector3.INF and not Guard.guide(non_spatial,3,"orc",at,6.0,3.0),"guard_non_spatial_node_untouched")
+	non_spatial.queue_free()
