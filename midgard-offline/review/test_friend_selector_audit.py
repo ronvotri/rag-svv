@@ -49,14 +49,46 @@ func unrelated():
         self.assertNotIn("private comment", str(rows))
         self.assertNotIn("secret", str(rows))
 
+    def test_actual_grid_controls_and_lifecycle(self):
+        source = '''func _stage_cell(stage_id: String) -> Control:
+	var cell := VBoxContainer.new()
+	var st = GameData.STAGES[stage_id]
+	var text := Label.new()
+	text.text = "private caption"
+	cell.add_child(text)
+	return cell
+
+func unrelated():
+	var secret = "private unrelated"
+'''
+        rows = AUDIT.control_contract(source)
+        self.assertEqual([r["method"] for r in rows], ["_stage_cell"])
+        self.assertIn("cell.add_child(text)", str(rows))
+        self.assertNotIn("private caption", str(rows))
+        lifecycle = AUDIT.lifecycle_contract('''func start_run(class_id: String):
+	running = true
+	Save.flush()
+
+func finish_run(victory: bool):
+	running = false
+	menus.show_end(victory, result)
+
+func unrelated():
+	pass
+''')
+        self.assertEqual([r["method"] for r in lifecycle], ["start_run", "finish_run"])
+        self.assertIn("running = true", str(lifecycle))
+        self.assertIn("menus.show_end", str(lifecycle))
+
     def test_index_driven_candidate_selection(self):
         items = [{"path": "res://scripts/ui/server_select.gdc"},
                  {"path": "scripts/ui/region_window.gdc"},
+                 {"path": "scripts/ui/world_select.gdc"},
                  {"path": "scripts/core/stage.gdc"},
                  {"path": "scripts/ui/server_select.gd"},
                  {"path": "scripts/ui/menu.gdc"}]
         self.assertEqual(AUDIT.selector_paths(items),
-                         ["scripts/ui/server_select.gdc", "scripts/ui/region_window.gdc"])
+                         ["scripts/ui/world_select.gdc", "scripts/ui/server_select.gdc", "scripts/ui/region_window.gdc"])
 
 
 if __name__ == "__main__":

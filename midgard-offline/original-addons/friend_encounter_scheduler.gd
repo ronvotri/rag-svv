@@ -1,0 +1,179 @@
+extends RefCounted
+## Shared encounter scheduler, independent of the combat adapter.
+## The native run hook will supply the actual stage, serial and eligibility.
+## No ordinary-profile activation or autoload in this checkpoint.
+const Bonds = preload("friend_bonds.gd")
+const Catalog = preload("friend_encounter_catalog.gd")
+const Mira = preload("friend_mira_quest.gd")
+const Hunt = preload("friend_elowen_quest.gd")
+const KEY := "encounter_schedule_v1"
+const IMPLEMENTED := ["acolyte", "archer"]
+const OLD_QUESTS := "svv_friend_quests"
+
+static func _state(profile: Dictionary) -> Dictionary:
+	var settings: Variant = profile.get("settings", {})
+	if not settings is Dictionary:
+		return {}
+	var legacy: Variant = settings.get(Mira.LEGACY_FRIENDS, [])
+	var old: Variant = settings.get(OLD_QUESTS, {})
+	if not legacy is Array or not old is Dictionary:
+		return {}
+	return Bonds.migrate(settings.get(Mira.KEY, {}), legacy)
+
+static func _map_ok(context: Dictionary, stage: String) -> bool:
+	if context.get("ordinary") != true or context.get("online") != false or context.get("unlocked") != true or context.get("exported") != true:
+		return false
+	var native: Variant = context.get("stages")
+	var classes: Variant = context.get("classes")
+	var enabled: Variant = context.get("enabled_jobs")
+	var members: Variant = context.get("companion_jobs")
+	var count: Variant = context.get("hero_count")
+	if not native is Dictionary or not classes is Dictionary or not enabled is Array or not members is Array or not count is int:
+		return false
+	return count >= 1 and count <= 4 and members.size() == count - 1 and Catalog.allowed_stages(native).get(stage) == true
+
+static func assignments(state: Dictionary, profile: Dictionary, context: Dictionary) -> Dictionary:
+	var result: Dictionary = {}
+	if not Bonds._valid(state):
+		return result
+	var stage: String = str(context.get("stage", ""))
+	if not _map_ok(context, stage) or int(context["hero_count"]) >= 4:
+		return result
+	var settings: Variant = profile.get("settings", {})
+	if not settings is Dictionary:
+		return result
+	var old: Variant = settings.get(OLD_QUESTS, {})
+	if not old is Dictionary:
+		return result
+	var classes: Dictionary = context["classes"]
+	var enabled: Array = context["enabled_jobs"]
+	var members: Array = context["companion_jobs"]
+	for job in IMPLEMENTED:
+		if not enabled.has(job) or not classes.has(job) or members.has(job) or old.has(job):
+			continue
+		var row := Bonds.profile(state, job)
+		if row.get("status") == "friend":
+			continue
+		if job == Mira.JOB:
+			if state.has(Mira.QUEST) and Mira.record(state).is_empty():
+				continue
+			if row.get("status") == "quest" and Mira.record(state).is_empty():
+				continue
+			result[job] = Mira.STAGE
+		elif job == Hunt.JOB:
+			var target := Hunt.stage_for(state)
+			if not target.is_empty():
+				result[job] = target
+	return result
+
+static func _receipt(profile: Dictionary, state: Dictionary, decision: Dictionary, status: String, changed: bool) -> Dictionary:
+	var next: Dictionary = profile.duplicate(true)
+	if changed:
+		next["settings"][Mira.KEY] = state
+	return {"ok":true, "profile":next, "state":state, "decision":decision.duplicate(true), "status":status, "changed":changed}
+
+static func _stored_decision(state: Dictionary) -> Dictionary:
+	var raw: Variant = state.get(KEY, {})
+	if not raw is Dictionary or raw.get("version") != 1:
+		return {}
+	var number: Variant = raw.get("serial")
+	if not (number is int or number is float) or not is_finite(float(number)) or float(number) != floorf(float(number)) or float(number) <= 0.0:
+		return {}
+	if not raw.get("stage") is String or not Catalog.STAGE_DATA.has(raw["stage"]) or not raw.get("job") is String:
+		return {}
+	if not str(raw["job"]).is_empty() and not IMPLEMENTED.has(raw["job"]):
+		return {}
+	return raw.duplicate(true)
+
+static func _same_active(state: Dictionary, decision: Dictionary) -> bool:
+	var active: Dictionary = state["active_run"]
+	return not decision.is_empty() and int(active.get("serial", -1)) == int(decision["serial"]) and active.get("stage") == decision["stage"] and active.get("job") == decision["job"] and active.get("scheduler_version") == 1
+
+static func plan_start(profile: Dictionary, expected: Dictionary, serial: int, context: Dictionary, roll: int, pick: int) -> Dictionary:
+	var state := _state(profile)
+	var stage: String = str(context.get("stage", ""))
+	if state.is_empty() or not Mira.same(state, expected):
+		return Mira.reject("stale_or_invalid_profile")
+	if not _map_ok(context, stage) or serial <= 0 or roll < 0 or roll >= 100 or pick < 0:
+		return Mira.reject("ineligible_run")
+	var old := _stored_decision(state)
+	if state.has(KEY) and old.is_empty():
+		return Mira.reject("invalid_schedule")
+	var active: Dictionary = state["active_run"]
+	if not active.is_empty():
+		if not _same_active(state, old) or int(old["serial"]) != serial or old["stage"] != stage:
+			return Mira.reject("previous_run_active")
+		# Same native run after a reload: never draw a second encounter.
+		return _receipt(profile, state, old, "existing", false)
+	if not old.is_empty() and int(old["serial"]) == serial and old["stage"] == stage and int(state["last_run_serial"]) == serial:
+		# Elowen's turn-in may close the quest before the adventure ends.
+		return _receipt(profile, state, old, "closed", false)
+	if serial <= int(state["last_run_serial"]):
+		return Mira.reject("stale_serial")
+	var chosen := Bonds.begin_run(state, serial, stage, assignments(state, profile, context), Catalog.allowed_stages(context["stages"]), roll, pick, true)
+	if chosen.is_empty():
+		return Mira.reject("roll_rejected")
+	var job: String = str(chosen["job"])
+	# Elowen's existing quest adapter can adopt this durable choice instead
+	# of running its fixture-only roll. Initialise only her own quest row.
+	if job == Hunt.JOB:
+		var hunt := Hunt.record(state)
+		if hunt.is_empty():
+			return Mira.reject("invalid_hunt")
+		state[Hunt.KEY] = hunt
+	state["active_run"]["scheduler_version"] = 1
+	var decision := {"version":1, "serial":serial, "stage":stage, "job":job}
+	state[KEY] = decision
+	return _receipt(profile, state, decision, "new", true)
+
+static func plan_finish(profile: Dictionary, expected: Dictionary, serial: int, stage: String, verified_clear: bool) -> Dictionary:
+	var state := _state(profile)
+	if state.is_empty() or not Mira.same(state, expected):
+		return Mira.reject("stale_or_invalid_profile")
+	var decision := _stored_decision(state)
+	if decision.is_empty() or int(decision["serial"]) != serial or decision["stage"] != stage:
+		return Mira.reject("wrong_run")
+	if state["active_run"].is_empty() and int(state["last_run_serial"]) == serial:
+		return _receipt(profile, state, decision, "closed", false)
+	if not _same_active(state, decision) or not Bonds.finish_run(state, serial, verified_clear):
+		return Mira.reject("finish_rejected")
+	return _receipt(profile, state, decision, "closed", true)
+
+# These persistence methods remain locked to isolated QA. The future runtime
+# must obtain the serial from the native run lifecycle, not from each menu visit.
+static func _save_ready(save: Node) -> bool:
+	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not OS.get_cmdline_user_args().has("--offline-test") or not OS.get_cmdline_user_args().has("--friend-schedule-qa"):
+		return false
+	var importer: Node = save.get_node_or_null("/root/SVVSaveManager")
+	if is_instance_valid(importer) and importer.get("import_in_progress") == true:
+		return false
+	save.call("flush")
+	return save.get("_dirty") != true and save.get("data") is Dictionary
+
+static func _commit(save: Node, receipt: Dictionary, before: Dictionary) -> Dictionary:
+	if not receipt.get("ok", false):
+		return receipt
+	if receipt.get("changed", false):
+		save.set("data", receipt["profile"])
+		save.set("_dirty", true)
+		save.call("flush")
+		if save.get("_dirty") == true:
+			save.set("data", before)
+			return Mira.reject("save_failed")
+		if save.has_signal("changed"):
+			save.emit_signal("changed")
+	receipt.erase("profile")
+	return receipt
+
+static func settle_start(save: Node, expected: Dictionary, serial: int, context: Dictionary) -> Dictionary:
+	if not _save_ready(save):
+		return Mira.reject("isolated_save_required")
+	var before: Dictionary = save.get("data").duplicate(true)
+	# For a resumed run the stored decision wins, regardless of these draws.
+	return _commit(save, plan_start(before, expected, serial, context, randi_range(0, 99), randi_range(0, 2147483647)), before)
+
+static func settle_finish(save: Node, expected: Dictionary, serial: int, stage: String, verified_clear: bool) -> Dictionary:
+	if not _save_ready(save):
+		return Mira.reject("isolated_save_required")
+	var before: Dictionary = save.get("data").duplicate(true)
+	return _commit(save, plan_finish(before, expected, serial, stage, verified_clear), before)

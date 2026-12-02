@@ -4,6 +4,7 @@ const Catalog = preload("friend_encounter_catalog.gd")
 const Quest = preload("friend_mira_quest.gd")
 const Journal = preload("friend_journal.gd")
 const Hunt = preload("friend_elowen_quest.gd")
+const Scheduler = preload("friend_encounter_scheduler.gd")
 var errors := 0
 var checks := 0
 var selected := ""
@@ -151,6 +152,7 @@ func _run() -> void:
 	_check(Journal.controller_targets(panel, [button]).is_empty(), "controller_targets_hidden_modal_empty")
 	_check(Journal.grid_caption(rows, "payon") == "Bạn 0/2" and Journal.grid_caption(rows, "unknown").is_empty(), "compact_map_counter")
 	_test_elowen()
+	_test_scheduler(native, classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -216,3 +218,110 @@ func _test_elowen() -> void:
 	var corrupt: Dictionary = receipt.state.duplicate(true)
 	corrupt[Hunt.KEY]["chapter"] = 1.5
 	_check(Hunt.record(corrupt).is_empty(), "elowen_corrupt_record_rejected")
+
+
+func _schedule_context(native: Dictionary, classes: Dictionary, stage: String) -> Dictionary:
+	return {"stage":stage, "ordinary":true, "online":false, "unlocked":true, "exported":true,
+		"hero_count":1, "companion_jobs":[], "stages":native, "classes":classes, "enabled_jobs":["acolyte", "archer"]}
+
+func _schedule_profile(state: Dictionary, legacy: Array = [], old: Dictionary = {}) -> Dictionary:
+	return {"settings":{Quest.KEY:state, Quest.LEGACY_FRIENDS:legacy, "svv_offline_party":[], "svv_friend_quests":old, "untouched":42}, "other_root":true}
+
+func _test_scheduler(native: Dictionary, classes: Dictionary) -> void:
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	var ctx := _schedule_context(native, classes, "prontera")
+	var initial: Dictionary = profile.duplicate(true)
+	var receipt := Scheduler.plan_start(profile, state, 1, ctx, 99, 0)
+	if not _check(receipt.get("ok", false) and receipt.get("decision", {}).get("job") == "acolyte" and receipt.get("status") == "new", "schedule_first_mira_guaranteed"):
+		return
+	_check(profile == initial and Bonds.hearts(receipt.state, "acolyte") == 0, "schedule_start_does_not_meet_or_mutate_input")
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Scheduler.plan_start(profile, state, 1, ctx, 0, 999)
+	_check(receipt.get("status") == "existing" and not receipt.get("changed", true) and receipt.get("decision", {}).get("job") == "acolyte" and receipt.profile == profile, "schedule_resume_never_rerolls")
+	_check(not Scheduler.plan_start(profile, state, 2, ctx, 0, 0).get("ok", false), "schedule_previous_active_blocks_new_serial")
+	_check(not Scheduler.plan_finish(profile, state, 1, "payon", true).get("ok", false), "schedule_wrong_map_finish")
+	receipt = Scheduler.plan_finish(profile, state, 1, "prontera", false)
+	if not _check(receipt.get("ok", false) and receipt.state.misses.is_empty(), "schedule_abandon_no_pity"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(Scheduler.plan_start(profile, state, 1, ctx, 0, 0).get("status") == "closed", "schedule_closed_run_no_respawn")
+	_check(not Scheduler.plan_start(profile, Bonds.fresh(), 2, ctx, 0, 0).get("ok", false), "schedule_stale_profile_rejected")
+	var legacy := ["acolyte"]
+	state = Bonds.migrate({}, legacy)
+	profile = _schedule_profile(state, legacy)
+	ctx = _schedule_context(native, classes, "payon")
+	ctx["enabled_jobs"].append("doram")
+	_check(Scheduler.assignments(state, profile, ctx) == {"archer":"payon"}, "schedule_unimplemented_and_recruited_excluded")
+	var rejected := ctx.duplicate(true)
+	rejected["online"] = true
+	_check(not Scheduler.plan_start(profile, state, 1, rejected, 0, 0).get("ok", false), "schedule_online_rejected")
+	rejected = ctx.duplicate(true)
+	rejected["ordinary"] = false
+	_check(not Scheduler.plan_start(profile, state, 1, rejected, 0, 0).get("ok", false), "schedule_training_special_modes_rejected")
+	rejected = ctx.duplicate(true)
+	rejected["unlocked"] = false
+	_check(not Scheduler.plan_start(profile, state, 1, rejected, 0, 0).get("ok", false), "schedule_locked_map_rejected")
+	rejected = ctx.duplicate(true)
+	rejected["exported"] = false
+	_check(not Scheduler.plan_start(profile, state, 1, rejected, 0, 0).get("ok", false), "schedule_unexported_map_rejected")
+	rejected = ctx.duplicate(true)
+	rejected["stages"]["payon"]["map"] = "wrong_map"
+	_check(not Scheduler.plan_start(profile, state, 1, rejected, 0, 0).get("ok", false), "schedule_native_map_drift_rejected")
+	rejected = ctx.duplicate(true)
+	rejected["classes"].erase("archer")
+	_check(Scheduler.assignments(state, profile, rejected).is_empty(), "schedule_missing_native_class_excluded")
+	rejected = ctx.duplicate(true)
+	rejected["hero_count"] = 4
+	rejected["companion_jobs"] = ["mage", "thief", "merchant"]
+	receipt = Scheduler.plan_start(profile, state, 1, rejected, 0, 0)
+	_check(receipt.get("ok", false) and receipt.get("decision", {}).get("job") == "" and receipt.state.active_run.eligible_rarities.is_empty(), "schedule_full_roster_no_encounter_or_pity")
+	rejected = ctx.duplicate(true)
+	rejected["hero_count"] = 2
+	rejected["companion_jobs"] = ["archer"]
+	_check(Scheduler.assignments(state, profile, rejected).is_empty(), "schedule_duplicate_guest_excluded")
+	_check(Scheduler.assignments(state, _schedule_profile(state, legacy, {"archer":{"kills_at_start":0}}), ctx).is_empty(), "schedule_legacy_quest_preserved")
+	# Test every possible roll, not just a lucky fixture. Unimplemented Doram
+	# must not steal probability from Elowen; exactly 20 of 100 base rolls hit.
+	var hits := 0
+	for roll in range(100):
+		var draw := Scheduler.plan_start(profile, state, 1, ctx, roll, 0)
+		if draw.get("decision", {}).get("job") == "archer":
+			hits += 1
+	_check(hits == 20, "schedule_exact_base_normal_probability")
+	receipt = Scheduler.plan_start(profile, state, 1, ctx, 99, 0)
+	if not _check(receipt.get("ok", false) and receipt.get("decision", {}).get("job") == "", "schedule_no_encounter_valid_result"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Scheduler.plan_start(profile, state, 1, ctx, 0, 0)
+	_check(receipt.get("decision", {}).get("job") == "" and receipt.get("status") == "existing", "schedule_miss_cannot_reload_for_hit")
+	receipt = Scheduler.plan_finish(profile, state, 1, "payon", true)
+	if not _check(receipt.get("ok", false) and receipt.state.misses.get("payon", {}).get("Normal") == 1 and not receipt.state.misses.has("prontera"), "schedule_qualified_miss_map_local_pity"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Scheduler.plan_finish(profile, state, 1, "payon", true)
+	_check(receipt.get("ok", false) and not receipt.get("changed", true) and receipt.state.misses.payon.Normal == 1, "schedule_finish_replay_no_double_pity")
+	receipt = Scheduler.plan_start(profile, state, 2, ctx, 20, 0)
+	if not _check(receipt.get("ok", false) and receipt.get("decision", {}).get("job") == "archer" and Hunt.active(receipt.state, 2, "payon", false), "schedule_pity_expands_eligible_band"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	# Existing quest rules can adopt the preselected active run.
+	_check(Hunt.meet(state, 2, "payon") and Hunt.record(state).get("chapter") == 0 and Bonds.hearts(state, "archer") == 1, "schedule_selected_elowen_adopts_existing_run")
+	for token in Hunt.remaining(state):
+		Hunt.kill(state, 2, "payon", token, Hunt.TARGETS[0][token])
+	if not _check(Hunt.turn_in(state, 2, "payon") and Hunt.stage_for(state) == "pay_cave", "schedule_elowen_first_chapter_closes"):
+		return
+	profile = _schedule_profile(state, legacy)
+	_check(Scheduler.plan_finish(profile, state, 2, "payon", true).get("status") == "closed" and state.misses.payon.Normal == 0, "schedule_quest_turn_in_no_second_pity_update")
+	_check(Scheduler.plan_start(profile, state, 2, ctx, 0, 0).get("status") == "closed", "schedule_quest_turn_in_no_second_spawn")
+	receipt = Scheduler.plan_start(profile, state, 3, ctx, 0, 0)
+	_check(receipt.get("decision", {}).get("job") == "", "schedule_elowen_no_return_to_forest_after_chapter")
+	ctx = _schedule_context(native, classes, "pay_cave")
+	receipt = Scheduler.plan_start(profile, state, 3, ctx, 0, 0)
+	_check(receipt.get("ok", false) and receipt.get("decision", {}).get("job") == "archer" and Hunt.active(receipt.state, 3, "pay_cave", false), "schedule_elowen_second_chapter_new_map")
+	_check(receipt.profile.settings.untouched == 42 and receipt.profile.other_root and receipt.profile.settings.svv_offline_party.is_empty() and receipt.profile.settings[Quest.LEGACY_FRIENDS] == legacy, "schedule_preserves_other_profile_and_party")

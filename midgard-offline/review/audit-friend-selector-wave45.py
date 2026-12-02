@@ -60,6 +60,46 @@ def draw_contract(source):
     return result[:80]
 
 
+def control_contract(source):
+    """Inspect the real world_select control constructors and geometry."""
+    headers = list(HEADER.finditer(source))
+    rows = []
+    for index, header in enumerate(headers):
+        stop = headers[index + 1].start() if index + 1 < len(headers) else len(source)
+        body = STRING.sub('"<literal>"', source[header.end():stop])
+        lines = []
+        for offset, line in enumerate(body.splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            if re.search(r"GameData\.(?:STAGES|REGIONS)|stage_id|is_stage_(?:unlocked|exported|cleared)|\b(?:GridContainer|VBoxContainer|HBoxContainer|Control|Button|Label|Rect2|Vector2)\b|\.add_child\(|\.pressed\.connect\(|\.text\s*=|\.size_flags|\.custom_minimum_size|draw_\w+|\.set_meta\(", line):
+                lines.append({"line_offset": offset, "indent_tabs": len(line)-len(line.lstrip("\t")), "shape": line.strip()[:220]})
+        if lines:
+            args = re.findall(r"(?:^|,)\s*(" + IDENT + r")\s*(?::\s*(" + IDENT + r"))?", header.group(2))
+            rows.append({"method":header.group(1), "parameters":[{"name":n,"type":t} for n,t in args], "shapes":lines[:50]})
+    return rows[:30]
+
+
+def lifecycle_contract(source):
+    """Bounded signatures and lifecycle anchors, no raw publisher source."""
+    headers = list(HEADER.finditer(source))
+    result = []
+    for index, header in enumerate(headers):
+        name = header.group(1)
+        if not re.search(r"(?:start|begin|finish|end|leave|resume|clear|abort|suspend|reset|enter).*?(?:run|town|stage|battle)|(?:save|resume)$|^_process$", name, re.I):
+            continue
+        stop = headers[index + 1].start() if index + 1 < len(headers) else len(source)
+        safe = STRING.sub('"<literal>"', source[header.end():stop])
+        lines = []
+        for offset, line in enumerate(safe.splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            if re.search(r"\brunning\s*=|\bstage_id\b|\brun_root\b|\btraining\b|\bfestival_mode\b|\bRunSave\.|\bSave\.|\bvictory\b|\bshow_end\(|\b(?:start_run|enter_town|set_stage)\(|\b(?:signal|emit_signal)\b|\b(?:player|heroes)\s*=|\b(?:net|cloud)\.", line):
+                lines.append({"line_offset":offset,"indent_tabs":len(line)-len(line.lstrip("\t")),"shape":line.strip()[:220]})
+        args = re.findall(r"(?:^|,)\s*(" + IDENT + r")\s*(?::\s*(" + IDENT + r"))?", header.group(2))
+        result.append({"method":name,"parameters":[{"name":n,"type":t} for n,t in args],"shapes":lines[:45]})
+    return result[:30]
+
+
 def selector_paths(entries):
     paths = []
     for entry in entries:
@@ -67,9 +107,9 @@ def selector_paths(entries):
         if not path.startswith("scripts/ui/") or not path.endswith(".gdc"):
             continue
         name = Path(path).stem
-        if re.search(r"server|stage|map_select|region|adventure|select_window", name, re.I):
+        if re.search(r"server|stage|map_select|world_select|region|adventure|select_window", name, re.I):
             paths.append(path)
-    return sorted(set(paths), key=lambda p: (0 if re.search(r"server|stage.*select|map_select", Path(p).stem, re.I) else 1, p))
+    return sorted(set(paths), key=lambda p: (0 if Path(p).stem == "world_select" else 1 if re.search(r"server|stage.*select|map_select", Path(p).stem, re.I) else 2, p))
 
 
 def main():
@@ -117,20 +157,40 @@ def main():
                 if script.is_file():
                     source = script.read_text(encoding="utf-8", errors="replace")
                     row = {"script": resource, "methods": method_contract(source)}
-                    if Path(resource).stem == "ro_server_select":
+                    if Path(resource).stem in ("ro_server_select", "world_select"):
                         row["draw_geometry"] = draw_contract(source)
+                    if Path(resource).stem == "world_select":
+                        row["controls"] = control_contract(source)
                     extra.append(row)
                 else:
                     extra.append({"script": resource, "status": "script_unavailable"})
             except (subprocess.SubprocessError, OSError):
                 extra.append({"script": resource, "status": "bounded_recovery_failed"})
-        report = {"source_hash_matched": True, "scope": "bounded native menu method shapes, not UI runtime",
+        indexed = {str(item.get("path", "")).removeprefix("res://") for item in inventory["entries"]}
+        lifecycle = []
+        for resource in ("scripts/core/main.gdc", "scripts/core/run_save.gdc"):
+            if resource not in indexed:
+                raise ValueError("Observed lifecycle script missing from pinned inventory")
+            directory = work / Path(resource).stem
+            subprocess.run([str(gdre), "--headless", "--recover=" + str(pck), "--output=" + str(directory),
+                            "--include=res://" + resource], check=True, timeout=120,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            recovered_script = directory / Path(resource).with_suffix(".gd")
+            if not recovered_script.is_file():
+                raise ValueError("Native lifecycle recovery missing")
+            lifecycle.append({"script":resource, "methods":lifecycle_contract(recovered_script.read_text(encoding="utf-8", errors="replace"))})
+        report = {"source_hash_matched": True, "scope": "bounded native menu and lifecycle method shapes, not UI runtime",
+                  "lifecycle":lifecycle,
                   "methods": rows, "candidate_count": len(candidates),
                   "candidate_scripts": extra, "selector_hook_installed": False}
         (ROOT / "work/wave45-selector-audit.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print("W45_SELECTOR_AUDIT " + json.dumps(report, ensure_ascii=False), flush=True)
         if not any(row["stage_references"] or row["set_stage_calls"] for row in rows):
             raise ValueError("Native stage selector requires further inspection")
+        if not any(row["script"] == "scripts/ui/world_select.gdc" and row.get("controls") for row in extra):
+            raise ValueError("Actual runtime world_select contract missing")
+        if not all(row["methods"] for row in lifecycle):
+            raise ValueError("Native lifecycle contract missing")
 
 
 if __name__ == "__main__":
