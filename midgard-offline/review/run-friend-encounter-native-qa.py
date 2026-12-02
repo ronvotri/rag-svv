@@ -91,7 +91,7 @@ def main():
                 raise ValueError("Native encounter import failed")
             report["stage"] = "native_runtime"
             result = run(["res://addons/svv_offline/qa/friend_encounter_native_qa.tscn", "--",
-                          "--offline-test", "--friend-encounter-qa", "--no-native"], 180)
+                          "--offline-test", "--friend-encounter-qa", "--no-native"], 300)
             combined = result.stdout + result.stderr
             # Only fixed authored QA markers, no recovered logs, credentials,
             # native source, or save contents leave this ephemeral runner.
@@ -104,7 +104,10 @@ def main():
                 raise ValueError("Native friend encounter acceptance failed")
             required = ["native_kills_rescue_one_heart", "actual_midrun_guest_joins",
                         "guest_native_ai_same_female_identity", "guest_native_ai_moves",
-                        "qa_bond_state_survives_native_save_reload", "legacy_friend_and_party_survive_reload"]
+                        "qa_bond_state_survives_native_save_reload", "legacy_friend_and_party_survive_reload",
+                        "guest_support_heals_actual_player_hp", "actual_native_deaths_drop_three_quest_bags",
+                        "partial_supply_progress_survives_encrypted_reload", "turn_in_unlocks_two_hearts_consumes_bags",
+                        "atomic_recruitment_survives_native_save_reload", "recruitment_does_not_autoequip_saved_party"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")
             report["native_encounter_passed"] = True

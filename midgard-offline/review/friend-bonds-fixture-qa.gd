@@ -1,6 +1,7 @@
 extends SceneTree
 const Rules = preload("res://friend_bonds.gd")
 const Catalog = preload("res://friend_encounter_catalog.gd")
+const Quest = preload("res://friend_mira_quest.gd")
 var failures := 0
 var checks := 0
 
@@ -89,5 +90,59 @@ func _run() -> void:
 	missing.erase("niflheim")
 	_check(Catalog.resolve(missing).is_empty(), "missing_native_map_fails_closed")
 	_check(Rules.begin_run(Rules.fresh(), 1, "prontera", mapped, mapped_allowed, 0, 0, false).is_empty(), "real_stage_key_training_blocked")
+	# Mira quest transactions use only synthetic fixtures here. Native pickup
+	# and healing are tested separately in the recovered actual client.
+	var p := {"settings": {"svv_offline_friends": ["archer"], "svv_offline_party": ["archer"], "other": 123}, "materials": {"elunium": 5}, "zeny": 300}
+	var empty: Dictionary = Rules.migrate({}, ["archer"])
+	var q: Dictionary = empty.duplicate(true)
+	Rules.begin_run(q, 1, "prontera", mapped, mapped_allowed, 99, 0, true)
+	_check(not Quest.start(q, 1), "quest_requires_rescue")
+	Rules.complete_rescue(q, 1, "acolyte")
+	Rules.accept_quest(q, "acolyte")
+	_check(Quest.start(q, 1), "mira_supply_start")
+	_check(not Quest.collect(q, 1, Quest.TOKENS[0]), "cannot_collect_without_kill")
+	_check(not Quest.record_kill(q, 2, Quest.TOKENS[0]), "wrong_serial_rejected")
+	var initial := Quest.plan(p, empty, q, false, 1)
+	_check(initial.get("ok", false) and not p.settings.has(Quest.KEY), "checkpoint_plan_is_pure")
+	if not initial.get("ok", false):
+		print("FRIEND_BONDS_QA COMPLETE checks=", checks, " errors=", failures)
+		quit(1)
+		return
+	p = initial.profile
+	var old: Dictionary = q.duplicate(true)
+	_check(not Quest.plan(p, old, old, true, 1).get("ok", false), "incomplete_delivery_rejected")
+	_check(Quest.record_kill(q, 1, Quest.TOKENS[0]) and not Quest.record_kill(q, 1, Quest.TOKENS[0]), "kill_token_deduped")
+	_check(Quest.collect(q, 1, Quest.TOKENS[0]) and not Quest.collect(q, 1, Quest.TOKENS[0]), "bag_token_deduped")
+	var part := Quest.plan(p, old, q, false, 1)
+	_check(part.get("ok", false), "partial_quest_checkpoint")
+	p = part.profile
+	_check(not Quest.plan(p, old, old, false, 1).get("ok", false), "stale_checkpoint_rejected")
+	var loaded: Dictionary = Rules.migrate(JSON.parse_string(JSON.stringify(p.settings[Quest.KEY])), ["archer"])
+	_check(Quest.kills(loaded) == 1 and Quest.bags(loaded) == 1, "partial_quest_json_roundtrip")
+	old = q.duplicate(true)
+	for token in Quest.TOKENS.slice(1):
+		Quest.record_kill(q, 1, token)
+		Quest.collect(q, 1, token)
+	_check(Quest.ready(q, 1) and Rules.hearts(q, "acolyte") == 1, "three_bags_ready_not_recruited")
+	var all_bags := Quest.plan(p, old, q, false, 1)
+	_check(all_bags.get("ok", false), "all_bags_checkpoint")
+	p = all_bags.profile
+	var invalid: Dictionary = q.duplicate(true)
+	invalid[Quest.QUEST]["collected"].append(Quest.TOKENS[0])
+	_check(Quest.record(invalid).is_empty() and not Quest.plan(p, q, invalid, false, 1).get("ok", false), "malformed_duplicate_bag_rejected")
+	var bypass: Dictionary = q.duplicate(true)
+	Rules.complete_friend_quest(bypass, "acolyte", true)
+	_check(not Quest.plan(p, q, bypass, false, 1).get("ok", false), "checkpoint_cannot_grant_friend")
+	var recruit := Quest.plan(p, q, q, true, 1)
+	_check(recruit.get("ok", false), "verified_delivery_transaction")
+	if not recruit.get("ok", false):
+		print("FRIEND_BONDS_QA COMPLETE checks=", checks, " errors=", failures)
+		quit(1)
+		return
+	var recruited_state: Dictionary = recruit.state
+	_check(Rules.hearts(recruited_state, "acolyte") == 2 and Quest.bags(recruited_state) == 0, "delivery_two_hearts_consumes_quest_items")
+	_check(recruit.profile.settings.svv_offline_friends == ["archer", "acolyte"] and recruit.profile.settings.svv_offline_party == ["archer"], "append_friend_never_replace_party")
+	_check(recruit.profile.settings.other == 123 and recruit.profile.materials == p.materials and recruit.profile.zeny == p.zeny, "unrelated_inventory_and_settings_preserved")
+	_check(not Quest.plan(recruit.profile, recruited_state, recruited_state, true, 1).get("ok", false), "no_second_recruitment")
 	print("FRIEND_BONDS_QA COMPLETE checks=", checks, " errors=", failures)
 	quit(0 if failures == 0 else 1)

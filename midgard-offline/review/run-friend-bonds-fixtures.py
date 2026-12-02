@@ -30,6 +30,7 @@ def main():
         (fixture / "project.godot").write_text('[application]\nconfig/name="Wave45 isolated rules"\n', encoding="utf-8")
         shutil.copyfile(ROOT / "original-addons/friend_bonds.gd", fixture / "friend_bonds.gd")
         shutil.copyfile(ROOT / "original-addons/friend_encounter_catalog.gd", fixture / "friend_encounter_catalog.gd")
+        shutil.copyfile(ROOT / "original-addons/friend_mira_quest.gd", fixture / "friend_mira_quest.gd")
         shutil.copyfile(ROOT / "review/friend-bonds-fixture-qa.gd", fixture / "qa.gd")
         proc = subprocess.run([str(godot), "--headless", "--path", str(fixture),
                                "--script", "res://qa.gd"], capture_output=True, text=True, timeout=90)

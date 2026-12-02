@@ -3,6 +3,7 @@ extends CanvasLayer
 ## by the dedicated runner. Never an autoload in a released client.
 const Bonds = preload("res://addons/svv_offline/friend_bonds.gd")
 const Catalog = preload("res://addons/svv_offline/friend_encounter_catalog.gd")
+const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
 const JOB := "acolyte"
 const STAGE := "prontera"
 const WAVE_SIZE := 3
@@ -24,6 +25,15 @@ var action: Button
 var panel: PanelContainer
 var last_roster: Array = []
 var _used := false
+var saved_state: Dictionary = {}
+var supply_targets: Dictionary = {}
+var supply_nodes: Dictionary = {}
+var supply_started := false
+var heal_cooldown := 3.0
+var heal_count := 0
+const SUPPLY_META := "svv_w45_supply_token"
+const HEAL_INTERVAL := 9.0
+const HEAL_RANGE := 8.0
 
 func _allowed(w: World) -> bool:
 	return OS.get_cmdline_user_args().has("--offline-test") \
@@ -105,6 +115,7 @@ func begin(w: World, bonds: Dictionary, serial: int) -> bool:
 	var allowed: Dictionary = Catalog.allowed_stages(GameData.STAGES)
 	if assignments.is_empty() or bonds.is_empty():
 		return false
+	saved_state = bonds.duplicate(true)
 	var roll: Dictionary = Bonds.begin_run(bonds, serial, STAGE, assignments, allowed, 99, 0, true)
 	if roll.is_empty() or roll.get("job") != JOB or bool(roll.get("rescued", false)):
 		return false
@@ -138,6 +149,8 @@ func begin(w: World, bonds: Dictionary, serial: int) -> bool:
 	marker.position = Vector3(0.0, 1.5, 0.0)
 	npc.add_child(marker)
 	last_roster = world.coop_classes.duplicate()
+	if not _persist():
+		return false
 	phase = "waiting"
 	prompt.text = "Có tiếng cầu cứu gần đây! Hãy tìm Mira."
 	panel.show()
@@ -161,6 +174,9 @@ func can_interact() -> bool:
 		and not world.player.downed
 
 func interact() -> void:
+	if phase == "guest":
+		_quest_action()
+		return
 	if not can_interact():
 		return
 	if phase == "rescued":
@@ -223,6 +239,8 @@ func _rescue_finished() -> void:
 	if not Bonds.complete_rescue(state, run_serial, JOB):
 		_fail("rescue_state_transition_rejected")
 		return
+	if not _persist():
+		return
 	phase = "rescued"
 	prompt.text = "Mira: May quá, cảm ơn bạn! Cho tôi đi cùng nhé?"
 	action.text = "Mời Mira đồng hành"
@@ -263,13 +281,255 @@ func _join_guest() -> void:
 	if not Bonds.accept_quest(state, JOB) and Bonds.profile(state, JOB).get("status") != "quest":
 		_fail("quest_accept_failed")
 		return
+	if not Quest.start(state, run_serial) or not _persist():
+		_fail("quest_checkpoint_failed")
+		return
 	phase = "guest"
 	npc.queue_free()
 	npc = null
-	prompt.text = "Mira đã đồng hành tạm thời! Chưa kết bạn. Nhiệm vụ tiếp tế sẽ được nối ở đợt sau."
+	prompt.text = "Mira: Bầy quái lấy mất túi tiếp tế của tôi. Giúp tôi tìm lại 3 túi nhé!"
+	action.text = "Tìm túi tiếp tế"
 	action.hide()
 
-func _process(_delta: float) -> void:
+
+# Persist the complete encounter state at meaningful boundaries, not per frame.
+# Keep the caller's Dictionary identity intact so UI/QA read the committed state.
+func _persist(recruit: bool = false) -> bool:
+	var receipt: Dictionary = Quest.settle(Save, saved_state, state, recruit, run_serial)
+	if not receipt.get("ok", false):
+		state.clear()
+		state.merge(saved_state.duplicate(true), true)
+		return _fail("checkpoint_" + str(receipt.get("reason", "unknown")))
+	saved_state = receipt["state"].duplicate(true)
+	state.clear()
+	state.merge(saved_state.duplicate(true), true)
+	return true
+
+
+func _guest_ready() -> bool:
+	return _allowed(world) and not get_tree().paused and not world.player.downed \
+		and is_instance_valid(guest) and world.heroes.has(guest) \
+		and guest.input is HeroInput.BotHero and guest.get_meta(GUEST_META, "") == JOB \
+		and not guest.downed and guest.hp > 0.0
+
+
+func _near_guest() -> bool:
+	return _guest_ready() and world.player.global_position.distance_to(guest.global_position) <= TALK_RADIUS
+
+
+func _nearest_bag() -> String:
+	if not _guest_ready():
+		return ""
+	var selected := ""
+	var distance := TALK_RADIUS
+	for token in supply_nodes:
+		var bag: Variant = supply_nodes[token]
+		if not is_instance_valid(bag):
+			continue
+		var d: float = world.player.global_position.distance_to(bag.global_position)
+		if d <= distance:
+			selected = str(token)
+			distance = d
+	return selected
+
+
+func _quest_action() -> void:
+	if phase != "guest" or not _guest_ready():
+		return
+	var token := _nearest_bag()
+	if not token.is_empty():
+		_collect_bag(token)
+	elif _near_guest() and Quest.ready(state, run_serial):
+		_turn_in()
+	elif _near_guest() and not supply_started:
+		_start_supply_hunt()
+
+
+func _start_supply_hunt() -> bool:
+	if supply_started or not _near_guest() or phase != "guest":
+		return false
+	var row: Dictionary = Quest.record(state)
+	var monster_id := _monster()
+	if row.is_empty() or monster_id.is_empty():
+		return _fail("supply_contract_unavailable")
+	# A previously killed-but-uncollected token becomes a bag, not another
+	# enemy. A live RunSave rehydration adapter remains a later checkpoint.
+	var points: Dictionary = {}
+	for token in Quest.TOKENS:
+		if row["collected"].has(token):
+			continue
+		var point: Variant = _point_near(guest.global_position, 2.5 + float(points.size()))
+		if not point is Vector3:
+			return _fail("supply_point_unavailable")
+		points[token] = point
+	supply_started = true
+	for token in points:
+		var point: Vector3 = points[token]
+		if row["killed"].has(token):
+			if not _place_bag(token, point):
+				return _fail("restore_supply_bag_failed")
+			continue
+		var before: Array = world.enemies.duplicate()
+		world.spawn_enemy(monster_id, point, false)
+		var created: Array[Enemy] = []
+		for enemy in world.enemies:
+			if is_instance_valid(enemy) and enemy is Enemy and not before.has(enemy):
+				created.append(enemy)
+		if created.size() != 1 or created[0].dead or created[0].hp <= 0.0:
+			return _fail("native_supply_wave_spawn_mismatch")
+		var target: Enemy = created[0]
+		target.set_meta(ENCOUNTER_META, get_instance_id())
+		target.set_meta(SUPPLY_META, token)
+		target.set_meta("svv_qa_boss_hits", 0)
+		target.set_meta("svv_qa_death_observer", _on_supply_death)
+		supply_targets[token] = weakref(target)
+	return true
+
+
+func _on_supply_death(enemy: Enemy) -> void:
+	if phase != "guest" or not _allowed(world) or not is_instance_valid(enemy) \
+		or not is_instance_valid(guest) or not world.heroes.has(guest) or guest.downed or guest.hp <= 0.0:
+		return
+	var token: String = str(enemy.get_meta(SUPPLY_META, ""))
+	if enemy.hp > 0.0 or int(enemy.get_meta(ENCOUNTER_META, -1)) != get_instance_id() \
+		or not supply_targets.has(token):
+		return
+	var ref: WeakRef = supply_targets[token]
+	if ref.get_ref() != enemy:
+		return
+	var point: Vector3 = enemy.global_position
+	supply_targets.erase(token)
+	if not Quest.record_kill(state, run_serial, token) or not _persist():
+		_fail("supply_death_checkpoint_failed")
+		return
+	_place_bag_deferred.call_deferred(token, point)
+
+
+func _place_bag_deferred(token: String, point: Vector3) -> void:
+	if phase == "guest" and _allowed(world) and not _place_bag(token, point):
+		_fail("native_supply_bag_creation_failed")
+
+
+func _place_bag(token: String, point: Vector3) -> bool:
+	var row: Dictionary = Quest.record(state)
+	if row.is_empty() or not row["killed"].has(token) or row["collected"].has(token) \
+		or supply_nodes.has(token) or not point.is_finite():
+		return false
+	# Authored quest-only parcel, not a publisher loot item or inventory entry.
+	var bag := Node3D.new()
+	bag.name = "SVV_" + token
+	world.run_root.add_child(bag)
+	point.y = world.map.height_at(point)
+	bag.global_position = point
+	var mesh := MeshInstance3D.new()
+	var shape := SphereMesh.new()
+	shape.radius = 0.21
+	shape.height = 0.32
+	mesh.mesh = shape
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color("d6a35d")
+	mesh.material_override = material
+	mesh.position.y = 0.22
+	bag.add_child(mesh)
+	var label := Label3D.new()
+	label.text = "◆ Túi tiếp tế"
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 28
+	label.pixel_size = 0.005
+	label.position.y = 0.75
+	bag.add_child(label)
+	supply_nodes[token] = bag
+	return true
+
+
+func _collect_bag(token: String) -> bool:
+	if not _guest_ready() or phase != "guest" or not supply_nodes.has(token):
+		return false
+	var bag: Node3D = supply_nodes[token]
+	if not is_instance_valid(bag) or world.player.global_position.distance_to(bag.global_position) > TALK_RADIUS:
+		return false
+	if not Quest.collect(state, run_serial, token) or not _persist():
+		return false
+	bag.queue_free()
+	supply_nodes.erase(token)
+	return true
+
+
+func _turn_in() -> bool:
+	if phase != "guest" or not _near_guest() or not Quest.ready(state, run_serial):
+		return false
+	if not _persist(true):
+		return false
+	phase = "friend"
+	action.hide()
+	prompt.text = "Mira: Cảm ơn bạn! Từ nay chúng ta là bạn nhé. ♥ 2/10"
+	return true
+
+
+func _try_guest_heal() -> bool:
+	if phase not in ["guest", "friend"] or heal_cooldown > 0.0 or not _guest_ready():
+		return false
+	# Same 17% rescue support as the existing recruited Mira helper, scoped
+	# to a real live nearby guest. Do not revive a downed hero or stack heals.
+	var recipient: Player = null
+	var ratio := 0.78
+	for ally in world.heroes:
+		if not is_instance_valid(ally) or ally.downed or ally.hp <= 0.0 or ally.max_hp <= 0.0 \
+			or guest.global_position.distance_to(ally.global_position) > HEAL_RANGE:
+			continue
+		var r: float = ally.hp / ally.max_hp
+		if r < ratio:
+			recipient = ally
+			ratio = r
+	if recipient == null:
+		return false
+	var recovered: float = minf(recipient.max_hp - recipient.hp, ceilf(recipient.max_hp * 0.17))
+	if recovered <= 0.0:
+		return false
+	recipient.hp += recovered
+	heal_cooldown = HEAL_INTERVAL
+	heal_count += 1
+	SVVMiraTown.play_heal_fx(recipient, recovered)
+	return true
+
+
+func _quest_tick(delta: float) -> void:
+	if not is_instance_valid(guest):
+		_fail("guest_missing")
+		return
+	if get_tree().paused:
+		return
+	heal_cooldown = maxf(0.0, heal_cooldown - delta)
+	_try_guest_heal()
+	if phase == "friend":
+		action.hide()
+		return
+	for token in supply_targets:
+		var ref: WeakRef = supply_targets[token]
+		if not is_instance_valid(ref.get_ref()):
+			# No disappearance credit; retain all committed quest progress.
+			_fail("supply_enemy_disappeared_without_death")
+			return
+	if guest.downed:
+		prompt.text = "Mira bị hạ gục. Hãy bảo vệ đồng đội!"
+		action.hide()
+		return
+	prompt.text = "Tiếp tế cho Mira — Hạ quái %d/3 · Túi %d/3 · ♥ 1/10" % [Quest.kills(state), Quest.bags(state)]
+	var nearby := _nearest_bag()
+	if not nearby.is_empty():
+		action.text = "Nhặt túi tiếp tế"
+		action.show()
+	elif _near_guest() and Quest.ready(state, run_serial):
+		action.text = "Giao tiếp tế"
+		action.show()
+	elif _near_guest() and not supply_started:
+		action.text = "Tìm túi tiếp tế"
+		action.show()
+	else:
+		action.hide()
+	action.disabled = not action.visible
+
+func _process(delta: float) -> void:
 	if phase == "idle" or phase == "failed":
 		return
 	if not _allowed(world):
@@ -291,8 +551,5 @@ func _process(_delta: float) -> void:
 		action.disabled = not can_interact()
 		if phase == "waiting":
 			prompt.text = "Tìm Mira — còn %d m" % ceili(world.player.position.distance_to(encounter_pos))
-	elif phase == "guest":
-		if not is_instance_valid(guest):
-			_fail("guest_missing")
-		elif guest.downed:
-			prompt.text = "Mira bị hạ gục. Hãy bảo vệ đồng đội!"
+	elif phase in ["guest", "friend"]:
+		_quest_tick(delta)

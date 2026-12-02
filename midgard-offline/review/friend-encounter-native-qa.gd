@@ -3,6 +3,7 @@ extends Node
 ## the real combat engine. Never set enemy HP, invoke die(), or force victory.
 const Encounter = preload("res://addons/svv_offline/friend_encounter_native.gd")
 const Bonds = preload("res://addons/svv_offline/friend_bonds.gd")
+const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
 var errors: Array[String] = []
 
 func _ready() -> void:
@@ -108,12 +109,80 @@ func _run() -> void:
 	Input.action_release("move_right")
 	await _wait(3.0)
 	_check(is_instance_valid(mira) and mira.global_position.distance_to(start) > 0.05, "guest_native_ai_moves")
-	# Persist just the QA relationship state using the native encrypted Save
-	# interface. This is not the future production suspended-run adapter.
-	Save.set_setting("svv_friend_bonds_v1", state.duplicate(true))
+	# The event now writes checkpoints itself; no fixture grant of quest progress.
 	Save.flush()
 	Save.load_profile()
-	var restored: Dictionary = Bonds.migrate(Save.setting("svv_friend_bonds_v1", {}), friends)
+	var restored: Dictionary = Bonds.migrate(Save.setting(Quest.KEY, {}), friends)
 	_check(Bonds.hearts(restored, "acolyte") == 1 and Bonds.profile(restored, "acolyte").status == "quest", "qa_bond_state_survives_native_save_reload")
 	_check(Save.setting("svv_offline_friends", []) == friends and Save.setting("svv_offline_party", []) == roster, "legacy_friend_and_party_survive_reload")
+	# A controlled injured-player fixture proves the actual HP/interval guard,
+	# not natural damage or an entire combat balance test.
+	world.player.global_position = mira.global_position
+	world.player.hp = world.player.max_hp * 0.5
+	mira.hp = mira.max_hp
+	encounter.heal_cooldown = 0.0
+	var injured: float = world.player.hp
+	var recovered: float = minf(world.player.max_hp - injured, ceilf(world.player.max_hp * 0.17))
+	_check(encounter._try_guest_heal() and is_equal_approx(world.player.hp, injured + recovered), "guest_support_heals_actual_player_hp")
+	_check(not encounter._try_guest_heal() and encounter.heal_cooldown > 0.0, "guest_support_cooldown_blocks_repeat")
+	_check(not encounter._turn_in() and Bonds.hearts(state, "acolyte") == 1, "no_recruit_before_supply_objectives")
+	encounter.interact()
+	if not _check(encounter.supply_started and encounter.supply_targets.size() == Quest.TOKENS.size(), "native_supply_enemies_spawned"):
+		print("W45_NATIVE_QA REASON ", encounter.error_reason)
+		_finish()
+		return
+	_check(Quest.kills(state) == 0 and Quest.bags(state) == 0, "spawn_does_not_grant_supply")
+	world.autopilot = true
+	Engine.time_scale = 2.0
+	deadline = Time.get_ticks_msec() + 90000
+	while Time.get_ticks_msec() < deadline and encounter.phase == "guest" and world.running and not world.player.downed:
+		if Quest.kills(state) == 3 and encounter.supply_nodes.size() == 3:
+			break
+		await get_tree().process_frame
+	Engine.time_scale = 1.0
+	world.autopilot = false
+	if not _check(Quest.kills(state) == 3 and encounter.supply_nodes.size() == 3 and Quest.bags(state) == 0, "actual_native_deaths_drop_three_quest_bags"):
+		print("W45_NATIVE_QA REASON ", encounter.error_reason, " kills=", Quest.kills(state))
+		_finish()
+		return
+	_check(not encounter._turn_in(), "kills_alone_cannot_recruit")
+	var first_token: String = Quest.TOKENS[0]
+	var first_bag: Node3D = encounter.supply_nodes[first_token]
+	# Test direct interaction range against the real parcel, then place the
+	# QA avatar at the parcel. Actual manual navigation is not claimed.
+	world.player.global_position = first_bag.global_position + Vector3(20.0, 0.0, 0.0)
+	_check(not encounter._collect_bag(first_token) and Quest.bags(state) == 0, "distant_bag_pickup_rejected")
+	world.player.global_position = first_bag.global_position
+	if not _check(encounter._collect_bag(first_token) and Quest.bags(state) == 1, "first_real_quest_pickup"):
+		print("W45_NATIVE_QA REASON ", encounter.error_reason)
+		_finish()
+		return
+	_check(not encounter._collect_bag(first_token), "pickup_replay_rejected")
+	Save.flush()
+	Save.load_profile()
+	restored = Bonds.migrate(Save.setting(Quest.KEY, {}), friends)
+	_check(Quest.kills(restored) == 3 and Quest.bags(restored) == 1 and Bonds.hearts(restored, "acolyte") == 1, "partial_supply_progress_survives_encrypted_reload")
+	for token in Quest.TOKENS.slice(1):
+		if not _check(encounter.supply_nodes.has(token), "remaining_bag_exists_" + token):
+			_finish()
+			return
+		var bag: Node3D = encounter.supply_nodes[token]
+		world.player.global_position = bag.global_position
+		if not _check(encounter._collect_bag(token), "real_pickup_" + token):
+			_finish()
+			return
+	world.player.global_position = mira.global_position
+	_check(Quest.ready(state, 1) and not Save.setting(Quest.LEGACY_FRIENDS, []).has("acolyte"), "three_bags_ready_not_yet_friend")
+	encounter.interact()
+	if not _check(encounter.phase == "friend" and Bonds.hearts(state, "acolyte") == 2 and Quest.bags(state) == 0, "turn_in_unlocks_two_hearts_consumes_bags"):
+		print("W45_NATIVE_QA REASON ", encounter.error_reason)
+		_finish()
+		return
+	_check(not encounter._turn_in() and world.heroes.size() == 2, "turn_in_replay_no_duplicate")
+	Save.flush()
+	Save.load_profile()
+	var recruited: Array = Save.setting(Quest.LEGACY_FRIENDS, [])
+	restored = Bonds.migrate(Save.setting(Quest.KEY, {}), recruited)
+	_check(recruited.count("acolyte") == 1 and Quest.record(restored).get("delivered") == true and Bonds.hearts(restored, "acolyte") == 2, "atomic_recruitment_survives_native_save_reload")
+	_check(Save.setting("svv_offline_party", []) == roster and world.coop_classes.is_empty(), "recruitment_does_not_autoequip_saved_party")
 	_finish()
