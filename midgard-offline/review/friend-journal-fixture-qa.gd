@@ -1573,6 +1573,14 @@ func _riku_rules(native: Dictionary, classes: Dictionary) -> void:
 	state = receipt.state
 	var serialized: Variant = JSON.parse_string(JSON.stringify(state))
 	_check(serialized is Dictionary and Relic.record(serialized).prefix == [token],"riku_same_run_partial_seal_roundtrip")
+	var snapshot := {Relic.SNAPSHOT_KEY:{"schema":1,"serial":1,"stage":Relic.STAGE,"phase":"relic","relic":Relic.record(state),"hero":{"class":Relic.JOB,"offline_hp":100.0,"offline_downed":false,"offline_revive_t":0.0}}}
+	_check(Relic.snapshot_matches(state,snapshot,Relic.STAGE),"riku_partial_puzzle_snapshot_exact")
+	var changed := snapshot.duplicate(true)
+	changed[Relic.SNAPSHOT_KEY]["relic"]["prefix"] = []
+	_check(not Relic.snapshot_matches(state,changed,Relic.STAGE),"riku_stale_puzzle_snapshot_rejected")
+	changed = snapshot.duplicate(true)
+	changed[Relic.SNAPSHOT_KEY]["hero"]["class"] = "merchant"
+	_check(not Relic.snapshot_matches(state,changed,Relic.STAGE),"riku_wrong_guest_snapshot_rejected")
 	receipt = Relic.plan(profile,state,"abandon",1,Relic.STAGE,false,{},{},{})
 	if not _check(receipt.get("ok",false) and Relic.record(receipt.state).prefix.is_empty() and Relic.known_clues(receipt.state).size() == 3 and receipt.state.misses.is_empty(),"riku_abandon_retains_clues_not_partial_order"):
 		return

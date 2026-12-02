@@ -175,7 +175,9 @@ def main():
                                  ("alden_resume", ["--alden-native-qa", "--alden-direct-map-fixture", "--alden-resume-qa"]),
                                  ("mino_suspend", ["--mino-native-qa", "--mino-direct-map-fixture"]),
                                  ("mino_resume", ["--mino-native-qa", "--mino-direct-map-fixture", "--mino-resume-qa"]),
-                                 ("orclocked_gate", ["--friend-schedule-qa", "--orc-locked-schedule-qa"])]:
+                                 ("orclocked_gate", ["--friend-schedule-qa", "--orc-locked-schedule-qa"]),
+                                 ("riku_suspend", ["--riku-native-qa", "--riku-direct-map-fixture"]),
+                                 ("riku_resume", ["--riku-native-qa", "--riku-direct-map-fixture", "--riku-resume-qa"])]:
                 group = phase_group(phase)
                 if group in failed_groups:
                     report["skipped_phases"].append({"phase": phase, "reason": "earlier dependent phase failed"})
@@ -194,6 +196,8 @@ def main():
                     scene = "friend_alden_native_probe"
                 if phase.startswith(("mino_", "orclocked_")):
                     scene = "friend_mino_native_probe"
+                if phase.startswith("riku_"):
+                    scene = "friend_riku_native_probe"
                 result = run(["res://addons/svv_offline/qa/" + scene + ".tscn", "--",
                               "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)
                 combined = result.stdout + result.stderr
@@ -291,7 +295,12 @@ def main():
                         "mino_native_restart_disk", "mino_native_wrong_cargo_snapshot_rejected", "mino_native_restore_carry_and_missing_sites",
                         "mino_native_restore_identity_hp", "mino_native_second_delivery", "mino_native_final_delivery",
                         "mino_native_completion_persistent", "mino_native_completed_snapshot",
-                        "orc_locked_native_gate", "orc_locked_managed_runtime_rejects", "orc_locked_no_guest_or_relationship_write"]
+                        "orc_locked_native_gate", "orc_locked_managed_runtime_rejects", "orc_locked_no_guest_or_relationship_write",
+                        "riku_native_actual_contract", "riku_native_composed_sprite", "riku_native_guest_and_tablets", "riku_native_all_clues",
+                        "riku_native_wrong_seal_resets", "riku_native_partial_seal", "riku_native_suspend", "riku_native_separate_snapshot",
+                        "riku_native_restart_disk", "riku_native_stale_prefix_snapshot_rejected", "riku_native_restored_seals_guest",
+                        "riku_native_guardian_spawned_after_seals", "riku_native_real_guardian_death", "riku_native_final_chest",
+                        "riku_native_completion_persistent", "riku_native_completed_snapshot"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")
             report["native_encounter_passed"] = True
