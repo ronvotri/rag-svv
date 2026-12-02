@@ -4,7 +4,7 @@ extends RefCounted
 ## through its existing navigation and collision logic. Never moves a
 ## transform, changes HP, rewrites input, or grants quest progress.
 const META := "svv_w45_guard_goal"
-const JOB_STAGE := {"novice":"prontera","swordsman":"orc"}
+const JOB_STAGE := {"novice":"prontera","swordsman":"orc","merchant":"orc"}
 
 static func clear(hero: Node3D) -> void:
 	if is_instance_valid(hero) and hero.has_meta(META):

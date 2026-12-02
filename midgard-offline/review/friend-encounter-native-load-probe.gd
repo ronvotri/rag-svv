@@ -25,6 +25,8 @@ func _probe() -> void:
 		"res://addons/svv_offline/friend_nao_native.gd",
 		"res://addons/svv_offline/friend_quest_guard.gd",
 		"res://addons/svv_offline/friend_mino_quest.gd",
+		"res://addons/svv_offline/friend_mino_native.gd",
+		"res://addons/svv_offline/qa/friend_mino_native_probe.gd",
 		"res://addons/svv_offline/friend_alden_quest.gd",
 		"res://addons/svv_offline/friend_alden_defense_tracker.gd",
 		"res://addons/svv_offline/friend_alden_native.gd",

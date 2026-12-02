@@ -46,7 +46,7 @@ class NativeSlicePatch(unittest.TestCase):
 
     def test_appearance_is_scoped_and_copied(self):
         changed = MOD.patch_appearance("func setup():\n\tappearance = profile.look\n\t_build_visual()\n")
-        self.assertIn('if svv_w45_guest in ["acolyte", "archer", "mage", "novice", "swordsman"]:', changed)
+        self.assertIn('if svv_w45_guest in ["acolyte", "archer", "mage", "novice", "swordsman", "merchant"]:', changed)
         self.assertIn('SVVCompanionTown._resolved_look(svv_w45_guest)', changed)
         self.assertIn("appearance = appearance.duplicate(true)", changed)
         self.assertTrue(changed.endswith("\t_build_visual()\n"))
@@ -155,6 +155,9 @@ static func other():
         self.assertIn('elif svv_w45_job == "novice":', changed)
         self.assertIn('or d.has("svv_w45_nao_guest")', changed)
         self.assertIn('or d.has("svv_w45_alden_guest")', changed)
+        self.assertIn('or d.has("svv_w45_mino_guest")', changed)
+        self.assertIn('elif svv_w45_job == "merchant":', changed)
+        self.assertIn('d["svv_w45_mino_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": "orc", "phase": svv_mino_phase, "hero": offline_record, "cargo": svv_mino_cargo.duplicate(true)}', changed)
         self.assertIn('elif svv_w45_job == "swordsman":', changed)
         self.assertIn('d["svv_w45_alden_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": "orc", "phase": svv_alden_phase, "hero": offline_record}', changed)
         self.assertIn('d["svv_w45_nao_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": "prontera", "phase": svv_nao_phase, "hero": offline_record}', changed)

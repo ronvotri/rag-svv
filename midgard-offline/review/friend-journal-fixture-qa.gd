@@ -1150,6 +1150,14 @@ func _mino_rules(native: Dictionary, classes: Dictionary) -> void:
 	_check(not Cargo.plan(profile,state,"return",1,"orc",true,Cargo.CRATES[2],_mino_evidence(1,Cargo.CRATES[2],"wagon")).get("ok",false), "mino_cannot_return_other_crate")
 	var roundtrip: Variant = JSON.parse_string(JSON.stringify(state))
 	_check(roundtrip is Dictionary and Cargo.carrying_token(roundtrip) == token and Cargo.ground_tokens(roundtrip).size() == 2, "mino_same_run_carry_json_roundtrip")
+	var cargo_snapshot := {Cargo.SNAPSHOT_KEY:{"schema":1,"serial":1,"stage":"orc","phase":"cargo","cargo":Cargo.record(state),"hero":{"class":"merchant","offline_hp":100.0,"offline_downed":false,"offline_revive_t":0.0}}}
+	_check(Cargo.snapshot_matches(state,cargo_snapshot,"orc"),"mino_snapshot_cargo_matches")
+	var altered := cargo_snapshot.duplicate(true)
+	altered[Cargo.SNAPSHOT_KEY]["cargo"]["carrying"] = ""
+	_check(not Cargo.snapshot_matches(state,altered,"orc"),"mino_stale_carry_snapshot_rejected")
+	altered = cargo_snapshot.duplicate(true)
+	altered[Cargo.SNAPSHOT_KEY]["hero"]["class"] = "swordsman"
+	_check(not Cargo.snapshot_matches(state,altered,"orc"),"mino_wrong_hero_snapshot_rejected")
 	_check(Cargo.detail(state).contains("Đang mang một kiện hàng") and Cargo.detail(state).contains("Đã giao: 0/3"), "mino_carry_detail")
 	_check(not Cargo.plan(profile,state,"drop",1,"orc",true,token,pickup).get("ok",false), "mino_drop_requires_downed_evidence")
 	bad = deposit.duplicate(true)
