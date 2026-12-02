@@ -118,6 +118,12 @@ func _journal_rows() -> Array[Dictionary]:
 	return rows
 
 
+func journal_stage_caption(stage: String) -> String:
+	if not _journal_enabled():
+		return ""
+	return Journal.stage_caption(_journal_rows(), stage)
+
+
 func _journal_selected() -> Dictionary:
 	for row in _journal_rows():
 		if row["job"] == selected_class:

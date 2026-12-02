@@ -28,6 +28,9 @@ func _run() -> void:
 		_check(false, "isolated_flags")
 		_finish()
 		return
+	if args.has("--friend-journal-final-qa"):
+		await _journal_final()
+		return
 	if args.has("--friend-resume-qa"):
 		await _resume_run()
 		return
@@ -46,6 +49,7 @@ func _run() -> void:
 	await _wait(0.8)
 	world.enter_town("mage")
 	await _wait(0.5)
+	await _journal_inspect(world, 0)
 	world.menus.auto_pick = true
 	world.coop_classes.clear()
 	world.training = false
@@ -202,6 +206,7 @@ func _resume_run() -> void:
 	var world: World = load("res://scenes/main.tscn").instantiate() as World
 	get_tree().root.add_child(world)
 	await _wait(0.8)
+	await _journal_inspect(world, 1)
 	world.menus.auto_pick = true
 	if not _check(RunSave.resume(world), "native_run_resume_after_process_restart"):
 		_finish()
@@ -261,4 +266,153 @@ func _resume_run() -> void:
 	restored = Bonds.migrate(Save.setting(Quest.KEY, {}), recruited)
 	_check(recruited.count("acolyte") == 1 and Quest.record(restored).get("delivered") == true and Bonds.hearts(restored, "acolyte") == 2, "atomic_recruitment_survives_native_save_reload")
 	_check(Save.setting("svv_offline_party", []) == roster and world.coop_classes.is_empty(), "recruitment_does_not_autoequip_saved_party")
+	_finish()
+
+
+# W45-06: exercise the actual shared native Friends modal against the disk
+# profile, not a second mock UI. No fixture grants quest progress.
+func _journal_button(job: String) -> Button:
+	for child in SVVAssistant.friend_list.get_children():
+		if str(child.get_meta("friend_job", "")) == job:
+			return child.get_meta("select_button", null) as Button
+	return null
+
+
+func _journal_select(job: String) -> bool:
+	var button: Button = _journal_button(job)
+	if not is_instance_valid(button):
+		return false
+	button.pressed.emit()
+	return SVVAssistant.selected_class == job
+
+
+func _journal_press_key(code: int) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = down
+		Input.parse_input_event(event)
+		await get_tree().process_frame
+	await _wait(0.1)
+
+
+func _journal_press_pad(button: int) -> void:
+	for down in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.device = 0
+		event.button_index = button
+		event.pressed = down
+		Input.parse_input_event(event)
+		await get_tree().process_frame
+		await get_tree().process_frame
+	await _wait(0.1)
+
+
+func _journal_inspect(w: World, expected: int) -> void:
+	var prefix: String = "journal_%d_" % expected
+	var prior_pause: bool = get_tree().paused
+	var before_friends: Variant = Save.setting(Quest.LEGACY_FRIENDS, []).duplicate(true)
+	var before_quests: Variant = Save.setting("svv_friend_quests", {}).duplicate(true)
+	var before_party: Variant = Save.setting("svv_offline_party", []).duplicate(true)
+	var before_bonds: Variant = Save.setting(Quest.KEY, {}).duplicate(true)
+	w.menus.show_friends()
+	await _wait(0.3)
+	if not _check(SVVAssistant.panel.visible and SVVUIAccess.modal_root() == SVVAssistant.panel and get_tree().paused, prefix + "native_entry_opens_journal"):
+		return
+	_check(SVVAssistant.friend_list.get_child_count() == 11, prefix + "actual_eleven_portrait_rows")
+	if _check(_journal_select("archer"), prefix + "native_select_elowen"):
+		await _wait(0.15)
+		var elowen: Dictionary = SVVAssistant._journal_selected()
+		_check(elowen.get("location") == "Payon Forest" and elowen.get("hidden") == true and SVVAssistant.friend_details.text.contains("Đã gặp 0/2"), prefix + "payon_hint_two_unmet")
+		_check(SVVAssistant.friend_details.text.contains("chưa thể săn gặp") and SVVAssistant.friend_action.disabled, prefix + "payon_unimplemented_not_falsely_available")
+		var face: TextureRect = SVVAssistant.friend_portrait
+		_check(face.texture != null and face.modulate.r < 0.3, prefix + "native_atlas_dimmed_before_meeting")
+		# Even direct action calls cannot start the old global-stat quest.
+		SVVAssistant._friend_action_pressed()
+		_check(Save.setting("svv_friend_quests", {}) == before_quests, prefix + "unmet_menu_cannot_start_old_quest")
+		_check(SVVAssistant.journal_stage_caption("payon").contains("2 nhân vật chưa mở sự kiện") and SVVAssistant.journal_stage_caption("unknown_stage").is_empty(), prefix + "verified_stage_caption_api")
+	if _check(_journal_select("acolyte"), prefix + "native_select_mira"):
+		await _wait(0.15)
+		var row: Dictionary = SVVAssistant._journal_selected()
+		_check(int(row.get("hearts", -1)) == expected and SVVAssistant.friend_details.text.contains("%d/10 tim" % expected), prefix + "actual_ten_heart_detail")
+		if expected == 0:
+			_check(row.get("name") == "???" and SVVAssistant.friend_action.disabled and SVVAssistant.friend_portrait.modulate.r < 0.3, prefix + "unmet_identity_hidden")
+		elif expected == 1:
+			_check(row.get("name") == "Mira" and row.get("status") == "quest" and SVVAssistant.friend_details.text.contains("Hạ quái: 3/3") and SVVAssistant.friend_details.text.contains("Túi tiếp tế: 1/3"), prefix + "actual_partial_quest_from_disk")
+			_check(SVVAssistant.friend_action.disabled and SVVAssistant.friend_portrait.modulate == Color.WHITE, prefix + "guest_not_menu_recruitable")
+			SVVAssistant._friend_action_pressed()
+		else:
+			_check(row.get("name") == "Mira" and row.get("recruited") == true and not SVVAssistant.friend_action.disabled and SVVAssistant.friend_action.text == "Mời vào tổ đội", prefix + "recruited_mira_invitable")
+	_check(Save.setting(Quest.LEGACY_FRIENDS, []) == before_friends and Save.setting("svv_offline_party", []) == before_party and Save.setting("svv_friend_quests", {}) == before_quests and Save.setting(Quest.KEY, {}) == before_bonds, prefix + "read_only_render_and_blocked_actions")
+	_check(SVVAssistant.back_button.is_visible_in_tree() and SVVAssistant.panel.get_global_rect().encloses(SVVAssistant.back_button.get_global_rect()), prefix + "fixed_back_inside_modal")
+	if expected == 0:
+		SVVAssistant.entry.grab_focus()
+		await _journal_press_key(KEY_ESCAPE)
+	elif expected == 1:
+		SVVAssistant.back_button.pressed.emit()
+	else:
+		var pad: Node = w.get_meta("gamepad") as Node
+		if is_instance_valid(pad):
+			pad.set("test_pad", true)
+			var targets: Array = pad.call("_targets")
+			_check(not targets.is_empty() and targets.all(func(c): return SVVAssistant.panel.is_ancestor_of(c)), prefix + "controller_focus_trapped_in_journal")
+			if is_instance_valid(_journal_button("acolyte")):
+				pad.call("_go_to", _journal_button("acolyte"))
+				await _journal_press_pad(JOY_BUTTON_A)
+				_check(SVVAssistant.selected_class == "acolyte", prefix + "controller_selects_native_row")
+			await _journal_press_pad(JOY_BUTTON_B)
+		else:
+			_check(false, prefix + "native_controller_missing")
+	_check(not SVVAssistant.panel.visible and get_tree().paused == prior_pause, prefix + "modal_close_restores_pause")
+	# Only recover from a failed UI probe so the existing gameplay tests can
+	# still emit diagnostics. Failure remains recorded and fails the job.
+	if SVVAssistant.panel.visible:
+		SVVAssistant._close()
+
+
+func _journal_final() -> void:
+	var friends: Array = Save.setting(Quest.LEGACY_FRIENDS, [])
+	var roster: Array = Save.setting("svv_offline_party", [])
+	if not _check(friends.count("acolyte") == 1 and roster.is_empty(), "journal_final_loads_real_recruited_profile"):
+		_finish()
+		return
+	# Clear the finished QA adventure snapshot only in this third disposable
+	# process, then enter actual town to exercise normal party setup.
+	RunSave.clear()
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await _wait(0.8)
+	w.enter_town("mage")
+	await _wait(0.5)
+	await _journal_inspect(w, 2)
+	w.menus.show_friends()
+	await _wait(0.2)
+	if not _check(SVVAssistant.panel.visible and _journal_select("acolyte"), "journal_final_reopen_mira"):
+		_finish()
+		return
+	SVVAssistant.friend_action.pressed.emit()
+	await _wait(0.2)
+	_check(Save.setting("svv_offline_party", []) == ["acolyte"] and w.coop_classes == ["acolyte"] and SVVAssistant.friend_action.text == "Rời tổ đội", "journal_real_invite_updates_native_party")
+	SVVAssistant.friend_action.pressed.emit()
+	await _wait(0.2)
+	_check(Save.setting("svv_offline_party", []) == [] and w.coop_classes.is_empty() and Save.setting(Quest.LEGACY_FRIENDS, []).count("acolyte") == 1, "journal_remove_keeps_friendship")
+	SVVAssistant.back_button.pressed.emit()
+	# Prepare next encounter without inventing monster IDs or replacing art.
+	var stage: Dictionary = GameData.STAGES["payon"]
+	var stage_json: String = JSON.stringify(stage)
+	var mob_ids: Array[String] = []
+	for id in GameData.MONSTERS:
+		var monster: Variant = GameData.MONSTERS[id]
+		if monster is Dictionary and stage_json.contains('"' + str(id) + '"') \
+			and float(monster.get("hp", monster.get("max_hp", 0))) > 0.0 and not monster.get("dummy", false):
+			mob_ids.append(str(id))
+	mob_ids.sort()
+	var look: Dictionary = SVVCompanionTown._resolved_look("archer")
+	var sprite_id: String = SVVCompanionTown._first_original_sprite("archer")
+	var sprite: RoSprite = SVVCompanionTown._composed_original_sprite("archer", sprite_id) if not sprite_id.is_empty() else null
+	_check(not mob_ids.is_empty() and str(stage.get("map", "")) == "pay_fild07", "elowen_payon_native_monster_candidates")
+	_check(sprite != null and look.get("gender") == "f" and str(look.get("head_key", "")).begins_with("head_f_"), "elowen_native_female_composed_asset")
+	print("W45_NATIVE_QA ELOWEN_CONTRACT ", JSON.stringify({"stage":"payon","map":"pay_fild07","monster_candidates":mob_ids.slice(0, 20),"body":sprite_id,"head":str(look.get("head_key", "")),"scope":"asset and stage data only, no encounter"}))
+	Save.flush()
 	_finish()

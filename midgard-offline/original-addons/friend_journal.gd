@@ -118,6 +118,24 @@ static func map_counts(entries: Array, stage: String) -> Dictionary:
 	return result
 
 
+# The future native adventure selector must supply a verified stage key,
+# never match on the translated label or the shared Training resource map.
+static func stage_caption(entries: Array, stage: String) -> String:
+	var count := map_counts(entries, stage)
+	if count.total == 0:
+		return ""
+	var text := "Bạn bè: %d/%d · Đã gặp: %d/%d" % [count.friends, count.total, count.met, count.total]
+	if count.available_unmet > 0:
+		text += "\nCó %d cuộc gặp thử nghiệm" % count.available_unmet
+	var planned: int = 0
+	for row in entries:
+		if row.get("stage", "") == stage and row.get("status") == "unmet" and not row.get("active", false) and not row.get("legacy_pending", false):
+			planned += 1
+	if planned > 0:
+		text += "\n%d nhân vật chưa mở sự kiện" % planned
+	return text
+
+
 static func hearts_text(value: int) -> String:
 	var count := clampi(value, 0, Bonds.MAX_HEARTS)
 	return "♥".repeat(count) + "♡".repeat(Bonds.MAX_HEARTS - count)

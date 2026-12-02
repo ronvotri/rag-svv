@@ -55,6 +55,8 @@ func _run() -> void:
 	_check(elowen.hidden and elowen.location == "Payon Forest" and lumi.location == elowen.location and lumi.rarity == "Ultra Rare", "payon_two_profiles")
 	_check(Journal.map_counts(rows, "payon") == {"total": 2, "met": 0, "friends": 0, "unmet": 2, "available_unmet": 0}, "planned_map_counts_not_playable")
 	_check(Journal.map_counts(rows, "prontera").available_unmet == 1, "only_mira_available_in_qa")
+	_check(Journal.stage_caption(rows, "payon").contains("Bạn bè: 0/2") and Journal.stage_caption(rows, "payon").contains("2 nhân vật chưa mở sự kiện") and not Journal.stage_caption(rows, "payon").contains("cuộc gặp thử nghiệm"), "map_picker_caption_no_fake_availability")
+	_check(Journal.stage_caption(rows, "prontera").contains("Có 1 cuộc gặp thử nghiệm") and Journal.stage_caption(rows, "unknown_stage").is_empty(), "map_picker_caption_verified_stage_only")
 	_check(Journal.detail_text(elowen, rows).contains("Sự kiện đang phát triển") and not Journal.detail_text(elowen, rows).contains("Nhiệm vụ cũ"), "unimplemented_event_honest_no_spoiler")
 	_check(Journal.detail_text(mira, rows).contains("bản QA") and Journal.detail_text(mira, rows).contains("0/10 tim"), "mira_qa_only_ten_hearts")
 	_check(by_job.swordsman.hearts == 2 and by_job.swordsman.action == "party" and by_job.swordsman.action_label == "Rời tổ đội", "existing_friend_preserved")

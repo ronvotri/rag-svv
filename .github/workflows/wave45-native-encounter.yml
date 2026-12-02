@@ -6,6 +6,8 @@ on:
       - '.github/workflows/wave45-native-encounter.yml'
       - 'midgard-offline/original-addons/friend_encounter_native.gd'
       - 'midgard-offline/original-addons/friend_mira_quest.gd'
+      - 'midgard-offline/original-addons/friend_journal.gd'
+      - 'midgard-offline/tools/patch-friend-journal-wave45.py'
       - 'midgard-offline/tools/patch-friend-encounter-wave45.py'
       - 'midgard-offline/review/*friend*encounter*native*'
       - 'midgard-offline/review/test_friend_native_patch.py'

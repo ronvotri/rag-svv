@@ -28,7 +28,7 @@ def main():
     pin = json.loads((ROOT / "review/upstream-0.2.13-update.json").read_text())["observed_merged_pck"]
     if pck.stat().st_size != pin["size"] or cloud.digest(pck) != pin["sha256"]:
         raise ValueError("Native QA PCK checksum mismatch")
-    report = {"scope": "disposable native Mira encounter only; not export or manual play",
+    report = {"scope": "disposable native Mira encounter and journal; not export or manual play",
               "source_hash_matched": True, "stage": "prepare", "markers": [],
               "native_encounter_passed": False, "deployed": False}
     report_path = ROOT / "work/wave45-native-qa.json"
@@ -73,6 +73,7 @@ def main():
                                               fonts / "NotoSans-Regular.ttf", fonts / "NotoSans-Bold.ttf")
             shutil.copyfile(fonts / "OFL.txt", project / "assets/ro/fonts/NotoSans-OFL.txt")
             load("patch-friend-encounter-wave45").install(project)
+            load("patch-friend-journal-wave45").install(project)
             env = os.environ.copy()
             for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
                 location = work / "qa-profile" / key.lower()
@@ -89,14 +90,15 @@ def main():
             if result.returncode or report["import_script_errors"]:
                 report["diagnostic_locations"] = load("preflight-upstream-direct").diagnostic_locations(combined)
                 raise ValueError("Native encounter import failed")
-            # Two independent Godot processes use the same isolated disk profile.
-            # The first must write the native run; the second must restore it.
+            # Three independent Godot processes share the same isolated disk profile.
+            # Before rescue, after restart with partial quest, and after recruitment.
             report["runtime_script_errors"] = 0
             report["processes"] = []
-            for phase, extra in [("native_suspend", []), ("native_restart_resume", ["--friend-resume-qa"])]:
+            for phase, extra in [("native_suspend", []), ("native_restart_resume", ["--friend-resume-qa"]),
+                                 ("native_recruited_journal", ["--friend-journal-final-qa"])]:
                 report["stage"] = phase
                 result = run(["res://addons/svv_offline/qa/friend_encounter_native_qa.tscn", "--",
-                              "--offline-test", "--friend-encounter-qa", "--no-native", *extra], 300)
+                              "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)
                 combined = result.stdout + result.stderr
                 markers = [line for line in result.stdout.splitlines() if line.startswith("W45_NATIVE_QA ")]
                 count = combined.count("SCRIPT ERROR:")
@@ -118,7 +120,13 @@ def main():
                         "native_run_resume_after_process_restart", "restore_native_guest_after_restart",
                         "restored_guest_level_and_hp", "restore_only_uncollected_bags_no_repeat_kills",
                         "turn_in_unlocks_two_hearts_consumes_bags",
-                        "atomic_recruitment_survives_native_save_reload", "recruitment_does_not_autoequip_saved_party"]
+                        "atomic_recruitment_survives_native_save_reload", "recruitment_does_not_autoequip_saved_party",
+                        "journal_0_native_entry_opens_journal", "journal_0_actual_ten_heart_detail",
+                        "journal_1_actual_partial_quest_from_disk", "journal_1_guest_not_menu_recruitable",
+                        "journal_2_recruited_mira_invitable", "journal_2_controller_focus_trapped_in_journal",
+                        "journal_2_modal_close_restores_pause", "journal_real_invite_updates_native_party",
+                        "journal_remove_keeps_friendship", "elowen_payon_native_monster_candidates",
+                        "elowen_native_female_composed_asset"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")
             report["native_encounter_passed"] = True

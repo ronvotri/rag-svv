@@ -38,3 +38,12 @@ New authored QA-only scope:
 
 Native result pending at commit. Do not report this checkpoint as
 verified until both processes and every existing required marker pass.
+
+## Verified result at 7e3fbe6
+
+Run 46798823986 SUCCESS: 57/57 native markers (37 suspend + 20 restart),
+zero import/runtime script errors, 4 source-anchor tests. Both Godot
+processes passed real save/restart, restored female guest and HP/level,
+remaining two bags, delivery, exactly one recruitment and legacy roster
+unchanged. W45-03 supply test ordering correction verified. No manual
+playtest, production auto-resume, crash coverage or export claimed.
