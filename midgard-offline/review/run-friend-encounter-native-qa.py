@@ -154,15 +154,17 @@ def main():
                                  ("schedule_start", ["--friend-schedule-qa"]),
                                  ("schedule_resume", ["--friend-schedule-qa", "--friend-schedule-resume-qa"]),
                                  ("eira_suspend", ["--eira-native-qa", "--eira-direct-map-fixture", "--eira-partial-spawn-fixture"]),
-                                 ("eira_resume", ["--eira-native-qa", "--eira-direct-map-fixture", "--eira-resume-qa"])]:
-                if phase.startswith(("elowen_", "schedule_", "eira_")):
+                                 ("eira_resume", ["--eira-native-qa", "--eira-direct-map-fixture", "--eira-resume-qa"]),
+                                 ("lumi_pet", ["--lumi-pet-native-qa"])]:
+                if phase.startswith(("elowen_", "schedule_", "eira_", "lumi_")):
                     for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
                         location = work / (phase.split("_", 1)[0] + "-profile") / key.lower()
                         location.mkdir(parents=True, exist_ok=True)
                         env[key] = str(location)
                 report["stage"] = phase
                 print("W45_NATIVE_PHASE " + phase, flush=True)
-                result = run(["res://addons/svv_offline/qa/friend_encounter_native_qa.tscn", "--",
+                scene = "friend_lumi_pet_probe" if phase == "lumi_pet" else "friend_encounter_native_qa"
+                result = run(["res://addons/svv_offline/qa/" + scene + ".tscn", "--",
                               "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)
                 combined = result.stdout + result.stderr
                 markers = [line for line in result.stdout.splitlines() if line.startswith("W45_NATIVE_QA ")]
@@ -221,7 +223,11 @@ def main():
                         "eira_independent_real_crystal_pickup", "eira_real_first_kill", "eira_native_suspend",
                         "eira_restart_partial_disk", "eira_restore_only_missing_objectives", "eira_restored_native_hp_level",
                         "eira_real_remaining_kills", "eira_kills_missing_crystal_not_ready", "eira_final_real_crystal_ready",
-                        "eira_native_turn_in_recruits", "eira_native_persistent_completion", "eira_completed_snapshot_matches"]
+                        "eira_native_turn_in_recruits", "eira_native_persistent_completion", "eira_completed_snapshot_matches",
+                        "lumi_native_no_pet_rejected", "lumi_native_owned_equipped_visible_pet", "lumi_native_deselected_pet_rejected",
+                        "lumi_native_hidden_follower_rejected", "lumi_native_doram_specific_composition",
+                        "lumi_native_doram_field_visual", "lumi_native_doram_guest_created", "lumi_native_doram_guest_look",
+                        "lumi_native_probe_no_friend_or_pet_consumption"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")
             report["native_encounter_passed"] = True

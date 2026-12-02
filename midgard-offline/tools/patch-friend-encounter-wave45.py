@@ -39,6 +39,9 @@ def patch_appearance(source):
         '\t\t\tappearance = appearance.duplicate(true)\n'
         '\t\t\tfor svv_w45_key in ["gender", "hair", "hair_color", "cloth"]:\n'
         '\t\t\t\tappearance[svv_w45_key] = svv_w45_identity[svv_w45_key]\n'
+        '\telif svv_w45_guest == "doram" and OS.get_cmdline_user_args().has("--lumi-pet-native-qa"):\n'
+        '\t\tappearance = appearance.duplicate(true)\n'
+        '\t\tappearance.merge({"gender":"f", "hair":1, "hair_color":0, "cloth":0}, true)\n'
     )
     return source.replace(anchor, anchor + addition, 1)
 
@@ -176,8 +179,13 @@ def install(project):
     for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy), (run_save, new_run_save)]:
         path.write_text(content, encoding="utf-8", newline="\n")
     addon = project / "addons/svv_offline"
-    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime", "friend_eira_quest", "friend_eira_native"):
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime", "friend_eira_quest", "friend_eira_native", "friend_lumi_quest", "friend_lumi_pet_native"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
+    shutil.copyfile(ROOT / "review/friend-lumi-pet-probe.gd", addon / "qa/friend_lumi_pet_probe.gd")
+    (addon / "qa/friend_lumi_pet_probe.tscn").write_text(
+        '[gd_scene load_steps=2 format=3]\n'
+        '[ext_resource type="Script" path="res://addons/svv_offline/qa/friend_lumi_pet_probe.gd" id="1"]\n'
+        '[node name="LumiPetProbe" type="Node"]\nscript = ExtResource("1")\n', encoding="utf-8")
     shutil.copyfile(ROOT / "review/friend-encounter-native-qa.gd", addon / "qa/friend_encounter_native_qa.gd")
     shutil.copyfile(ROOT / "review/friend-encounter-native-load-probe.gd", addon / "qa/wave45_load_probe.gd")
     (addon / "qa/wave45_load_probe.tscn").write_text(
