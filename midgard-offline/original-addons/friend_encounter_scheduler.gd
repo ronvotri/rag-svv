@@ -7,7 +7,8 @@ const Catalog = preload("friend_encounter_catalog.gd")
 const Mira = preload("friend_mira_quest.gd")
 const Hunt = preload("friend_elowen_quest.gd")
 const KEY := "encounter_schedule_v1"
-const IMPLEMENTED := ["acolyte", "archer"]
+const Research = preload("friend_eira_quest.gd")
+const IMPLEMENTED := ["acolyte", "archer", "mage"]
 const OLD_QUESTS := "svv_friend_quests"
 
 static func _state(profile: Dictionary) -> Dictionary:
@@ -64,6 +65,11 @@ static func assignments(state: Dictionary, profile: Dictionary, context: Diction
 			var target := Hunt.stage_for(state)
 			if not target.is_empty():
 				result[job] = target
+		elif job == Research.JOB:
+			var research := Research.record(state)
+			if research.is_empty() or research.get("delivered", false) or (row.get("status") == "quest" and not state.has(Research.KEY)):
+				continue
+			result[job] = Research.STAGE
 	return result
 
 static func _receipt(profile: Dictionary, state: Dictionary, decision: Dictionary, status: String, changed: bool) -> Dictionary:
@@ -121,6 +127,11 @@ static func plan_start(profile: Dictionary, expected: Dictionary, serial: int, c
 		if hunt.is_empty():
 			return Mira.reject("invalid_hunt")
 		state[Hunt.KEY] = hunt
+	elif job == Research.JOB:
+		var research := Research.record(state)
+		if research.is_empty() or research.get("delivered", false):
+			return Mira.reject("invalid_research")
+		state[Research.KEY] = research
 	state["active_run"]["scheduler_version"] = 1
 	var decision := {"version":1, "serial":serial, "stage":stage, "job":job}
 	state[KEY] = decision

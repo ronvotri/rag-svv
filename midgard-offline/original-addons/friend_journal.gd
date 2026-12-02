@@ -5,6 +5,7 @@ const Bonds = preload("friend_bonds.gd")
 const Catalog = preload("friend_encounter_catalog.gd")
 const Quest = preload("friend_mira_quest.gd")
 const Hunt = preload("friend_elowen_quest.gd")
+const Research = preload("friend_eira_quest.gd")
 
 static func legacy_pending(quests: Dictionary, job: String) -> bool:
 	var row: Variant = quests.get(job, {})
@@ -38,6 +39,14 @@ static func entry(job: String, profile: Dictionary, job_label: String, bonds: Di
 	var old_pending: bool = not recruited and legacy_pending(quests, job)
 	var mapped: bool = assignments.has(job)
 	var hint: Dictionary = Catalog.hint(job) if mapped else {}
+	# The hunting destination moves after Elowen's forest chapter.
+	# Keep her on the cave card after completion so totals remain unique.
+	if mapped and job == Hunt.JOB and bonds.has(Hunt.KEY):
+		var hunt := Hunt.record(bonds)
+		if not hunt.is_empty() and int(hunt.get("chapter", 0)) >= 1:
+			hint["stage"] = "pay_cave"
+			hint["location"] = Catalog.STAGE_DATA["pay_cave"]["label"]
+			hint["rumor"] = "Cung thủ tiếp tục cuộc săn trong hang động."
 	var status: String = str(row.get("status", "unmet"))
 	var conflict: bool = bonds.is_empty() or (status == "friend" and not recruited)
 	var hearts: int = clampi(Bonds.hearts(bonds, job), 0, Bonds.MAX_HEARTS)
@@ -91,10 +100,14 @@ static func entry(job: String, profile: Dictionary, job_label: String, bonds: Di
 		detail = "Tiếp tế cho Mira\nHạ quái: %d/3 · Túi tiếp tế: %d/3\nGặp Mira để giao đủ túi tiếp tế." % [Quest.kills(bonds), Quest.bags(bonds)]
 	elif not recruited and job == Hunt.JOB and status in ["met", "quest"] and not Hunt.detail(bonds).is_empty():
 		detail = Hunt.detail(bonds)
+	elif not recruited and job == Research.JOB and status in ["met", "quest"] and not Research.detail(bonds).is_empty():
+		detail = Research.detail(bonds)
 	elif not recruited and status == "met":
 		detail = "Tìm lại nhân vật để tiếp tục câu chuyện."
 	elif recruited:
 		detail = str(profile.get("role", "")) + "\nCó thể mời vào tổ đội trước khi phiêu lưu."
+		if job == Research.JOB and not Research.detail(bonds).is_empty():
+			detail += "\n" + Research.detail(bonds)
 	if not native_available:
 		detail += "\nNghề này chưa khả dụng trong client hiện tại. Dữ liệu tình bạn được giữ nguyên."
 	return {

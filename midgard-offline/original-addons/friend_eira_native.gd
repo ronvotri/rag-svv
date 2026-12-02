@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## Eira: scoped native research encounter. Real combat and independent
-## spatial crystal pickups. Direct-map QA only, not an enabled scheduler job.
+## spatial crystal pickups. Managed scheduler or isolated direct-map QA.
 const Research = preload("friend_eira_quest.gd")
 const Bonds = preload("friend_bonds.gd")
 const Mira = preload("friend_mira_quest.gd")
@@ -22,6 +22,7 @@ var panel: PanelContainer
 var prompt: Label
 var action: Button
 var direct_fixture := false
+var managed_schedule := false
 var crystals: Dictionary = {}
 var fixture_batch_limit := 0
 
@@ -45,17 +46,21 @@ func _ready() -> void:
 	add_child(panel)
 	panel.hide()
 
+func _scheduler_scope() -> bool:
+	var args := OS.get_cmdline_user_args()
+	return args.has("--friend-encounter-qa") and args.has("--friend-schedule-qa")
+
 func _isolated() -> bool:
 	var args := OS.get_cmdline_user_args()
-	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--eira-native-qa") and args.has("--eira-direct-map-fixture")
+	return Save._name == "profile_offline_test" and args.has("--offline-test") and (_scheduler_scope() or (args.has("--eira-native-qa") and args.has("--eira-direct-map-fixture")))
 
 func _allowed(w: World) -> bool:
-	if not _isolated() or not is_instance_valid(w) or not w.running or w.training or w.festival_mode or w.net.mode != "" or w.net.eos() != null or w.cloud._enabled() or w.map == null or not is_instance_valid(w.player):
+	if not _isolated() or not is_instance_valid(w) or not w.running or w.training or w.festival_mode or w.showcase or w.tower_start != 0 or w.raid.active() or w.morroc.active() or w.net.mode != "" or w.net.eos() != null or w.cloud._enabled() or w.map == null or not is_instance_valid(w.player):
 		return false
 	if stage != Research.STAGE or str(w.stage_id) != stage or str(w.map.map_name) != str(GameData.STAGES[stage].map):
 		return false
 	# Direct map probes explicitly do not test unlock progression.
-	return w.is_stage_unlocked(stage) or (direct_fixture and OS.get_cmdline_user_args().has("--eira-direct-map-fixture"))
+	return w.is_stage_exported(stage) and (w.is_stage_unlocked(stage) or (direct_fixture and not managed_schedule and OS.get_cmdline_user_args().has("--eira-direct-map-fixture")))
 
 func _fail(message: String) -> bool:
 	reason = message
@@ -100,11 +105,14 @@ func _settle(event: String, token: String = "", monster: String = "") -> bool:
 	state = receipt["state"]
 	return true
 
-func begin(w: World, run_serial: int, fixture: bool = false) -> bool:
+func begin(w: World, run_serial: int, fixture: bool = false, scheduled: bool = false) -> bool:
 	if phase != "idle" or not _isolated() or not is_instance_valid(w) or not Research.native_contract(GameData.STAGES, GameData.MONSTERS):
+		return false
+	if scheduled != _scheduler_scope() or (scheduled and fixture):
 		return false
 	world = w
 	direct_fixture = fixture
+	managed_schedule = scheduled
 	# A separately named test-only case creates one real enemy before
 	# suspend, so the next process must restore the remaining two.
 	fixture_batch_limit = 1 if fixture and OS.get_cmdline_user_args().has("--eira-partial-spawn-fixture") else 0
@@ -138,7 +146,11 @@ func begin(w: World, run_serial: int, fixture: bool = false) -> bool:
 	marker.position = Vector3(0, 1.5, 0)
 	npc.add_child(marker)
 	roster = w.coop_classes.duplicate()
-	if not _settle("begin_fixture"):
+	if managed_schedule:
+		if not Research.active(state, serial, stage, false) or state["active_run"].get("scheduler_version") != 1 or state["active_run"].get("rescued") == true:
+			npc.queue_free()
+			return _fail("invalid_scheduled_choice")
+	elif not _settle("begin_fixture"):
 		npc.queue_free()
 		return false
 	phase = "waiting"
@@ -226,6 +238,9 @@ func _spawn_targets(limit: int = 0) -> bool:
 func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> bool:
 	if phase != "idle" or not _isolated() or not is_instance_valid(w) or not Research.native_contract(GameData.STAGES, GameData.MONSTERS):
 		return false
+	managed_schedule = _scheduler_scope()
+	if (managed_schedule and fixture) or managed_schedule != snapshot.has("svv_w45_schedule"):
+		return false
 	world = w
 	direct_fixture = fixture
 	stage = str(w.stage_id)
@@ -292,7 +307,7 @@ func _process(_delta: float) -> void:
 	if not _allowed(world):
 		# Leaving a suspended adventure must not erase its active serial.
 		var suspended: bool = RunSave.exists() and Research.snapshot_matches(state, RunSave.info(), stage)
-		if phase in ["waiting", "research"] and Research.active(state, serial, stage, false) and not suspended:
+		if phase in ["waiting", "research"] and Research.active(state, serial, stage, false) and not suspended and not managed_schedule:
 			_settle("abandon")
 		phase = "ended"
 		panel.hide()

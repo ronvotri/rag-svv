@@ -9,6 +9,8 @@ const Quest = preload("friend_mira_quest.gd")
 const Hunt = preload("friend_elowen_quest.gd")
 const MiraNative = preload("friend_encounter_native.gd")
 const ElowenNative = preload("friend_elowen_native.gd")
+const Research = preload("friend_eira_quest.gd")
+const EiraNative = preload("friend_eira_native.gd")
 const SNAPSHOT_KEY := "svv_w45_schedule"
 var world: World
 var armed := false
@@ -41,6 +43,8 @@ func _context() -> Dictionary:
 	var enabled: Array = ["acolyte"]
 	if Hunt.native_contract(GameData.STAGES, GameData.MONSTERS):
 		enabled.append("archer")
+	if Research.native_contract(GameData.STAGES, GameData.MONSTERS):
+		enabled.append("mage")
 	return {"stage":str(world.stage_id), "ordinary":_ordinary(), "online":false, "unlocked":world.is_stage_unlocked(str(world.stage_id)), "exported":world.is_stage_exported(str(world.stage_id)), "hero_count":world.heroes.size(), "companion_jobs":companions, "stages":GameData.STAGES, "classes":GameData.CLASSES, "enabled_jobs":enabled}
 
 func _state() -> Dictionary:
@@ -99,9 +103,15 @@ func _start_decision() -> void:
 	state = receipt["state"]
 	status = str(receipt["status"])
 	world.set_meta("svv_w45_run_serial", serial)
-	if resumed and ((snapshot.has(MiraNative.SNAPSHOT_KEY) and decision["job"] != "acolyte") or (snapshot.has(Hunt.SNAPSHOT_KEY) and decision["job"] != "archer")):
-		_stop("resume_guest_owner_mismatch")
-		return
+	if resumed:
+		var guest_count := 0
+		var owners := {MiraNative.SNAPSHOT_KEY:"acolyte", Hunt.SNAPSHOT_KEY:"archer", Research.SNAPSHOT_KEY:"mage"}
+		for key in owners:
+			if snapshot.has(key):
+				guest_count += 1
+				if decision["job"] != owners[key] or guest_count > 1:
+					_stop("resume_guest_owner_mismatch")
+					return
 	if resumed and snapshot.has(MiraNative.SNAPSHOT_KEY) and decision["job"] == "acolyte":
 		adapter = MiraNative.new()
 		add_child(adapter)
@@ -113,6 +123,12 @@ func _start_decision() -> void:
 		add_child(adapter)
 		if not bool(adapter.call("restore_guest", world, snapshot)):
 			_stop("elowen_restore_failed")
+		return
+	if resumed and snapshot.has(Research.SNAPSHOT_KEY) and decision["job"] == "mage":
+		adapter = EiraNative.new()
+		add_child(adapter)
+		if not bool(adapter.call("restore_guest", world, snapshot)):
+			_stop("eira_restore_failed")
 		return
 	if status == "closed" or str(decision["job"]).is_empty():
 		return
@@ -131,6 +147,11 @@ func _start_decision() -> void:
 		add_child(adapter)
 		if not bool(adapter.call("begin", world, serial, false, true)):
 			_stop("elowen_spawn_failed")
+	elif decision["job"] == "mage":
+		adapter = EiraNative.new()
+		add_child(adapter)
+		if not bool(adapter.call("begin", world, serial, false, true)):
+			_stop("eira_spawn_failed")
 
 func snapshot_decision() -> Dictionary:
 	if not _scope() or decision.is_empty():

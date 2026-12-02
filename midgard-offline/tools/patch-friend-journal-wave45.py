@@ -21,7 +21,9 @@ def transform(source):
     source = replace_once(source, "extends CanvasLayer\n",
                           'extends CanvasLayer\nconst Journal = preload("res://addons/svv_offline/friend_journal.gd")\n'
                           'const JournalBonds = preload("res://addons/svv_offline/friend_bonds.gd")\n'
-                          'const JournalCatalog = preload("res://addons/svv_offline/friend_encounter_catalog.gd")\n')
+                          'const JournalCatalog = preload("res://addons/svv_offline/friend_encounter_catalog.gd")\n'
+                          'const JournalHunt = preload("res://addons/svv_offline/friend_elowen_quest.gd")\n'
+                          'const JournalResearch = preload("res://addons/svv_offline/friend_eira_quest.gd")\n')
     source = replace_once(source, 'title.text = "Bằng hữu Midgard"', 'title.text = "Sổ tay Bạn bè"')
     source = replace_once(source, 'roster_heading.text = "Cư dân Midgard · chọn NPC để xem nhiệm vụ"',
                           'roster_heading.text = "Cư dân Midgard · nơi gặp và tình bạn"')
@@ -109,6 +111,15 @@ func _journal_rows() -> Array[Dictionary]:
 	var quests: Dictionary = _friend_quests()
 	var bonds: Dictionary = JournalBonds.migrate(Save.setting("svv_friend_bonds_v1", {}), unlocked)
 	var assignments: Dictionary = JournalCatalog.resolve(GameData.STAGES)
+	var enabled: Array = ["acolyte"]
+	# Keep old standalone native fixtures unchanged. Only the managed
+	# QA runtime advertises these extra available encounters.
+	var args := OS.get_cmdline_user_args()
+	if args.has("--friend-schedule-qa") and args.has("--friend-encounter-qa"):
+		if JournalHunt.native_contract(GameData.STAGES, GameData.MONSTERS):
+			enabled.append("archer")
+		if JournalResearch.native_contract(GameData.STAGES, GameData.MONSTERS):
+			enabled.append("mage")
 	var rows: Array[Dictionary] = []
 	available_ids = Journal.roster_ids(GameData.CLASSES, FRIEND_PROFILES, unlocked, quests)
 	for job in available_ids:
@@ -116,7 +127,7 @@ func _journal_rows() -> Array[Dictionary]:
 		var native_available: bool = GameData.CLASSES.has(job)
 		var label: String = _job_name(job) if native_available else Journal.fallback_job_label(job)
 		rows.append(Journal.entry(job, _friend_profile(job), label, bonds,
-			assignments, unlocked, party, quests, progress, ["acolyte"], native_available))
+			assignments, unlocked, party, quests, progress, enabled, native_available))
 	return rows
 
 
@@ -338,7 +349,7 @@ def install(project):
     previewed = transform_preview(preview.read_text(encoding="utf-8"))
     world_selector = project / "scripts/ui/world_select.gd"
     world_selected = transform_world_selector(world_selector.read_text(encoding="utf-8"))
-    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_journal", "friend_elowen_quest"):
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_journal", "friend_elowen_quest", "friend_eira_quest"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     assistant.write_text(changed, encoding="utf-8", newline="\n")
     menus.write_text(prepared, encoding="utf-8", newline="\n")

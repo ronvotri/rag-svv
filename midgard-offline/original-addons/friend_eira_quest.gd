@@ -175,12 +175,16 @@ static func detail(state: Dictionary) -> String:
 	return "Thí nghiệm dang dở · Payon Cave\nTinh thể ma lực: %d/2\nQuái nhiệm vụ: %d/3\nThu thập tinh thể trong hang và cùng Eira dọn quái." % [row["collected"].size(), row["killed"].size()]
 
 
-# Native direct-map QA adapter only. Real player saves and other fixtures
-# cannot use this transaction. No scheduler activation in this checkpoint.
+# Native direct-map or managed scheduler QA. Ordinary profiles forbidden.
+# The scheduler alone owns lifecycle close and serial assignment in its scope.
 static func settle(save: Node, expected: Dictionary, event: String, serial: int, stage: String, eligible: bool, token: String = "", monster: String = "") -> Dictionary:
 	var args := OS.get_cmdline_user_args()
-	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not args.has("--offline-test") or not args.has("--eira-native-qa") or not args.has("--eira-direct-map-fixture"):
+	var managed: bool = args.has("--friend-schedule-qa") and args.has("--friend-encounter-qa")
+	var direct: bool = args.has("--eira-native-qa") and args.has("--eira-direct-map-fixture")
+	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not args.has("--offline-test") or not (managed or direct):
 		return Mira.reject("isolated_eira_profile_required")
+	if managed and (event in ["begin_fixture", "abandon"] or not active(expected, serial, stage, false) or expected["active_run"].get("scheduler_version") != 1):
+		return Mira.reject("managed_scheduler_owns_run")
 	var importer: Node = save.get_node_or_null("/root/SVVSaveManager")
 	if is_instance_valid(importer) and importer.get("import_in_progress") == true:
 		return Mira.reject("import_in_progress")

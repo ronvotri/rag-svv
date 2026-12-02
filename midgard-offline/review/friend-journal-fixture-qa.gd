@@ -157,6 +157,7 @@ func _run() -> void:
 	_test_scheduler(native, classes)
 	_eira_rules(native, classes)
 	_lumi_rules(native, classes)
+	_eira_schedule_rules(native, classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -348,7 +349,7 @@ func _eira_rules(native: Dictionary, classes: Dictionary) -> void:
 	var ctx := _schedule_context(native, classes, "pay_cave")
 	ctx["enabled_jobs"] = ["mage"]
 	var profile := _schedule_profile(state, ["swordsman"])
-	_check(Scheduler.assignments(state, profile, ctx).is_empty(), "eira_not_enabled_in_scheduler")
+	_check(Scheduler.assignments(state, profile, ctx) == {"mage":"pay_cave"}, "eira_enabled_only_in_scoped_scheduler")
 	# Simulate a future preselected eligible run for rule tests only.
 	var roll := Bonds.begin_run(state, 1, "pay_cave", {"mage":"pay_cave"}, {"pay_cave":true}, 0, 0, true)
 	if not _check(roll.get("job") == "mage", "eira_fixture_selected"):
@@ -534,3 +535,95 @@ func _lumi_rules(native: Dictionary, classes: Dictionary) -> void:
 	var broken: Dictionary = receipt.state.duplicate(true)
 	broken[Rescue.KEY]["rescued"] = false
 	_check(Rescue.record(broken).is_empty(), "lumi_corrupt_rescue_record_rejected")
+
+
+func _eira_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	var ctx := _schedule_context(native, classes, "pay_cave")
+	ctx["enabled_jobs"] = ["acolyte", "archer", "mage"]
+	var locked := ctx.duplicate(true)
+	locked["unlocked"] = false
+	_check(not Scheduler.plan_start(profile, state, 1, locked, 0, 0).get("ok", false), "eira_schedule_native_locked_map_rejected")
+	var disabled := ctx.duplicate(true)
+	disabled["enabled_jobs"] = ["acolyte", "archer"]
+	_check(not Scheduler.assignments(state, profile, disabled).has("mage"), "eira_schedule_unavailable_contract_excluded")
+	var old := _schedule_profile(state, [], {"mage":{"kills_at_start":0,"runs_at_start":0}})
+	_check(not Scheduler.assignments(state, old, ctx).has("mage"), "eira_schedule_preserves_legacy_pending")
+	var duplicate := ctx.duplicate(true)
+	duplicate["hero_count"] = 2
+	duplicate["companion_jobs"] = ["mage"]
+	_check(not Scheduler.assignments(state, profile, duplicate).has("mage"), "eira_schedule_no_duplicate_companion")
+	var hits := 0
+	for roll in range(100):
+		var draw := Scheduler.plan_start(profile, state, 1, ctx, roll, 0)
+		if draw.get("decision", {}).get("job") == "mage":
+			hits += 1
+	_check(hits == 20, "eira_schedule_exact_normal_probability")
+	var receipt := Scheduler.plan_start(profile, state, 1, ctx, 0, 0)
+	if not _check(receipt.get("ok", false) and receipt.decision.job == "mage" and receipt.state.has(Research.KEY) and receipt.state.active_run.scheduler_version == 1, "eira_schedule_preselect_and_initialize"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var durable := receipt.decision.duplicate(true)
+	receipt = Scheduler.plan_start(profile, state, 1, ctx, 99, 999)
+	_check(receipt.get("status") == "existing" and Quest.same(receipt.decision, durable), "eira_schedule_resume_never_rerolls")
+	receipt = Research.plan(profile, state, "meet", 1, "pay_cave", true)
+	if not _check(receipt.get("ok", false) and Bonds.hearts(receipt.state, "mage") == 1, "eira_schedule_meet_existing_decision"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var info := {"name":"Eira","rarity":"Normal","role":"Pháp Sư"}
+	var row := Journal.entry("mage", info, "Pháp Sư", state, Catalog.resolve(native), [], [], {}, {}, ctx.enabled_jobs)
+	_check(row.detail.contains("Tinh thể ma lực: 0/2") and row.detail.contains("Quái nhiệm vụ: 0/3") and row.hearts == 1, "eira_schedule_journal_objective_detail")
+	receipt = Research.plan(profile, state, "collect", 1, "pay_cave", true, "eira_crystal_1")
+	if not _check(receipt.get("ok", false), "eira_schedule_real_rule_pickup"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Scheduler.plan_finish(profile, state, 1, "pay_cave", false)
+	if not _check(receipt.get("ok", false) and receipt.state.misses.is_empty() and Research.remaining_reagents(receipt.state).size() == 1, "eira_schedule_abandon_preserves_progress"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Scheduler.plan_start(profile, state, 2, ctx, 0, 0)
+	if not _check(receipt.get("ok", false) and receipt.decision.job == "mage" and Research.remaining_reagents(receipt.state).size() == 1, "eira_schedule_new_run_keeps_crystal"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Research.plan(profile, state, "meet", 2, "pay_cave", true)
+	if not _check(receipt.get("ok", false), "eira_schedule_reencounter"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	for token in Research.remaining_targets(state):
+		receipt = Research.plan(profile, state, "kill", 2, "pay_cave", true, token, Research.TARGETS[token])
+		if not _check(receipt.get("ok", false), "eira_schedule_target_" + str(token)):
+			return
+		profile = receipt.profile
+		state = receipt.state
+	receipt = Research.plan(profile, state, "collect", 2, "pay_cave", true, "eira_crystal_2")
+	if not _check(receipt.get("ok", false), "eira_schedule_final_crystal"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Research.plan(profile, state, "turn_in", 2, "pay_cave", true)
+	if not _check(receipt.get("ok", false) and receipt.profile.settings[Quest.LEGACY_FRIENDS].has("mage"), "eira_schedule_recruitment"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var closed := Scheduler.plan_finish(profile, state, 2, "pay_cave", true)
+	_check(closed.get("status") == "closed" and not closed.get("changed", true), "eira_schedule_no_double_finish")
+	_check(not Scheduler.assignments(state, profile, ctx).has("mage"), "eira_schedule_recruited_excluded")
+	row = Journal.entry("mage", info, "Pháp Sư", state, Catalog.resolve(native), ["mage"], [], {}, {}, ctx.enabled_jobs)
+	_check(row.detail.contains("Đã hoàn thành Thí nghiệm dang dở.") and row.action == "party", "eira_completed_journal_invitable")
+	# A second-chapter Elowen is counted at her current destination once.
+	var hunt_state := Bonds.fresh()
+	if not _check(Hunt.begin(hunt_state, 1, "payon", true) and Hunt.meet(hunt_state, 1, "payon"), "journal_elowen_map_change_fixture"):
+		return
+	for token in Hunt.remaining(hunt_state):
+		Hunt.kill(hunt_state, 1, "payon", token, Hunt.TARGETS[0][token])
+	if not _check(Hunt.turn_in(hunt_state, 1, "payon"), "journal_elowen_chapter_one_complete"):
+		return
+	var moved := Journal.entry("archer", {"name":"Elowen"}, "Cung Thủ", hunt_state, Catalog.resolve(native), [], [], {}, {}, ["archer"])
+	_check(moved.stage == "pay_cave" and moved.location == "Payon Cave" and Journal.map_counts([moved], "payon").total == 0 and Journal.map_counts([moved], "pay_cave").total == 1, "journal_elowen_destination_moves_without_duplicate")
