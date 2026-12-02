@@ -32,6 +32,15 @@ func unrelated():
         self.assertNotIn("private caption", str(rows))
         self.assertNotIn("different menu", str(rows))
 
+    def test_index_driven_candidate_selection(self):
+        items = [{"path": "res://scripts/ui/server_select.gdc"},
+                 {"path": "scripts/ui/region_window.gdc"},
+                 {"path": "scripts/core/stage.gdc"},
+                 {"path": "scripts/ui/server_select.gd"},
+                 {"path": "scripts/ui/menu.gdc"}]
+        self.assertEqual(AUDIT.selector_paths(items),
+                         ["scripts/ui/server_select.gdc", "scripts/ui/region_window.gdc"])
+
 
 if __name__ == "__main__":
     unittest.main()

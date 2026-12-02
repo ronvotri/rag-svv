@@ -320,7 +320,23 @@ func _journal_inspect(w: World, expected: int) -> void:
 	await _wait(0.3)
 	if not _check(SVVAssistant.panel.visible and SVVUIAccess.modal_root() == SVVAssistant.panel and get_tree().paused, prefix + "native_entry_opens_journal"):
 		return
-	_check(SVVAssistant.friend_list.get_child_count() == 11, prefix + "actual_eleven_portrait_rows")
+	var canonical: Array[String] = []
+	var native_missing: Array[String] = []
+	var complete_atlas := true
+	for job in SVVAssistant.FRIEND_PROFILES:
+		if not GameData.CLASSES.has(job):
+			native_missing.append(job)
+		if is_instance_valid(_journal_button(job)):
+			canonical.append(job)
+			complete_atlas = complete_atlas and SVVAssistant._portrait_texture(job) != null
+	print("W45_NATIVE_QA ROSTER ", JSON.stringify({"visible":canonical,"native_missing":native_missing,"rows":SVVAssistant.friend_list.get_child_count()}))
+	_check(canonical.size() == 11 and SVVAssistant.friend_list.get_child_count() == 11 and complete_atlas, prefix + "actual_eleven_portrait_rows")
+	for job in native_missing:
+		if _journal_select(job):
+			var unavailable: Dictionary = SVVAssistant._journal_selected()
+			_check(unavailable.get("native_available") == false and unavailable.get("active") == false and SVVAssistant.friend_action.disabled, prefix + "missing_class_locked_" + job)
+		else:
+			_check(false, prefix + "missing_class_profile_absent_" + job)
 	if _check(_journal_select("archer"), prefix + "native_select_elowen"):
 		await _wait(0.15)
 		var elowen: Dictionary = SVVAssistant._journal_selected()
@@ -357,6 +373,9 @@ func _journal_inspect(w: World, expected: int) -> void:
 			pad.set("test_pad", true)
 			var targets: Array = pad.call("_targets")
 			_check(not targets.is_empty() and targets.all(func(c): return SVVAssistant.panel.is_ancestor_of(c)), prefix + "controller_focus_trapped_in_journal")
+			# Change selection first, so A must actually select Mira.
+			_journal_select("archer")
+			await _wait(0.15)
 			if is_instance_valid(_journal_button("acolyte")):
 				pad.call("_go_to", _journal_button("acolyte"))
 				await _journal_press_pad(JOY_BUTTON_A)
@@ -398,6 +417,7 @@ func _journal_final() -> void:
 	await _wait(0.2)
 	_check(Save.setting("svv_offline_party", []) == [] and w.coop_classes.is_empty() and Save.setting(Quest.LEGACY_FRIENDS, []).count("acolyte") == 1, "journal_remove_keeps_friendship")
 	SVVAssistant.back_button.pressed.emit()
+	await _check_preparation_captions(w)
 	# Prepare next encounter without inventing monster IDs or replacing art.
 	var stage: Dictionary = GameData.STAGES["payon"]
 	var stage_json: String = JSON.stringify(stage)
@@ -416,3 +436,45 @@ func _journal_final() -> void:
 	print("W45_NATIVE_QA ELOWEN_CONTRACT ", JSON.stringify({"stage":"payon","map":"pay_fild07","monster_candidates":mob_ids.slice(0, 20),"body":sprite_id,"head":str(look.get("head_key", "")),"scope":"asset and stage data only, no encounter"}))
 	Save.flush()
 	_finish()
+
+
+func _check_preparation_captions(w: World) -> void:
+	# Use the audited original menu route; no save edit to unlock Payon.
+	# This is explicit preparation-screen QA, not a claim that a locked
+	# stage can be chosen through ordinary map progression.
+	var before: Dictionary = Save.data.duplicate(true)
+	w.menus.show_server_select("mage")
+	await _wait(0.4)
+	for stage in ["prontera", "payon"]:
+		w.menus.show_prep(stage)
+		await _wait(0.3)
+		var captions: Array[Node] = w.menus.find_children("SVVFriendStageCaption", "Label", true, false)
+		var shown: Array[Label] = []
+		for node in captions:
+			if node.is_visible_in_tree():
+				shown.append(node as Label)
+		if not _check(shown.size() == 1, "native_prep_one_caption_" + stage):
+			continue
+		var caption: Label = shown[0]
+		_check(caption.get_meta("svv_friend_stage", "") == stage and caption.text == SVVAssistant.journal_stage_caption(stage),
+			"native_prep_correct_stage_" + stage)
+		var expected := "Bạn bè: 1/2 · Đã gặp: 1/2" if stage == "prontera" else "Bạn bè: 0/2 · Đã gặp: 0/2"
+		_check(caption.text.contains(expected), "native_prep_counts_" + stage)
+		_check(caption.size.x > 0.0 and caption.size.y > 0.0 and caption.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+			"native_prep_layout_" + stage)
+		# Return through native map selector before testing another map.
+		w.menus.show_server_select("mage")
+		await _wait(0.2)
+	w.menus.close()
+	await _wait(0.2)
+	w.menus.show_teleporter("mage")
+	await _wait(0.3)
+	var misplaced := false
+	for node in w.menus.find_children("SVVFriendStageCaption", "Label", true, false):
+		if node.is_visible_in_tree():
+			misplaced = true
+	_check(not misplaced, "native_training_teleporter_no_friend_caption")
+	_check(Save.setting(Quest.KEY, {}) == before.get("settings", {}).get(Quest.KEY, {}) and
+		Save.setting(Quest.LEGACY_FRIENDS, []) == before.get("settings", {}).get(Quest.LEGACY_FRIENDS, []),
+		"native_prep_read_only_relationship")
+	w.menus.close()

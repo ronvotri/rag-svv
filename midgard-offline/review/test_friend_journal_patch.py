@@ -32,5 +32,23 @@ class JournalIntegration(unittest.TestCase):
             MOD.transform(source.replace("func _refresh_friends() -> void:", "func different_refresh() -> void:"))
 
 
+    def test_preparation_hook_scoped_to_real_stage_function(self):
+        source = ('func show_prep(stage_id: String) -> void:\n'
+                  '\tvar st: Dictionary = GameData.STAGES[stage_id]\n'
+                  '\thcol.add_child(lv)\n\tworld.set_stage(stage_id)\n'
+                  'func show_teleporter(class_id: String):\n'
+                  '\thcol.add_child(lv)\n\tworld.set_stage(GameData.TRAINING_STAGE)\n')
+        result = MOD.transform_preparation(source)
+        self.assertIn('SVVAssistant.journal_stage_caption(stage_id)', result)
+        self.assertIn('set_meta("svv_friend_stage", stage_id)', result)
+        self.assertEqual(result.split('func show_teleporter')[1], source.split('func show_teleporter')[1])
+        with self.assertRaises(ValueError):
+            MOD.transform_preparation(result)
+        with self.assertRaises(ValueError):
+            MOD.transform_preparation(source.replace("GameData.STAGES[stage_id]", "other_stage"))
+        with self.assertRaises(ValueError):
+            MOD.transform_preparation(source.replace("hcol.add_child(lv)", "hcol.add_child(other)"))
+
+
 if __name__ == "__main__":
     unittest.main()

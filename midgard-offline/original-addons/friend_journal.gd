@@ -21,7 +21,7 @@ static func roster_ids(classes: Dictionary, profiles: Dictionary, legacy: Array,
 	# pending older class IDs even if absent from the new catalog.
 	var result: Array[String] = []
 	for job in profiles:
-		if Catalog.FRIEND_DATA.has(job) and classes.has(job):
+		if Catalog.FRIEND_DATA.has(job):
 			result.append(str(job))
 	for job in classes:
 		if not result.has(str(job)) and (legacy.has(job) or legacy_pending(quests, str(job))):
@@ -31,7 +31,7 @@ static func roster_ids(classes: Dictionary, profiles: Dictionary, legacy: Array,
 
 static func entry(job: String, profile: Dictionary, job_label: String, bonds: Dictionary,
 		assignments: Dictionary, legacy: Array, party: Array, quests: Dictionary,
-		progress: Dictionary, enabled_jobs: Array) -> Dictionary:
+		progress: Dictionary, enabled_jobs: Array, native_available: bool = true) -> Dictionary:
 	var row: Dictionary = Bonds.profile(bonds, job)
 	var recruited: bool = legacy.has(job)
 	var old_pending: bool = not recruited and legacy_pending(quests, job)
@@ -46,7 +46,7 @@ static func entry(job: String, profile: Dictionary, job_label: String, bonds: Di
 	var label := "Chưa gặp mặt"
 	var action := "wait"
 	var action_label := "Tìm gặp trên bản đồ"
-	var active: bool = mapped and enabled_jobs.has(job)
+	var active: bool = mapped and native_available and enabled_jobs.has(job)
 	if recruited:
 		label = "Đã kết bạn"
 		if party.has(job):
@@ -76,6 +76,11 @@ static func entry(job: String, profile: Dictionary, job_label: String, bonds: Di
 		action_label = "Tiếp tục nhiệm vụ trên bản đồ"
 	elif not active:
 		action_label = "Sự kiện chưa mở"
+	# A planned portrait is not proof that this native class can spawn.
+	# Preserve old friendship/quest data even if its class is unavailable.
+	if not native_available:
+		action = "wait"
+		action_label = "Nghề chưa khả dụng"
 	var hidden: bool = not recruited and not old_pending and status == "unmet"
 	var detail := ""
 	if old_pending:
@@ -87,6 +92,8 @@ static func entry(job: String, profile: Dictionary, job_label: String, bonds: Di
 		detail = "Tìm lại nhân vật để tiếp tục câu chuyện."
 	elif recruited:
 		detail = str(profile.get("role", "")) + "\nCó thể mời vào tổ đội trước khi phiêu lưu."
+	if not native_available:
+		detail += "\nNghề này chưa khả dụng trong client hiện tại. Dữ liệu tình bạn được giữ nguyên."
 	return {
 		"job": job, "name": "???" if hidden else str(profile.get("name", job_label)),
 		"job_label": job_label, "rarity": str(profile.get("rarity", "Normal")),
@@ -95,7 +102,7 @@ static func entry(job: String, profile: Dictionary, job_label: String, bonds: Di
 		"rumor": str(hint.get("rumor", "")), "active": active,
 		"recruited": recruited, "legacy_pending": old_pending, "detail": detail,
 		"action": action, "action_label": action_label,
-		"conflict": conflict,
+		"conflict": conflict, "native_available": native_available,
 	}
 
 
@@ -139,6 +146,13 @@ static func stage_caption(entries: Array, stage: String) -> String:
 static func hearts_text(value: int) -> String:
 	var count := clampi(value, 0, Bonds.MAX_HEARTS)
 	return "♥".repeat(count) + "♡".repeat(Bonds.MAX_HEARTS - count)
+
+
+static func fallback_job_label(job: String) -> String:
+	var labels := {"acolyte":"Tu Sĩ","swordsman":"Kiếm Sĩ","mage":"Pháp Sư","archer":"Cung Thủ",
+		"thief":"Đạo Tặc","merchant":"Thương Nhân","novice":"Tân Binh","gunslinger":"Xạ Thủ",
+		"taekwon":"Võ Sư","ninja":"Ninja","doram":"Triệu Hồi Sư"}
+	return str(labels.get(job, job))
 
 
 static func rarity_label(value: String) -> String:

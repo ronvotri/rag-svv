@@ -125,7 +125,10 @@ def main():
                         "journal_1_actual_partial_quest_from_disk", "journal_1_guest_not_menu_recruitable",
                         "journal_2_recruited_mira_invitable", "journal_2_controller_focus_trapped_in_journal",
                         "journal_2_modal_close_restores_pause", "journal_real_invite_updates_native_party",
-                        "journal_remove_keeps_friendship", "elowen_payon_native_monster_candidates",
+                        "journal_remove_keeps_friendship", "native_prep_correct_stage_prontera", "native_prep_counts_prontera",
+                        "native_prep_correct_stage_payon", "native_prep_counts_payon",
+                        "native_training_teleporter_no_friend_caption", "native_prep_read_only_relationship",
+                        "elowen_payon_native_monster_candidates",
                         "elowen_native_female_composed_asset"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")

@@ -43,6 +43,18 @@ def method_contract(source):
     return rows[:25]
 
 
+def selector_paths(entries):
+    paths = []
+    for entry in entries:
+        path = str(entry.get("path", "")).removeprefix("res://")
+        if not path.startswith("scripts/ui/") or not path.endswith(".gdc"):
+            continue
+        name = Path(path).stem
+        if re.search(r"server|stage|map_select|region|adventure|select_window", name, re.I):
+            paths.append(path)
+    return sorted(set(paths), key=lambda p: (0 if re.search(r"server|stage.*select|map_select", Path(p).stem, re.I) else 1, p))
+
+
 def main():
     spec = importlib.util.spec_from_file_location("cloud", ROOT / "tools/cloud-build-original.py")
     cloud = importlib.util.module_from_spec(spec)
@@ -64,9 +76,36 @@ def main():
         menus = recovered / "scripts/ui/menus.gd"
         if not menus.is_file():
             raise ValueError("Native menu recovery missing")
-        rows = method_contract(menus.read_text(encoding="utf-8", errors="replace"))
+        menu_text = menus.read_text(encoding="utf-8", errors="replace")
+        rows = method_contract(menu_text)
+        # Locate candidate files in the authenticated PCK directory, not
+        # guessed paths. Scan at most eight UI selector-related scripts.
+        index_spec = importlib.util.spec_from_file_location("index", ROOT / "tools/inspect_pck.py")
+        index_module = importlib.util.module_from_spec(index_spec)
+        index_spec.loader.exec_module(index_module)
+        inventory = index_module.inspect(pck)
+        if inventory["sha256"] != pin["sha256"]:
+            raise ValueError("PCK inventory hash mismatch")
+        candidates = selector_paths(inventory["entries"])
+        extra = []
+        for resource in candidates[:8]:
+            # A separate narrow recover call per known resource; no assets
+            # or publisher source are attached to the public QA report.
+            directory = work / ("candidate-" + str(len(extra)))
+            try:
+                subprocess.run([str(gdre), "--headless", "--recover=" + str(pck), "--output=" + str(directory),
+                                "--include=res://" + resource], check=True, timeout=90,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                script = directory / Path(resource).with_suffix(".gd")
+                if script.is_file():
+                    extra.append({"script": resource, "methods": method_contract(script.read_text(encoding="utf-8", errors="replace"))})
+                else:
+                    extra.append({"script": resource, "status": "script_unavailable"})
+            except (subprocess.SubprocessError, OSError):
+                extra.append({"script": resource, "status": "bounded_recovery_failed"})
         report = {"source_hash_matched": True, "scope": "bounded native menu method shapes, not UI runtime",
-                  "methods": rows, "selector_hook_installed": False}
+                  "methods": rows, "candidate_count": len(candidates),
+                  "candidate_scripts": extra, "selector_hook_installed": False}
         (ROOT / "work/wave45-selector-audit.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print("W45_SELECTOR_AUDIT " + json.dumps(report, ensure_ascii=False), flush=True)
         if not any(row["stage_references"] or row["set_stage_calls"] for row in rows):

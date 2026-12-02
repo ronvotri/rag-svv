@@ -41,6 +41,20 @@ func _run() -> void:
 	var initial: Dictionary = state.duplicate(true)
 	var ids := Journal.roster_ids(classes, profiles, legacy, old_quests)
 	_check(ids.size() == 12 and ids.has("old_job") and not ids.has("extra_job"), "eleven_profiles_plus_legacy_friend")
+	var incomplete_classes: Dictionary = classes.duplicate(true)
+	incomplete_classes.erase("novice")
+	incomplete_classes.erase("ninja")
+	incomplete_classes.erase("doram")
+	_check(Journal.roster_ids(incomplete_classes, profiles, legacy, old_quests) == ids, "all_canonical_portraits_even_if_classes_missing")
+	var unavailable := Journal.entry("doram", profiles.doram, Journal.fallback_job_label("doram"), state,
+		assignments, legacy, party, {}, {}, ["doram"], false)
+	_check(unavailable.hidden and unavailable.location == "Payon Forest" and unavailable.action == "wait" and not unavailable.active, "missing_native_class_never_encounterable")
+	var saved_unavailable := Journal.entry("doram", profiles.doram, Journal.fallback_job_label("doram"), state,
+		assignments, ["doram"], party, {}, {}, ["doram"], false)
+	_check(saved_unavailable.recruited and saved_unavailable.hearts == 2 and saved_unavailable.action == "wait", "missing_native_class_saved_friend_preserved_not_invitable")
+	var pending_unavailable := Journal.entry("mage", profiles.mage, "Pháp Sư", state,
+		assignments, legacy, party, old_quests, {"started": true, "ready": true}, ["mage"], false)
+	_check(pending_unavailable.legacy_pending and pending_unavailable.action == "wait", "missing_native_class_pending_quest_preserved")
 	var rows: Array = []
 	for job in ids:
 		rows.append(Journal.entry(job, profiles.get(job, {"name": "Lữ khách cũ"}), job,

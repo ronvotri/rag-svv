@@ -113,8 +113,10 @@ func _journal_rows() -> Array[Dictionary]:
 	available_ids = Journal.roster_ids(GameData.CLASSES, FRIEND_PROFILES, unlocked, quests)
 	for job in available_ids:
 		var progress: Dictionary = _quest_progress(job) if Journal.legacy_pending(quests, job) else {}
-		rows.append(Journal.entry(job, _friend_profile(job), _job_name(job), bonds,
-			assignments, unlocked, party, quests, progress, ["acolyte"]))
+		var native_available: bool = GameData.CLASSES.has(job)
+		var label: String = _job_name(job) if native_available else Journal.fallback_job_label(job)
+		rows.append(Journal.entry(job, _friend_profile(job), label, bonds,
+			assignments, unlocked, party, quests, progress, ["acolyte"], native_available))
 	return rows
 
 
@@ -138,7 +140,11 @@ func _refresh_friends() -> void:
 	var old_focus: Control = get_viewport().gui_get_focus_owner()
 	var restore_row_focus: bool = is_instance_valid(old_focus) and friend_list.is_ancestor_of(old_focus)
 	var party: Array[String] = _party_members()
-	status.text = "Đã kết bạn %d/%d · Tổ đội %d/3 · Quan hệ 10 tim" % [_unlocked_friends().size(), rows.size(), party.size()]
+	var recruited_count: int = 0
+	for row in rows:
+		if row["recruited"]:
+			recruited_count += 1
+	status.text = "Đã kết bạn %d/%d · Tổ đội %d/3 · Quan hệ 10 tim" % [recruited_count, rows.size(), party.size()]
 	for child in friend_list.get_children():
 		friend_list.remove_child(child)
 		child.queue_free()
@@ -168,6 +174,37 @@ func _refresh_friends() -> void:
 '''
 
 
+
+def transform_preparation(source):
+    """Only the audited ordinary adventure preparation function, not Training."""
+    import re
+    matches = list(re.finditer(r"(?m)^func show_prep\(stage_id\s*:\s*String\)[^\n]*:\s*\n", source))
+    if len(matches) != 1 or 'svv_w45_stage_friend_caption' in source:
+        raise ValueError("Native adventure preparation contract changed or already patched")
+    start = matches[0].end()
+    end = re.search(r"(?m)^(?:static )?func ", source[start:])
+    stop = start + end.start() if end else len(source)
+    body = source[start:stop]
+    anchor = "\thcol.add_child(lv)\n"
+    if body.count(anchor) != 1 or "GameData.STAGES[stage_id]" not in body or "world.set_stage(" not in body:
+        raise ValueError("Audited show_prep layout/route anchor changed")
+    addition = (
+        '\tvar svv_w45_caption: String = SVVAssistant.journal_stage_caption(stage_id)\n'
+        '\tif not svv_w45_caption.is_empty():\n'
+        '\t\tvar svv_w45_stage_friend_caption := Label.new()\n'
+        '\t\tsvv_w45_stage_friend_caption.name = "SVVFriendStageCaption"\n'
+        '\t\tsvv_w45_stage_friend_caption.text = svv_w45_caption\n'
+        '\t\tsvv_w45_stage_friend_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART\n'
+        '\t\tsvv_w45_stage_friend_caption.add_theme_font_size_override("font_size", 12)\n'
+        '\t\tsvv_w45_stage_friend_caption.add_theme_color_override("font_color", UiKit.MUTED)\n'
+        '\t\tsvv_w45_stage_friend_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE\n'
+        '\t\tsvv_w45_stage_friend_caption.set_meta("svv_friend_stage", stage_id)\n'
+        '\t\thcol.add_child(svv_w45_stage_friend_caption)\n'
+    )
+    body = body.replace(anchor, anchor + addition, 1)
+    return source[:start] + body + source[stop:]
+
+
 def install(project):
     project = Path(project).resolve()
     if "work" not in project.parts or not (project / "project.godot").is_file():
@@ -175,6 +212,9 @@ def install(project):
     addon = project / "addons/svv_offline"
     assistant = addon / "offline_assistant.gd"
     changed = transform(assistant.read_text(encoding="utf-8"))
+    menus = project / "scripts/ui/menus.gd"
+    prepared = transform_preparation(menus.read_text(encoding="utf-8"))
     for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_journal"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     assistant.write_text(changed, encoding="utf-8", newline="\n")
+    menus.write_text(prepared, encoding="utf-8", newline="\n")
