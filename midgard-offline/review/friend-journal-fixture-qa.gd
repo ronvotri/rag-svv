@@ -1,0 +1,116 @@
+extends SceneTree
+const Bonds = preload("friend_bonds.gd")
+const Catalog = preload("friend_encounter_catalog.gd")
+const Quest = preload("friend_mira_quest.gd")
+const Journal = preload("friend_journal.gd")
+var errors := 0
+var checks := 0
+var selected := ""
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _check(ok: bool, label: String) -> void:
+	checks += 1
+	print("W45_JOURNAL_QA ", "PASS " if ok else "FAIL ", label)
+	if not ok:
+		errors += 1
+
+func _selected(job: String) -> void:
+	selected = job
+
+func _run() -> void:
+	var native: Dictionary = {}
+	var classes: Dictionary = {}
+	var profiles: Dictionary = {}
+	for stage in Catalog.STAGE_DATA:
+		native[stage] = {"map": Catalog.STAGE_DATA[stage].map}
+	for job in Bonds.JOB_RARITY:
+		classes[job] = {"name": job}
+		profiles[job] = {"name": job.capitalize(), "rarity": Bonds.JOB_RARITY[job], "kills": 8, "runs": 1, "quest": "Nhiệm vụ cũ"}
+	profiles["acolyte"]["name"] = "Mira"
+	profiles["archer"]["name"] = "Elowen"
+	profiles["doram"]["name"] = "Lumi"
+	classes["old_job"] = {}
+	classes["extra_job"] = {}
+	var assignments: Dictionary = Catalog.resolve(native)
+	var legacy := ["swordsman", "old_job"]
+	var old_quests := {"mage": {"kills_at_start": 3, "runs_at_start": 1}, "novice": {"kills_at_start": -1}}
+	var party := ["swordsman"]
+	var state := Bonds.migrate({}, legacy)
+	var initial: Dictionary = state.duplicate(true)
+	var ids := Journal.roster_ids(classes, profiles, legacy, old_quests)
+	_check(ids.size() == 12 and ids.has("old_job") and not ids.has("extra_job"), "eleven_profiles_plus_legacy_friend")
+	var rows: Array = []
+	for job in ids:
+		rows.append(Journal.entry(job, profiles.get(job, {"name": "Lữ khách cũ"}), job,
+			state, assignments, legacy, party, old_quests, {"started": true, "ready": true}, ["acolyte"]))
+	var by_job: Dictionary = {}
+	for row in rows:
+		by_job[row.job] = row
+	var mira: Dictionary = by_job.acolyte
+	var elowen: Dictionary = by_job.archer
+	var lumi: Dictionary = by_job.doram
+	_check(mira.hidden and mira.name == "???" and mira.hearts == 0 and mira.location == "Prontera Field", "unmet_mira_hidden_map_visible")
+	_check(elowen.hidden and elowen.location == "Payon Forest" and lumi.location == elowen.location and lumi.rarity == "Ultra Rare", "payon_two_profiles")
+	_check(Journal.map_counts(rows, "payon") == {"total": 2, "met": 0, "friends": 0, "unmet": 2, "available_unmet": 0}, "planned_map_counts_not_playable")
+	_check(Journal.map_counts(rows, "prontera").available_unmet == 1, "only_mira_available_in_qa")
+	_check(Journal.detail_text(elowen, rows).contains("Sự kiện đang phát triển") and not Journal.detail_text(elowen, rows).contains("Nhiệm vụ cũ"), "unimplemented_event_honest_no_spoiler")
+	_check(Journal.detail_text(mira, rows).contains("bản QA") and Journal.detail_text(mira, rows).contains("0/10 tim"), "mira_qa_only_ten_hearts")
+	_check(by_job.swordsman.hearts == 2 and by_job.swordsman.action == "party" and by_job.swordsman.action_label == "Rời tổ đội", "existing_friend_preserved")
+	_check(by_job.old_job.hearts == 2 and by_job.old_job.action == "party", "unknown_legacy_friend_still_invitable")
+	_check(by_job.mage.action == "legacy_claim" and by_job.novice.action == "wait", "only_valid_old_pending_claim")
+	_check(state == initial and legacy == ["swordsman", "old_job"] and party == ["swordsman"], "render_does_not_mutate_save")
+	_check(Journal.hearts_text(0).length() == 10 and Journal.hearts_text(2).count("♥") == 2 and Journal.hearts_text(100).count("♥") == 10, "exact_ten_heart_slots")
+	var conflict := Journal.entry("acolyte", profiles.acolyte, "Tu Sĩ", {}, assignments, [], [], {}, {}, ["acolyte"])
+	_check(conflict.conflict and conflict.action == "wait", "invalid_save_no_new_action")
+	var full := Journal.entry("swordsman", profiles.swordsman, "Kiếm Sĩ", state, assignments, legacy, ["mage", "archer", "thief"], {}, {}, ["acolyte"])
+	_check(full.action == "wait" and full.action_label == "Tổ đội đã đầy", "full_party_not_replaced")
+	var pending := Journal.entry("mage", profiles.mage, "Thuật Sĩ", state, assignments, legacy, party, old_quests, {"started": true, "ready": false}, ["acolyte"])
+	_check(pending.legacy_pending and pending.action == "wait", "incomplete_legacy_quest_preserved")
+	Bonds.begin_run(state, 1, "prontera", assignments, Catalog.allowed_stages(native), 99, 0, true)
+	Bonds.complete_rescue(state, 1, "acolyte")
+	Bonds.accept_quest(state, "acolyte")
+	Quest.start(state, 1)
+	Quest.record_kill(state, 1, Quest.TOKENS[0])
+	Quest.collect(state, 1, Quest.TOKENS[0])
+	var met := Journal.entry("acolyte", profiles.acolyte, "Tu Sĩ", state, assignments, legacy, party, {}, {}, ["acolyte"])
+	_check(not met.hidden and met.name == "Mira" and met.hearts == 1 and met.status == "quest", "met_mira_one_heart")
+	_check(met.detail.contains("Hạ quái: 1/3") and met.detail.contains("Túi tiếp tế: 1/3") and met.action == "wait", "actual_quest_progress_no_menu_unlock")
+	var fake := state.duplicate(true)
+	Bonds.complete_friend_quest(fake, "acolyte", true)
+	var inconsistent := Journal.entry("acolyte", profiles.acolyte, "Tu Sĩ", fake, assignments, legacy, party, {}, {}, ["acolyte"])
+	_check(inconsistent.conflict and inconsistent.action == "wait", "bond_status_alone_cannot_invite")
+	var image := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	image.fill(Color.WHITE)
+	var portrait := ImageTexture.create_from_image(image)
+	var panel := PanelContainer.new()
+	panel.size = Vector2(350, 600)
+	root.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	panel.add_child(scroll)
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(column)
+	var locked_card := Journal.make_row(elowen, portrait, true, _selected)
+	var met_card := Journal.make_row(met, portrait, false, _selected)
+	column.add_child(locked_card)
+	column.add_child(met_card)
+	await process_frame
+	await process_frame
+	var locked_face: TextureRect = locked_card.find_child("Portrait", true, false) as TextureRect
+	var met_face: TextureRect = met_card.find_child("Portrait", true, false) as TextureRect
+	_check(locked_face.texture == portrait and locked_face.modulate.r < 0.3 and met_face.modulate == Color.WHITE, "actual_portrait_lock_tint")
+	var button: Button = locked_card.get_meta("select_button") as Button
+	button.grab_focus()
+	await process_frame
+	_check(root.gui_get_focus_owner() == button, "focusable_friend_row")
+	button.pressed.emit()
+	_check(selected == "archer", "actual_row_select_signal")
+	_check(locked_card.find_child("MapHint", true, false).text.contains("Payon Forest"), "actual_row_contains_map")
+	_check(met_card.find_child("Progress", true, false).text.contains("1/10"), "actual_row_contains_heart_count")
+	_check(locked_card.size.x <= panel.size.x + 1.0 and met_card.size.x <= panel.size.x + 1.0, "narrow_row_width")
+	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
+	quit(0 if errors == 0 else 1)

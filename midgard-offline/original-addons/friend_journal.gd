@@ -1,0 +1,218 @@
+extends RefCounted
+## Read-only journal model and actual Godot row/detail presentation.
+## Native recruitment/party actions remain in the assistant adapter.
+const Bonds = preload("friend_bonds.gd")
+const Catalog = preload("friend_encounter_catalog.gd")
+const Quest = preload("friend_mira_quest.gd")
+
+static func legacy_pending(quests: Dictionary, job: String) -> bool:
+	var row: Variant = quests.get(job, {})
+	if not row is Dictionary or not row.has("kills_at_start") or not row.has("runs_at_start"):
+		return false
+	for key in ["kills_at_start", "runs_at_start"]:
+		var value: Variant = row[key]
+		if not (value is int or value is float) or not is_finite(float(value)) or float(value) < 0.0 or floorf(float(value)) != float(value):
+			return false
+	return true
+
+
+static func roster_ids(classes: Dictionary, profiles: Dictionary, legacy: Array, quests: Dictionary) -> Array[String]:
+	# Canonical 11 portraits first. Keep already recruited or legitimately
+	# pending older class IDs even if absent from the new catalog.
+	var result: Array[String] = []
+	for job in profiles:
+		if Catalog.FRIEND_DATA.has(job) and classes.has(job):
+			result.append(str(job))
+	for job in classes:
+		if not result.has(str(job)) and (legacy.has(job) or legacy_pending(quests, str(job))):
+			result.append(str(job))
+	return result
+
+
+static func entry(job: String, profile: Dictionary, job_label: String, bonds: Dictionary,
+		assignments: Dictionary, legacy: Array, party: Array, quests: Dictionary,
+		progress: Dictionary, enabled_jobs: Array) -> Dictionary:
+	var row: Dictionary = Bonds.profile(bonds, job)
+	var recruited: bool = legacy.has(job)
+	var old_pending: bool = not recruited and legacy_pending(quests, job)
+	var mapped: bool = assignments.has(job)
+	var hint: Dictionary = Catalog.hint(job) if mapped else {}
+	var status: String = str(row.get("status", "unmet"))
+	var conflict: bool = bonds.is_empty() or (status == "friend" and not recruited)
+	var hearts: int = clampi(Bonds.hearts(bonds, job), 0, Bonds.MAX_HEARTS)
+	if recruited:
+		hearts = maxi(2, hearts)
+		status = "friend"
+	var label := "Chưa gặp mặt"
+	var action := "wait"
+	var action_label := "Tìm gặp trên bản đồ"
+	var active: bool = mapped and enabled_jobs.has(job)
+	if recruited:
+		label = "Đã kết bạn"
+		if party.has(job):
+			label = "Đang đi cùng"
+			action = "party"
+			action_label = "Rời tổ đội"
+		elif party.size() < 3:
+			action = "party"
+			action_label = "Mời vào tổ đội"
+		else:
+			action_label = "Tổ đội đã đầy"
+	elif conflict:
+		label = "Cần kiểm tra dữ liệu"
+		action_label = "Chưa thể tiếp tục"
+	elif old_pending:
+		label = "Nhiệm vụ đã nhận trước đây"
+		if bool(progress.get("started", false)) and bool(progress.get("ready", false)):
+			action = "legacy_claim"
+			action_label = "Hoàn thành nhiệm vụ cũ"
+		else:
+			action_label = "Đang làm nhiệm vụ cũ"
+	elif status == "met":
+		label = "Đã gặp mặt"
+		action_label = "Gặp lại trên bản đồ"
+	elif status == "quest":
+		label = "Đang làm nhiệm vụ"
+		action_label = "Tiếp tục nhiệm vụ trên bản đồ"
+	elif not active:
+		action_label = "Sự kiện chưa mở"
+	var hidden: bool = not recruited and not old_pending and status == "unmet"
+	var detail := ""
+	if old_pending:
+		detail = str(profile.get("quest", "")) + "\nTiến độ cũ: %d/%d quái · %d/%d lượt." % [
+			int(progress.get("kills", 0)), int(profile.get("kills", 0)), int(progress.get("runs", 0)), int(profile.get("runs", 0))]
+	elif not recruited and status == "quest" and job == Quest.JOB and not Quest.record(bonds).is_empty():
+		detail = "Tiếp tế cho Mira\nHạ quái: %d/3 · Túi tiếp tế: %d/3\nGặp Mira để giao đủ túi tiếp tế." % [Quest.kills(bonds), Quest.bags(bonds)]
+	elif not recruited and status == "met":
+		detail = "Tìm lại nhân vật để tiếp tục câu chuyện."
+	elif recruited:
+		detail = str(profile.get("role", "")) + "\nCó thể mời vào tổ đội trước khi phiêu lưu."
+	return {
+		"job": job, "name": "???" if hidden else str(profile.get("name", job_label)),
+		"job_label": job_label, "rarity": str(profile.get("rarity", "Normal")),
+		"status": status, "status_label": label, "hidden": hidden,
+		"hearts": hearts, "stage": str(hint.get("stage", "")), "location": str(hint.get("location", "")),
+		"rumor": str(hint.get("rumor", "")), "active": active,
+		"recruited": recruited, "legacy_pending": old_pending, "detail": detail,
+		"action": action, "action_label": action_label,
+		"conflict": conflict,
+	}
+
+
+static func map_counts(entries: Array, stage: String) -> Dictionary:
+	var result := {"total": 0, "met": 0, "friends": 0, "unmet": 0, "available_unmet": 0}
+	if stage.is_empty():
+		return result
+	for row in entries:
+		if row.get("stage", "") != stage:
+			continue
+		result["total"] += 1
+		if row.get("recruited", false):
+			result["friends"] += 1
+		if row.get("status") == "unmet":
+			result["unmet"] += 1
+			if row.get("active", false) and not row.get("conflict", true) and not row.get("legacy_pending", false):
+				result["available_unmet"] += 1
+		else:
+			result["met"] += 1
+	return result
+
+
+static func hearts_text(value: int) -> String:
+	var count := clampi(value, 0, Bonds.MAX_HEARTS)
+	return "♥".repeat(count) + "♡".repeat(Bonds.MAX_HEARTS - count)
+
+
+static func rarity_label(value: String) -> String:
+	match value:
+		"Rare": return "Hiếm"
+		"Ultra Rare": return "Cực hiếm"
+		_: return "Thường"
+
+
+static func _safe(text: String) -> String:
+	# Native names are usually plain; prevent accidental BBCode injection.
+	return text.replace("[", "［").replace("]", "］")
+
+
+static func detail_text(row: Dictionary, entries: Array) -> String:
+	var text := "[color=#ffdc89][b]" + _safe(str(row["name"])) + "[/b][/color] · " + _safe(str(row["job_label"])) + "\n"
+	text += rarity_label(str(row["rarity"])) + " · " + _safe(str(row["status_label"])) + "\n"
+	text += "[color=#ff9eac]" + hearts_text(int(row["hearts"])) + "[/color]  " + str(row["hearts"]) + "/10 tim\n"
+	if not str(row["location"]).is_empty():
+		var count := map_counts(entries, str(row["stage"]))
+		text += "\n[color=#b3f3d0][b]Khu vực gặp:[/b][/color] " + _safe(str(row["location"])) + "\n"
+		text += "Đã gặp %d/%d · Đã kết bạn %d/%d\n" % [count.met, count.total, count.friends, count.total]
+		if count.available_unmet > 0:
+			text += "Còn %d người có sự kiện thử nghiệm tại đây.\n" % count.available_unmet
+		if not row["recruited"] and not row["legacy_pending"] and not row["active"]:
+			text += "[color=#f3d49e]Sự kiện đang phát triển; chưa thể săn gặp.[/color]\n"
+		elif row["active"] and not row["recruited"] and not row["legacy_pending"]:
+			text += "[color=#f3d49e]Sự kiện chỉ có trong bản QA hiện tại.[/color]\n"
+	if row["hidden"] and not str(row["rumor"]).is_empty():
+		text += "\n[i]" + _safe(str(row["rumor"])) + "[/i]\n"
+	if not str(row["detail"]).is_empty():
+		text += "\n" + _safe(str(row["detail"]))
+	if row["conflict"] and not row["recruited"]:
+		text += "\nKhông tự sửa hay ghi đè dữ liệu quan hệ."
+	return text
+
+
+static func make_row(row: Dictionary, portrait: Texture2D, selected: bool, choose: Callable) -> PanelContainer:
+	var root := PanelContainer.new()
+	root.name = "Friend_" + str(row["job"])
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.set_meta("friend_job", row["job"])
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("295243") if selected else Color("183b31")
+	style.border_color = Color("f8cb68") if selected else Color("4b7768")
+	style.set_border_width_all(2 if selected else 1)
+	style.set_corner_radius_all(9)
+	style.set_content_margin_all(8)
+	root.add_theme_stylebox_override("panel", style)
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 8)
+	root.add_child(line)
+	var face := TextureRect.new()
+	face.name = "Portrait"
+	face.texture = portrait
+	face.custom_minimum_size = Vector2(56, 56) if portrait != null else Vector2.ZERO
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	face.modulate = Color(0.23, 0.23, 0.23, 1.0) if row["hidden"] else Color.WHITE
+	line.add_child(face)
+	var identity := VBoxContainer.new()
+	identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	identity.add_theme_constant_override("separation", 3)
+	line.add_child(identity)
+	var button := Button.new()
+	button.name = "SelectFriend"
+	button.text = str(row["name"]) + " · " + str(row["job_label"])
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.clip_text = true
+	button.flat = true
+	button.custom_minimum_size.y = 38
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.add_theme_color_override("font_color", Color("ffdc89"))
+	button.pressed.connect(choose.bind(str(row["job"])))
+	identity.add_child(button)
+	root.set_meta("select_button", button)
+	var location := Label.new()
+	location.name = "MapHint"
+	location.text = rarity_label(str(row["rarity"]))
+	if not str(row["location"]).is_empty():
+		location.text += " · " + str(row["location"])
+	location.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	location.add_theme_font_size_override("font_size", 14)
+	identity.add_child(location)
+	var progress := Label.new()
+	progress.name = "Progress"
+	progress.text = str(row["status_label"]) + " · " + str(row["hearts"]) + "/10 tim"
+	if not row["active"] and not row["recruited"] and not row["legacy_pending"]:
+		progress.text += " · Chưa mở sự kiện"
+	progress.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	progress.add_theme_font_size_override("font_size", 13)
+	progress.add_theme_color_override("font_color", Color("9ef0c7") if row["recruited"] else Color("e4d4ad"))
+	identity.add_child(progress)
+	return root

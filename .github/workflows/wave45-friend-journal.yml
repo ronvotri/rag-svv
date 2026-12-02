@@ -1,0 +1,39 @@
+name: Wave 45 - friend journal
+on:
+  push:
+    branches: [feature/wave45-map-friend-encounters]
+    paths:
+      - '.github/workflows/wave45-friend-journal.yml'
+      - 'midgard-offline/original-addons/friend_journal.gd'
+      - 'midgard-offline/tools/patch-friend-journal-wave45.py'
+      - 'midgard-offline/review/*friend-journal*'
+      - 'midgard-offline/review/test_friend_journal_patch.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wave45-journal-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  journal:
+    if: github.ref == 'refs/heads/feature/wave45-map-friend-encounters'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify original assistant integration anchors
+        run: python -m unittest discover -s midgard-offline/review -p test_friend_journal_patch.py
+      - name: Check read-only model and real Godot row controls
+        run: python midgard-offline/review/run-friend-journal-qa.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave45-journal-qa
+          path: midgard-offline/work/wave45-journal-qa.json
+          if-no-files-found: ignore
+          retention-days: 7
