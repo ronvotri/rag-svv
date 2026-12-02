@@ -24,6 +24,15 @@ static func look() -> Dictionary:
 		return {}
 	return {"gender":"f","hair":1,"hair_color":0,"cloth":0,"headgear":"","head_key":"head_doram_f_1"}
 
+static func body_key() -> String:
+	# The class ID is doram, while previous native resource audits found
+	# summoner_f. Require the original Doram body predicate and actual
+	# female source sprite; never fall back to an unrelated human body.
+	for candidate in ["summoner", "doram"]:
+		if GameData.is_doram_body(candidate) and RoAssets.has_sprite(candidate + "_f"):
+			return candidate
+	return ""
+
 static func art() -> RoSprite:
 	var appearance := look()
 	if appearance.is_empty():
@@ -31,7 +40,10 @@ static func art() -> RoSprite:
 	var weapon: String = str(GameData.CLASSES["doram"].get("weapon", ""))
 	if not weapon.is_empty() and not RoAssets.has_sprite(weapon) and not RoAssets.has_sprite(weapon + "_f"):
 		weapon = ""
-	return RoAssets.styled_character("doram", weapon, "", [RoVisual.PC_ATTACK], "", appearance, "", [])
+	var body := body_key()
+	if body.is_empty():
+		return null
+	return RoAssets.styled_character(body, weapon, "", [RoVisual.PC_ATTACK], "", appearance, "", [])
 
 static func eligible(w: World, serial: int) -> bool:
 	return Rescue.pet_ready(evidence(w, serial), serial, "payon") and Rescue.native_map_contract(GameData.STAGES, GameData.MONSTERS) and not look().is_empty()

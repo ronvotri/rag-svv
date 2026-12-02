@@ -84,6 +84,7 @@ func _run() -> void:
 	_check(Pet.eligible(w, 1), "lumi_native_visible_follower_restored")
 	var look: Dictionary = Pet.look()
 	var art: RoSprite = Pet.art()
+	print("W45_NATIVE_QA LUMI_BODY ", JSON.stringify({"body":Pet.body_key(),"summoner_native":GameData.is_doram_body("summoner"),"summoner_f_present":RoAssets.has_sprite("summoner_f"),"doram_f_present":RoAssets.has_sprite("doram_f"),"head":look.get("head_key", ""), "composed":art != null}))
 	if not _check(not look.is_empty() and art != null and str(look.get("head_key")) == "head_doram_f_1", "lumi_native_doram_specific_composition"):
 		_finish()
 		return
