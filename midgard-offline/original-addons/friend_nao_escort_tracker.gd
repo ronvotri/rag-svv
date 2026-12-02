@@ -58,7 +58,7 @@ func sample(run_serial: int, instance: int, stage: String, player_at: Vector3, g
 		return {}
 	var pd: float = player_at.distance_to(point)
 	var gd: float = guest_at.distance_to(point)
-	if pd > Quest.RADIUS or gd > Quest.RADIUS:
+	if pd > Quest.RADIUS or gd > Quest.GUEST_RADIUS:
 		hold = 0.0
 		return {}
 	hold = minf(Quest.HOLD_SECONDS, hold + delta)

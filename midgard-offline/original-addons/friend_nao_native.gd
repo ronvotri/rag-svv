@@ -242,8 +242,8 @@ func _show_next() -> bool:
 	waypoint.global_position = tracker.point
 	var mesh := MeshInstance3D.new()
 	var ring := TorusMesh.new()
-	ring.inner_radius = 0.8
-	ring.outer_radius = 1.05
+	ring.inner_radius = RADIUS - 0.25
+	ring.outer_radius = RADIUS
 	mesh.mesh = ring
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color("79e0a2")
@@ -316,7 +316,7 @@ func _process(delta: float) -> void:
 		if guest.downed or guest.hp <= 0.0:
 			prompt.text = "Nao bị hạ gục! Hãy bảo vệ đồng đội."
 		else:
-			prompt.text = "Điểm %d/3 · còn %d m · Chờ Nao đến (%d%%)" % [4 - Escort.remaining(state).size(), ceili(world.player.global_position.distance_to(tracker.point)), int(100.0 * tracker.hold / Escort.HOLD_SECONDS)]
+			prompt.text = "Điểm %d/3 · Bạn: %d m · Nao: %d m · %d%%" % [4 - Escort.remaining(state).size(), ceili(world.player.global_position.distance_to(tracker.point)), ceili(guest.global_position.distance_to(tracker.point)), int(100.0 * tracker.hold / Escort.HOLD_SECONDS)]
 		if evidence.is_empty():
 			return
 		if not _settle("arrive", tracker.token, evidence):

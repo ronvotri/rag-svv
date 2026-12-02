@@ -7,6 +7,7 @@ const Mira = preload("friend_mira_quest.gd")
 const JOB := "swordsman"
 const STAGE := "orc"
 const KEY := "alden_defense_v1"
+const SNAPSHOT_KEY := "svv_w45_alden_guest"
 const RADIUS := 12.0
 const HOLD_SECONDS := 2.0
 const WAVE_COUNT := 3
@@ -241,3 +242,65 @@ static func detail(state: Dictionary) -> String:
 	else:
 		text += "\nTập hợp với Alden trong vùng phòng thủ để bắt đầu đợt tiếp theo."
 	return text + "\nGiữ cả hai còn sống và ở trong phòng tuyến. Bỏ dở chỉ giữ các đợt đã hoàn thành."
+
+
+# QA-only encrypted save transaction and guest snapshot contract.
+static func settle(save: Node, expected: Dictionary, event: String, serial: int, stage: String, eligible: bool, stages: Dictionary, monsters: Dictionary, token: String = "", monster: String = "", evidence: Dictionary = {}) -> Dictionary:
+	var args := OS.get_cmdline_user_args()
+	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not args.has("--offline-test") or not args.has("--friend-encounter-qa") or not args.has("--alden-native-qa") or not args.has("--alden-direct-map-fixture"):
+		return Mira.reject("isolated_alden_profile_required")
+	var importer: Node = save.get_node_or_null("/root/SVVSaveManager")
+	if is_instance_valid(importer) and importer.get("import_in_progress") == true:
+		return Mira.reject("import_in_progress")
+	save.call("flush")
+	if save.get("_dirty") == true or not save.get("data") is Dictionary:
+		return Mira.reject("save_not_ready")
+	var previous: Dictionary = save.get("data").duplicate(true)
+	var receipt := plan(previous, expected, event, serial, stage, eligible, stages, monsters, token, monster, evidence)
+	if not receipt.get("ok", false):
+		return receipt
+	save.set("data", receipt["profile"])
+	save.set("_dirty", true)
+	save.call("flush")
+	if save.get("_dirty") == true:
+		save.set("data", previous)
+		return Mira.reject("save_failed")
+	if save.has_signal("changed"):
+		save.emit_signal("changed")
+	receipt.erase("profile")
+	return receipt
+
+static func snapshot_phase(state: Dictionary, serial: int, stage: String) -> String:
+	if not Bonds._valid(state) or not state.has(KEY) or serial <= 0 or stage != STAGE:
+		return ""
+	var row := record(state)
+	if row.is_empty():
+		return ""
+	var status: String = str(Bonds.profile(state, JOB).get("status", ""))
+	if active(state, serial, stage) and status == "quest" and not row["delivered"]:
+		return "defense"
+	if state["active_run"].is_empty() and int(state["last_run_serial"]) == serial and status == "friend" and row["delivered"]:
+		return "friend"
+	return ""
+
+static func snapshot_matches(state: Dictionary, snapshot: Dictionary, stage: String) -> bool:
+	var block: Variant = snapshot.get(SNAPSHOT_KEY, {})
+	if not block is Dictionary or block.get("schema") != 1 or block.get("stage") != STAGE or stage != STAGE:
+		return false
+	var number: Variant = block.get("serial")
+	if not (number is int or number is float) or not is_finite(float(number)) or float(number) != floorf(float(number)) or float(number) <= 0.0:
+		return false
+	var expected := snapshot_phase(state, int(number), stage)
+	if expected.is_empty() or block.get("phase") != expected:
+		return false
+	var hero: Variant = block.get("hero")
+	if not hero is Dictionary or hero.get("class") != JOB:
+		return false
+	var hp: Variant = hero.get("offline_hp")
+	var downed: Variant = hero.get("offline_downed")
+	var revive: Variant = hero.get("offline_revive_t")
+	if not (hp is int or hp is float) or not is_finite(float(hp)) or float(hp) < 0.0 or not downed is bool:
+		return false
+	if not (revive is int or revive is float) or not is_finite(float(revive)) or float(revive) < 0.0:
+		return false
+	return downed or float(hp) > 0.0

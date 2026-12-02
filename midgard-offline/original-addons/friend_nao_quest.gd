@@ -12,6 +12,8 @@ const KEY := "nao_escort_v1"
 const SNAPSHOT_KEY := "svv_w45_nao_guest"
 const WAYPOINTS := ["nao_rally_1", "nao_rally_2", "nao_rally_3"]
 const RADIUS := 3.0
+# Native BotHero naturally keeps combat formation outside the player ring.
+const GUEST_RADIUS := 7.0
 const HOLD_SECONDS := 2.0
 
 static func record(state: Dictionary) -> Dictionary:
@@ -72,7 +74,7 @@ static func arrival_ready(evidence: Dictionary, serial: int, stage: String, toke
 	var hold: Variant = evidence.get("hold_seconds")
 	if not _number(player_distance) or not _number(guest_distance) or not _number(hold):
 		return false
-	return float(player_distance) <= RADIUS and float(guest_distance) <= RADIUS and float(hold) >= HOLD_SECONDS
+	return float(player_distance) <= RADIUS and float(guest_distance) <= GUEST_RADIUS and float(hold) >= HOLD_SECONDS
 
 static func _meet(state: Dictionary, serial: int, stage: String) -> bool:
 	if not active(state, serial, stage, false):
@@ -145,7 +147,7 @@ static func detail(state: Dictionary) -> String:
 		return ""
 	if row["delivered"]:
 		return "Đã hoàn thành Tân binh lạc đường."
-	return "Tân binh lạc đường · Prontera Field\nĐiểm tập kết: %d/3\nĐưa Nao tới từng điểm theo thứ tự. Cả hai phải ở gần điểm an toàn và còn đứng vững." % row["reached"].size()
+	return "Tân binh lạc đường · Prontera Field\nĐiểm tập kết: %d/3\nĐưa Nao tới từng điểm theo thứ tự. Đứng trong vòng sáng, giữ Nao ở gần và cả hai còn đứng vững." % row["reached"].size()
 
 
 # Native ordinary-map QA transaction only; no normal-profile access.

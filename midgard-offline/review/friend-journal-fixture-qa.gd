@@ -786,6 +786,14 @@ func _nao_rules(native: Dictionary, classes: Dictionary) -> void:
 	_check(tracker.hold == 0.0, "nao_leaving_resets_hold")
 	var evidence := _nao_sample(tracker, 1, 11, p1, p1)
 	_check(Escort.arrival_ready(evidence, 1, "prontera", Escort.WAYPOINTS[0]), "nao_both_alive_two_seconds_credit")
+	var formation: Dictionary = evidence.duplicate(true)
+	formation["guest_distance"] = 5.5
+	_check(Escort.arrival_ready(formation,1,"prontera",Escort.WAYPOINTS[0]), "nao_native_formation_distance_allowed")
+	formation["guest_distance"] = 7.01
+	_check(not Escort.arrival_ready(formation,1,"prontera",Escort.WAYPOINTS[0]), "nao_guest_beyond_leash_rejected")
+	formation["guest_distance"] = 5.5
+	formation["player_distance"] = 3.01
+	_check(not Escort.arrival_ready(formation,1,"prontera",Escort.WAYPOINTS[0]), "nao_player_ring_not_relaxed")
 	var bad := evidence.duplicate(true)
 	bad["guest_distance"] = -1.0
 	_check(not Escort.arrival_ready(bad, 1, "prontera", Escort.WAYPOINTS[0]), "nao_negative_distance_rejected")
