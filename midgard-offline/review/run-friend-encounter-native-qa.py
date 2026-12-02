@@ -1,0 +1,118 @@
+"""Recover pinned 0.2.13 into a disposable project, run native Mira QA.
+No export, release, raw-source log upload or real save/profile access.
+"""
+from pathlib import Path
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load(name):
+    path = ROOT / "tools" / (name + ".py")
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def main():
+    cloud = load("cloud-build-original")
+    config = json.loads((ROOT / "config/cloud-tools.json").read_text())
+    pck = ROOT / "work/pinned-input/source-0213.pck"
+    pin = json.loads((ROOT / "review/upstream-0.2.13-update.json").read_text())["observed_merged_pck"]
+    if pck.stat().st_size != pin["size"] or cloud.digest(pck) != pin["sha256"]:
+        raise ValueError("Native QA PCK checksum mismatch")
+    report = {"scope": "disposable native Mira encounter only; not export or manual play",
+              "source_hash_matched": True, "stage": "prepare", "markers": [],
+              "native_encounter_passed": False, "deployed": False}
+    report_path = ROOT / "work/wave45-native-qa.json"
+    try:
+        with tempfile.TemporaryDirectory(prefix="wave45-native-", dir=ROOT / "work") as temp:
+            work = Path(temp)
+            tools = {}
+            for key, marker in [("gdre_linux", "gdre"), ("godot_linux", "godot")]:
+                archive = cloud.download(config[key], work / (key + ".zip"))
+                cloud.extract_safe(archive, work / key)
+                tools[key] = cloud.executable(work / key, marker)
+            godot, gdre = tools["godot_linux"], tools["gdre_linux"]
+            version = subprocess.check_output([str(godot), "--version"], text=True, timeout=30).strip()
+            if not version.startswith(config["godot_version"] + "."):
+                raise ValueError("Godot version mismatch")
+            (godot.parent / "_sc_").touch()
+            recovered, project = work / "recovered", work / "prepared"
+            report["stage"] = "recover"
+            subprocess.run([str(gdre), "--headless", "--recover=" + str(pck), "--output=" + str(recovered),
+                            "--exclude=res://eos/credentials.cfg"], check=True, timeout=600,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            report["stage"] = "prepare"
+            load("prepare-original-offline").prepare(recovered, project)
+            load("install-original-assistant").install(project)
+            load("prepare-upstream-candidate").enforce_web_fallback(project)
+            load("prepare-upstream-candidate").disable_optional_online(project)
+            load("patch-offline-native-activities").apply(project)
+            patcher = load("patch-native-destination-review")
+            for path, function in [(project / "scripts/ui/menus.gd", patcher.inject),
+                                   (project / "scripts/core/main.gd", patcher.inject_town_class)]:
+                path.write_text(function(path.read_text(encoding="utf-8")), encoding="utf-8")
+            contract = load("audit-native-destinations").inspect(recovered)["selected_native_menu"]
+            if contract is None:
+                raise ValueError("Native destination contract drift")
+            (project / "addons/svv_offline/native_destination_review.json").write_text(json.dumps(contract))
+            load("install-start-background").install(project)
+            cloud.seed_cache(recovered, project)
+            fonts = work / "fonts"
+            for name, spec in config["fonts"].items():
+                cloud.download(spec, fonts / name)
+            load("localize_original").localize(project, ROOT / "patches/vi-ui.json",
+                                              fonts / "NotoSans-Regular.ttf", fonts / "NotoSans-Bold.ttf")
+            shutil.copyfile(fonts / "OFL.txt", project / "assets/ro/fonts/NotoSans-OFL.txt")
+            load("patch-friend-encounter-wave45").install(project)
+            env = os.environ.copy()
+            for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+                location = work / "qa-profile" / key.lower()
+                location.mkdir(parents=True)
+                env[key] = str(location)
+            def run(args, timeout):
+                return subprocess.run([str(godot), "--headless", "--path", str(project), *args],
+                                      env=env, capture_output=True, text=True, encoding="utf-8",
+                                      errors="replace", timeout=timeout)
+            report["stage"] = "import"
+            result = run(["--editor", "--import", "--quit"], 600)
+            combined = result.stdout + result.stderr
+            report["import_script_errors"] = combined.count("SCRIPT ERROR:")
+            if result.returncode or report["import_script_errors"]:
+                report["diagnostic_locations"] = load("preflight-upstream-direct").diagnostic_locations(combined)
+                raise ValueError("Native encounter import failed")
+            report["stage"] = "native_runtime"
+            result = run(["res://addons/svv_offline/qa/friend_encounter_native_qa.tscn", "--",
+                          "--offline-test", "--friend-encounter-qa", "--no-native"], 180)
+            combined = result.stdout + result.stderr
+            # Only fixed authored QA markers, no recovered logs, credentials,
+            # native source, or save contents leave this ephemeral runner.
+            report["markers"] = [line for line in result.stdout.splitlines() if line.startswith("W45_NATIVE_QA ")]
+            report["runtime_script_errors"] = combined.count("SCRIPT ERROR:")
+            for line in report["markers"]:
+                print(line, flush=True)
+            if result.returncode or report["runtime_script_errors"] or "W45_NATIVE_QA COMPLETE errors=0" not in result.stdout:
+                report["diagnostic_locations"] = load("preflight-upstream-direct").diagnostic_locations(combined)
+                raise ValueError("Native friend encounter acceptance failed")
+            required = ["native_kills_rescue_one_heart", "actual_midrun_guest_joins",
+                        "guest_native_ai_same_female_identity", "guest_native_ai_moves",
+                        "qa_bond_state_survives_native_save_reload", "legacy_friend_and_party_survive_reload"]
+            if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
+                raise ValueError("Incomplete encounter acceptance")
+            report["native_encounter_passed"] = True
+            report["stage"] = "complete"
+    finally:
+        report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print("W45_NATIVE_REPORT " + json.dumps(report), flush=True)
+
+
+if __name__ == "__main__":
+    main()

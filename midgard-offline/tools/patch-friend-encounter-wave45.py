@@ -1,0 +1,70 @@
+"""Install only the native friend encounter slice into an isolated QA copy."""
+from pathlib import Path
+import importlib.util
+import re
+import shutil
+
+ROOT = Path(__file__).resolve().parents[1]
+MARK = "svv_w45_guest_job"
+
+
+def patch_party(source):
+    # Verified by the 0.2.13 appearance API audit, not a guessed profile format.
+    header = re.search(r"(?m)^func _add_party_hero\(class_id: String, at: Vector3, profile: = \{\}\) -> void\s*:\s*\n", source)
+    if not header:
+        raise ValueError("Native party hero signature changed")
+    end = re.search(r"(?m)^(?:static )?func ", source[header.end():])
+    end = header.end() + end.start() if end else len(source)
+    body = source[header.end():end]
+    lines = list(re.finditer(r"(?m)^(\t+)h\.setup\([^\n]+\)[ \t]*$", body))
+    if len(lines) != 1 or MARK in source:
+        raise ValueError("Native party setup anchor changed or already patched")
+    line = lines[0]
+    indent = line.group(1)
+    addition = (indent + 'if str(get_meta("svv_w45_guest_job", "")) == class_id:\n'
+                + indent + '\th.set_meta("svv_w45_guest_job", class_id)\n')
+    pos = header.end() + line.start()
+    return source[:pos] + addition + source[pos:]
+
+
+def patch_appearance(source):
+    anchor = "\tappearance = profile.look\n"
+    if source.count(anchor) != 1 or MARK in source:
+        raise ValueError("Native appearance assignment changed or already patched")
+    addition = (
+        '\tif str(get_meta("svv_w45_guest_job", "")) == "acolyte":\n'
+        '\t\tvar svv_w45_identity: Dictionary = SVVCompanionTown._resolved_look("acolyte")\n'
+        '\t\tif not svv_w45_identity.is_empty():\n'
+        '\t\t\tappearance = appearance.duplicate(true)\n'
+        '\t\t\tfor svv_w45_key in ["gender", "hair", "hair_color", "cloth"]:\n'
+        '\t\t\t\tappearance[svv_w45_key] = svv_w45_identity[svv_w45_key]\n'
+    )
+    return source.replace(anchor, anchor + addition, 1)
+
+
+def install(project):
+    project = Path(project).resolve()
+    if "work" not in project.parts or not (project / "project.godot").is_file():
+        raise ValueError("Requires disposable project under work/")
+    main = project / "scripts/core/main.gd"
+    player = project / "scripts/core/player.gd"
+    enemy = project / "scripts/core/enemy.gd"
+    new_main = patch_party(main.read_text(encoding="utf-8"))
+    new_player = patch_appearance(player.read_text(encoding="utf-8"))
+    spec = importlib.util.spec_from_file_location("native_death_observer", ROOT / "tools/run-world-boss-map-qa.py")
+    observer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(observer)
+    new_enemy = observer.instrument_native_death(enemy.read_text(encoding="utf-8"))
+    if new_enemy is None:
+        raise ValueError("Native Enemy.die observer contract changed")
+    # Only this disposable QA project gets the three scoped source edits.
+    for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy)]:
+        path.write_text(content, encoding="utf-8", newline="\n")
+    addon = project / "addons/svv_offline"
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_encounter_native"):
+        shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
+    shutil.copyfile(ROOT / "review/friend-encounter-native-qa.gd", addon / "qa/friend_encounter_native_qa.gd")
+    (addon / "qa/friend_encounter_native_qa.tscn").write_text(
+        '[gd_scene load_steps=2 format=3]\n'
+        '[ext_resource type="Script" path="res://addons/svv_offline/qa/friend_encounter_native_qa.gd" id="1"]\n'
+        '[node name="FriendEncounterQA" type="Node"]\nscript = ExtResource("1")\n', encoding="utf-8")

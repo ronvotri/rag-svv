@@ -1,0 +1,45 @@
+name: Wave 45 - native Mira rescue slice
+on:
+  push:
+    branches: [feature/wave45-map-friend-encounters]
+    paths:
+      - '.github/workflows/wave45-native-encounter.yml'
+      - 'midgard-offline/original-addons/friend_encounter_native.gd'
+      - 'midgard-offline/tools/patch-friend-encounter-wave45.py'
+      - 'midgard-offline/review/*friend*encounter*native*'
+      - 'midgard-offline/review/test_friend_native_patch.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wave45-native-encounter-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-qa:
+    if: github.ref == 'refs/heads/feature/wave45-map-friend-encounters'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check scoped native patch
+        run: python -m unittest discover -s midgard-offline/review -p test_friend_native_patch.py
+      - name: Retrieve hash-pinned original client from existing draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python midgard-offline/tools/fetch-build-input.py
+      - name: Run isolated native map and companion acceptance
+        run: python midgard-offline/review/run-friend-encounter-native-qa.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave45-native-encounter-report
+          path: midgard-offline/work/wave45-native-qa.json
+          if-no-files-found: ignore
+          retention-days: 7
