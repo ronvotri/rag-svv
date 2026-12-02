@@ -565,7 +565,7 @@ func _eira_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
 		return
 	profile = receipt.profile
 	state = receipt.state
-	var durable := receipt.decision.duplicate(true)
+	var durable: Dictionary = receipt.decision.duplicate(true)
 	receipt = Scheduler.plan_start(profile, state, 1, ctx, 99, 999)
 	_check(receipt.get("status") == "existing" and Quest.same(receipt.decision, durable), "eira_schedule_resume_never_rerolls")
 	receipt = Research.plan(profile, state, "meet", 1, "pay_cave", true)
