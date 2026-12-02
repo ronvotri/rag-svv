@@ -13,6 +13,7 @@ const Defense = preload("friend_alden_quest.gd")
 const DefenseTracker = preload("friend_alden_defense_tracker.gd")
 const Cargo = preload("friend_mino_quest.gd")
 const Guard = preload("friend_quest_guard.gd")
+const Relic = preload("friend_riku_quest.gd")
 var errors := 0
 var checks := 0
 var selected := ""
@@ -171,6 +172,7 @@ func _run() -> void:
 	_nao_schedule_rules(native, classes)
 	_guard_rules()
 	_orc_schedule_rules(native,classes)
+	_riku_rules(native,classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -1454,3 +1456,196 @@ func _orc_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
 	_check(Defense.record(state).cleared == 1 and Bonds.hearts(state,Defense.JOB) == 1 and Bonds.hearts(state,Cargo.JOB) == 1 and profile.settings[Quest.LEGACY_FRIENDS].is_empty(),"orc_schedule_two_quest_records_independent")
 	receipt = Scheduler.plan_start(profile,state,3,ctx,0,1)
 	_check(receipt.get("ok",false) and receipt.decision.job == Cargo.JOB and Cargo.ground_tokens(receipt.state).size() == 2,"orc_schedule_return_for_remaining_cargo")
+
+
+func _riku_site(serial: int, token: String, kind: String) -> Dictionary:
+	return {"verified_native":true,"ordinary":true,"serial":serial,"stage":"pyramid","token":token,"guest_job":"thief","guest_instance":45,"player_alive":true,"guest_alive":true,"site_valid":true,"site_instance":46,"site_kind":kind,"player_distance":1.0,"guest_distance":4.0}
+
+func _riku_guardian(serial: int) -> Dictionary:
+	var evidence := _riku_site(serial,Relic.GUARDIAN_TOKEN,"guardian")
+	evidence.merge({"combat_death":true,"quest_spawn":true,"monster":Relic.GUARDIAN,"enemy_instance":51,"chamber_valid":true,"player_distance":8.0,"guest_distance":6.0},true)
+	return evidence
+
+func _riku_rules(native: Dictionary, classes: Dictionary) -> void:
+	# Map/monster data shaped like the observed native table, but
+	# objective evidence here is synthetic, not a native battle.
+	var stages := native.duplicate(true)
+	stages["pyramid"]["spawns"] = ["mummy","minorous","isis"]
+	stages["pyramid"]["boss"] = "osiris"
+	var monsters := {"minorous":{"hp":46,"mvp":false,"boss":""},"osiris":{"hp":19000,"mvp":true}}
+	_check(Relic.native_contract(stages,classes,monsters),"riku_verified_ordinary_guardian_contract")
+	var invalid := stages.duplicate(true)
+	invalid["pyramid"]["spawns"] = ["minorous_fake","osiris"]
+	_check(not Relic.native_contract(invalid,classes,monsters),"riku_no_partial_monster_id_match")
+	invalid = stages.duplicate(true)
+	invalid["pyramid"]["boss"] = "minorous"
+	_check(not Relic.native_contract(invalid,classes,monsters),"riku_stage_boss_not_quest_guardian")
+	var bad_mobs := monsters.duplicate(true)
+	bad_mobs["minorous"]["mvp"] = true
+	_check(not Relic.native_contract(stages,classes,bad_mobs),"riku_mvp_rejected")
+	bad_mobs = monsters.duplicate(true)
+	bad_mobs["minorous"]["hp"] = 0
+	_check(not Relic.native_contract(stages,classes,bad_mobs),"riku_invalid_guardian_hp_rejected")
+	var no_class := classes.duplicate(true)
+	no_class.erase(Relic.JOB)
+	_check(not Relic.native_contract(stages,no_class,monsters),"riku_missing_thief_class_rejected")
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	profile["materials"] = {"ordinary_relic":4}
+	profile["settings"]["svv_offline_party"] = ["mage"]
+	var original: Dictionary = profile.duplicate(true)
+	var ctx := _schedule_context(stages,classes,Relic.STAGE)
+	ctx["enabled_jobs"] = [Relic.JOB]
+	ctx["monsters"] = monsters
+	_check(not Scheduler.assignments(state,profile,ctx).has(Relic.JOB),"riku_scheduler_disabled_until_native_qa")
+	var receipt := Relic.plan(profile,state,"begin_fixture",1,Relic.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false),"riku_isolated_encounter"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var moon := "riku_tablet_moon"
+	var sun := "riku_tablet_sun"
+	var star := "riku_tablet_star"
+	_check(not Relic.plan(profile,state,"clue",1,Relic.STAGE,true,stages,classes,monsters,moon,_riku_site(1,moon,"tablet")).get("ok",false),"riku_no_clue_before_meet")
+	receipt = Relic.plan(profile,state,"meet",1,Relic.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false) and Bonds.hearts(receipt.state,Relic.JOB) == 1 and not receipt.profile.settings[Quest.LEGACY_FRIENDS].has(Relic.JOB),"riku_meet_one_heart_no_recruit"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(Relic.objective(state) == "clue" and Relic.missing_clues(state).size() == 3 and Relic.known_clues(state).is_empty(),"riku_initial_clues_hidden")
+	_check(not Relic.plan(profile,state,"seal",1,Relic.STAGE,true,stages,classes,monsters,Relic.ORDER[0],_riku_site(1,Relic.ORDER[0],"seal")).get("ok",false),"riku_cannot_bruteforce_before_clues")
+	_check(not Relic.plan(profile,state,"guardian",1,Relic.STAGE,true,stages,classes,monsters,Relic.GUARDIAN_TOKEN,_riku_guardian(1)).get("ok",false),"riku_guardian_before_puzzle_no_credit")
+	_check(not Relic.plan(profile,state,"chest",1,Relic.STAGE,true,stages,classes,monsters,Relic.CHEST,_riku_site(1,Relic.CHEST,"chest")).get("ok",false),"riku_chest_locked_at_start")
+	var evidence := _riku_site(1,star,"tablet")
+	var bad := evidence.duplicate(true)
+	bad["site_instance"] = 0
+	_check(not Relic.interaction_ready(bad,"clue",1,Relic.STAGE,star),"riku_missing_physical_tablet")
+	bad = evidence.duplicate(true)
+	bad["player_distance"] = 3.01
+	_check(not Relic.interaction_ready(bad,"clue",1,Relic.STAGE,star),"riku_distant_player_rejected")
+	bad = evidence.duplicate(true)
+	bad["guest_distance"] = 7.01
+	_check(not Relic.interaction_ready(bad,"clue",1,Relic.STAGE,star),"riku_distant_guest_rejected")
+	bad = evidence.duplicate(true)
+	bad["guest_alive"] = false
+	_check(not Relic.interaction_ready(bad,"clue",1,Relic.STAGE,star),"riku_downed_guest_rejected")
+	bad = evidence.duplicate(true)
+	bad["player_distance"] = INF
+	_check(not Relic.interaction_ready(bad,"clue",1,Relic.STAGE,star),"riku_nonfinite_distance_rejected")
+	bad = evidence.duplicate(true)
+	bad["ordinary"] = false
+	_check(not Relic.interaction_ready(bad,"clue",1,Relic.STAGE,star),"riku_special_mode_rejected")
+	_check(not Relic.interaction_ready(evidence,"clue",2,Relic.STAGE,star) and not Relic.interaction_ready(evidence,"clue",1,"orc",star),"riku_old_run_and_wrong_map_rejected")
+	_check(not Relic.interaction_ready(evidence,"clue",1,Relic.STAGE,sun),"riku_wrong_tablet_token_rejected")
+	var before := profile.duplicate(true)
+	receipt = Relic.plan(profile,state,"clue",1,Relic.STAGE,true,stages,classes,monsters,star,evidence)
+	if not _check(receipt.get("ok",false) and Relic.known_clues(receipt.state) == [Relic.CLUES[star]],"riku_discover_star_first"):
+		return
+	_check(Quest.same(before,profile),"riku_pure_transaction_no_input_mutation")
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Relic.plan(profile,state,"clue",1,Relic.STAGE,true,stages,classes,monsters,star,evidence).get("ok",false),"riku_repeat_tablet_no_credit")
+	for token in [moon,sun]:
+		receipt = Relic.plan(profile,state,"clue",1,Relic.STAGE,true,stages,classes,monsters,token,_riku_site(1,token,"tablet"))
+		if not _check(receipt.get("ok",false),"riku_read_" + token):
+			return
+		profile = receipt.profile
+		state = receipt.state
+	_check(Relic.objective(state) == "seal" and Relic.missing_clues(state).is_empty(),"riku_all_clues_unlock_seals")
+	var journal := Journal.entry(Relic.JOB,{"name":"Riku","rarity":"Normal","role":"Đạo Tặc"},"Đạo Tặc",state,Catalog.resolve(stages),[],[],{},{},[])
+	_check(journal.detail.contains("Bia đá đã đọc: 3/3") and journal.detail.contains(Relic.CLUES[moon]) and journal.action == "wait","riku_journal_known_clues_only")
+	var token: String = Relic.ORDER[0]
+	receipt = Relic.plan(profile,state,"seal",1,Relic.STAGE,true,stages,classes,monsters,token,_riku_site(1,token,"seal"))
+	if not _check(receipt.get("ok",false) and Relic.record(receipt.state).prefix == [token],"riku_first_correct_seal"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var wrong: String = Relic.ORDER[2]
+	receipt = Relic.plan(profile,state,"seal",1,Relic.STAGE,true,stages,classes,monsters,wrong,_riku_site(1,wrong,"seal"))
+	if not _check(receipt.get("ok",false) and receipt.feedback == "seal_reset" and Relic.record(receipt.state).prefix.is_empty() and Relic.known_clues(receipt.state).size() == 3,"riku_wrong_order_resets_input_preserves_clues"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Relic.plan(profile,state,"seal",1,Relic.STAGE,true,stages,classes,monsters,token,_riku_site(1,token,"seal"))
+	if not _check(receipt.get("ok",false),"riku_retry_correct_first"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var serialized: Variant = JSON.parse_string(JSON.stringify(state))
+	_check(serialized is Dictionary and Relic.record(serialized).prefix == [token],"riku_same_run_partial_seal_roundtrip")
+	receipt = Relic.plan(profile,state,"abandon",1,Relic.STAGE,false,{},{},{})
+	if not _check(receipt.get("ok",false) and Relic.record(receipt.state).prefix.is_empty() and Relic.known_clues(receipt.state).size() == 3 and receipt.state.misses.is_empty(),"riku_abandon_retains_clues_not_partial_order"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Relic.plan(profile,state,"begin_fixture",2,Relic.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false),"riku_next_encounter"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Relic.plan(profile,state,"meet",2,Relic.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false) and Bonds.hearts(receipt.state,Relic.JOB) == 1 and Relic.objective(receipt.state) == "seal","riku_next_run_remembers_all_clues"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	for seal in Relic.ORDER:
+		receipt = Relic.plan(profile,state,"seal",2,Relic.STAGE,true,stages,classes,monsters,seal,_riku_site(2,seal,"seal"))
+		if not _check(receipt.get("ok",false),"riku_activate_" + seal):
+			return
+		profile = receipt.profile
+		state = receipt.state
+	_check(receipt.feedback == "seal_open" and Relic.objective(state) == "guardian" and not Relic.record(state).guardian_defeated,"riku_solved_puzzle_not_guardian_credit")
+	_check(not Relic.plan(profile,state,"chest",2,Relic.STAGE,true,stages,classes,monsters,Relic.CHEST,_riku_site(2,Relic.CHEST,"chest")).get("ok",false),"riku_chest_locked_until_guardian")
+	evidence = _riku_guardian(2)
+	bad = evidence.duplicate(true)
+	bad["quest_spawn"] = false
+	_check(not Relic.plan(profile,state,"guardian",2,Relic.STAGE,true,stages,classes,monsters,Relic.GUARDIAN_TOKEN,bad).get("ok",false),"riku_ordinary_minorous_death_no_credit")
+	bad = evidence.duplicate(true)
+	bad["combat_death"] = false
+	_check(not Relic.interaction_ready(bad,"guardian",2,Relic.STAGE,Relic.GUARDIAN_TOKEN),"riku_guardian_despawn_no_credit")
+	bad = evidence.duplicate(true)
+	bad["monster"] = "osiris"
+	_check(not Relic.interaction_ready(bad,"guardian",2,Relic.STAGE,Relic.GUARDIAN_TOKEN),"riku_mvp_death_no_credit")
+	bad = evidence.duplicate(true)
+	bad["guest_distance"] = 12.01
+	_check(not Relic.interaction_ready(bad,"guardian",2,Relic.STAGE,Relic.GUARDIAN_TOKEN),"riku_guardian_outside_chamber_no_credit")
+	receipt = Relic.plan(profile,state,"guardian",2,Relic.STAGE,true,stages,classes,monsters,Relic.GUARDIAN_TOKEN,evidence)
+	if not _check(receipt.get("ok",false) and Relic.objective(receipt.state) == "chest" and Bonds.hearts(receipt.state,Relic.JOB) == 1,"riku_guardian_unlocks_chest_not_friend"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Relic.plan(profile,state,"guardian",2,Relic.STAGE,true,stages,classes,monsters,Relic.GUARDIAN_TOKEN,evidence).get("ok",false),"riku_guardian_replay_rejected")
+	receipt = Relic.plan(profile,state,"abandon",2,Relic.STAGE,false,{},{},{})
+	if not _check(receipt.get("ok",false) and Relic.objective(receipt.state) == "chest" and Relic.record(receipt.state).opened,"riku_preserve_solved_and_guardian_milestones"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Relic.plan(profile,state,"begin_fixture",3,Relic.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false),"riku_final_reencounter"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Relic.plan(profile,state,"meet",3,Relic.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false) and Relic.objective(receipt.state) == "chest","riku_no_repeated_guardian_farming"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var stale := state.duplicate(true)
+	stale["last_run_serial"] = 0
+	_check(not Relic.plan(profile,stale,"chest",3,Relic.STAGE,true,stages,classes,monsters,Relic.CHEST,_riku_site(3,Relic.CHEST,"chest")).get("ok",false),"riku_stale_expected_checkpoint_rejected")
+	receipt = Relic.plan(profile,state,"chest",3,Relic.STAGE,true,stages,classes,monsters,Relic.CHEST,_riku_site(3,Relic.CHEST,"chest"))
+	if not _check(receipt.get("ok",false) and Relic.objective(receipt.state) == "friend" and Bonds.hearts(receipt.state,Relic.JOB) == 2 and receipt.profile.settings[Quest.LEGACY_FRIENDS].count(Relic.JOB) == 1 and receipt.state.active_run.is_empty(),"riku_relic_recruits_atomically"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(Quest.same(profile.materials,original.materials) and profile.settings.svv_offline_party == original.settings.svv_offline_party,"riku_no_inventory_or_roster_mutation")
+	journal = Journal.entry(Relic.JOB,{"name":"Riku","role":"Đạo Tặc"},"Đạo Tặc",state,Catalog.resolve(stages),[Relic.JOB],[],{},{},[])
+	_check(journal.action == "party" and journal.hearts == 2 and journal.detail.contains("Đã hoàn thành Bí mật kho báu Pyramid."),"riku_completed_journal_invitable")
+	_check(not Relic.plan(profile,state,"chest",3,Relic.STAGE,true,stages,classes,monsters,Relic.CHEST,_riku_site(3,Relic.CHEST,"chest")).get("ok",false),"riku_final_chest_no_replay")
+	var broken := state.duplicate(true)
+	broken[Relic.KEY]["prefix"] = [Relic.ORDER[2]]
+	_check(Relic.record(broken).is_empty(),"riku_malformed_seal_prefix_rejected")
+	broken = state.duplicate(true)
+	broken[Relic.KEY]["guardian_defeated"] = false
+	_check(Relic.record(broken).is_empty(),"riku_delivery_without_guardian_invalid")
+	_check(not Relic.plan(_schedule_profile(Bonds.fresh(),[],{Relic.JOB:{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,Relic.STAGE,true,stages,classes,monsters).get("ok",false),"riku_old_pending_quest_preserved")
