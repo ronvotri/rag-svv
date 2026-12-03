@@ -49,8 +49,8 @@ const NPC_LOOK := {
 	"merchant": {"gender": "m", "hair": 5, "hair_color": 3, "cloth": 3, "headgear": "", "target_hair": "brown", "target_outfit": "brown cap and red scarf; cream shirt, satchel"},
 	# Provisional distinct native Nao look; portrait/manual visual QA pending.
 	"novice": {"gender": "m", "hair": 4, "hair_color": 0, "cloth": 0, "headgear": ""},
-	# Provisional native Kira look, no town placement.
-	"ninja": {"gender": "m", "hair": 11, "hair_color": 0, "cloth": 0, "headgear": ""},
+	# Portrait slot 9 shows Kira with violet hair, mask and cloak.
+	"ninja": {"gender": "f", "hair": 11, "hair_color": 2, "cloth": 0, "headgear": "", "target_hair": "violet ponytail", "target_outfit": "violet scarf and face mask"},
 }
 
 const NPC_GREETINGS := {

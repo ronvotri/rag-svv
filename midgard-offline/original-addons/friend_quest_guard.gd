@@ -4,7 +4,7 @@ extends RefCounted
 ## through its existing navigation and collision logic. Never moves a
 ## transform, changes HP, rewrites input, or grants quest progress.
 const META := "svv_w45_guard_goal"
-const JOB_STAGE := {"novice":"prontera","swordsman":"orc","merchant":"orc","thief":"pyramid","gunslinger":"mjolnir","taekwon":"turtle"}
+const JOB_STAGE := {"novice":"prontera","swordsman":"orc","merchant":"orc","thief":"pyramid","gunslinger":"mjolnir","taekwon":"turtle","ninja":"niflheim"}
 
 ## A freed Object can fail a typed Node3D argument before the function body.
 ## Accept Variant at the lifetime boundary and validate before any access.

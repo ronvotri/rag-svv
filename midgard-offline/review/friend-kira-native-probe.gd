@@ -46,19 +46,30 @@ func _approach(w: World, encounter: CanvasLayer) -> bool:
 		await get_tree().physics_frame
 	return false
 
+func _start_hold(w: World, encounter: CanvasLayer, tracker: RefCounted) -> bool:
+	var deadline := Time.get_ticks_msec() + 15000
+	while Time.get_ticks_msec() < deadline and float(tracker.get("hold")) < 0.3 and not w.player.downed:
+		var site: Node3D = encounter.get("site")
+		if not is_instance_valid(site):
+			return false
+		w.player.global_position = site.global_position
+		w.autopilot = int(encounter.call("_scan_threats", site.global_position)) > 0
+		await get_tree().physics_frame
+	w.autopilot = false
+	return float(tracker.get("hold")) >= 0.3
+
 func _interruptions(w: World, encounter: CanvasLayer) -> bool:
 	if not await _approach(w, encounter):
 		return false
 	var tracker: RefCounted = encounter.get("tracker")
-	var deadline := Time.get_ticks_msec() + 15000
-	while Time.get_ticks_msec() < deadline and float(tracker.get("hold")) < 0.3 and not w.player.downed:
-		await get_tree().physics_frame
-	if float(tracker.get("hold")) < 0.3:
+	if not await _start_hold(w, encounter, tracker):
 		return false
 	get_tree().paused = true
 	await _wait(0.2)
 	_check(float(tracker.get("hold")) == 0.0 and Intel.record(encounter.get("state")).decoded.is_empty(), "kira_native_pause_reset")
 	get_tree().paused = false
+	if not await _start_hold(w, encounter, tracker):
+		return false
 	var site: Node3D = encounter.get("site")
 	var before: Array = w.enemies.duplicate()
 	w.spawn_enemy("quve", site.global_position, false)
@@ -144,6 +155,9 @@ func _run() -> void:
 		if not _check(encounter.restore_guest(w, snapshot) and w.heroes.size() == 2 and encounter.targets.keys() == remaining.keys() and encounter.guest.class_id == Intel.JOB and encounter.guest.input is HeroInput.BotHero, "kira_native_only_missing_target"):
 			_finish(encounter)
 			return
+		var saved_hero: Dictionary = snapshot[Intel.SNAPSHOT_KEY]["hero"]
+		_check(is_equal_approx(encounter.guest.hp, float(saved_hero["offline_hp"])) and encounter.guest.level == int(saved_hero.get("level", -1)), "kira_native_restored_hp_level")
+		_check(not encounter.restore_guest(w, snapshot) and w.heroes.size() == 2, "kira_native_no_duplicate_guest")
 		var token: String = remaining.keys()[0]
 		if not _check(await _approach(w, encounter) and await _fight(w, encounter, token) and Intel.objective(encounter.state) == "report", "kira_native_final_ambush_death"):
 			_finish(encounter)
@@ -170,6 +184,10 @@ func _run() -> void:
 		if not _check(encounter.begin(w, 1) and is_instance_valid(encounter.npc) and encounter.npc.sprite is Sprite3D and encounter.npc.sprite.texture != null, "kira_native_composed_sprite"):
 			_finish(encounter)
 			return
+		var look: Dictionary = SVVCompanionTown._resolved_look(Intel.JOB)
+		var sprite: String = SVVCompanionTown._first_original_sprite(Intel.JOB)
+		_check(look.get("gender") == "f" and sprite == "ninja_f" and str(look.get("head_key", "")).begins_with("head_f_"), "kira_native_portrait_identity")
+		print("W45_NATIVE_QA KIRA_ART ", JSON.stringify({"sprite":sprite, "head":look.get("head_key", ""), "hair_color":look.get("hair_color", 0)}))
 		encounter.interact()
 		_check(encounter.phase == "waiting" and w.heroes.size() == 1, "kira_native_distant_meet_rejected")
 		w.player.global_position = encounter.point

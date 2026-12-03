@@ -329,7 +329,7 @@ def main():
                         "haneul_native_restart_disk", "haneul_native_wrong_pulse_snapshot_rejected", "haneul_native_restore_cancels_pulse", "haneul_native_restored_identity_hp",
                         "haneul_native_second_dodge", "haneul_native_third_dodge_spawns_foe", "haneul_native_real_spar_death", "haneul_native_final_report",
                         "haneul_native_completion_persistent", "haneul_native_completed_snapshot",
-                        "kira_native_composed_sprite", "kira_native_guest", "kira_native_hostile_interrupt", "kira_native_pause_reset",
+                        "kira_native_composed_sprite", "kira_native_portrait_identity", "kira_native_guest", "kira_native_hostile_interrupt", "kira_native_pause_reset",
                         "kira_native_three_caches", "kira_native_two_exact_targets", "kira_native_first_ambush_death",
                         "kira_native_separate_snapshot", "kira_native_stale_snapshot_rejected", "kira_native_only_missing_target",
                         "kira_native_final_ambush_death", "kira_native_report_persistent", "kira_native_completed_snapshot"]

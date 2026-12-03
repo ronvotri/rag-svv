@@ -15,6 +15,12 @@ to fit the generic sprites.
 | Riku | dark hair, hooded dark cloak | 7 (closest dark brown; black not exact) |
 | Mino | brown hair, brown cap, red scarf, cream shirt, pack | 3 |
 
+Kira uses portrait slot 9 in the approved atlas. The portrait shows a violet
+ponytail, face mask, violet scarf and dark outfit. Candidate uses the Ninja
+female sprite and requests the existing violet palette index; the native
+resolver checks the palette on the chosen head and falls back if absent.
+The scarf, mask and hairstyle silhouette remain to be matched visually.
+
 Apply only observed palette selections. Native headgear and outfit dyes must be
 chosen from actually rendered resources; no speculative key or unrelated body.
 Add clothing/hairstyle review sheets. Exact portrait likeness is still false.
