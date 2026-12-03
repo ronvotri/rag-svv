@@ -14,6 +14,10 @@ var weak_mark: WeakRef
 var weak_seconds := 0.0
 var weak_label: Label3D
 var last_defense := ""
+var recovery_elapsed := 0.0
+var supply_hold := 0.0
+var observed_downed: Dictionary = {}
+var recovery_labels: Array[Label3D] = []
 
 func arm(w: World, adapter: Node) -> void:
 	world = w
@@ -125,16 +129,17 @@ func incoming_damage(target: Variant, attacker: Variant, base: Variant) -> Varia
 	var candidates: Array = []
 	for hero in world.heroes:
 		var job := _job(hero)
-		if job not in ["swordsman","thief","mage"] or hero == target or not _available(job):
+		if job not in ["swordsman","thief","mage","doram"] or hero == target or not _available(job):
 			continue
 		var radius := 5.0 if job == "swordsman" else 6.0
 		if job == "mage" or hero.global_position.distance_to(target.global_position) <= radius:
 			candidates.append(job)
 	var weakened := weak_mark != null and weak_seconds > 0.0 and weak_mark.get_ref() == attacker
+	var pet_guard := target == world.player and _pet_near()
 	# A failed save must not grant an effect. If a rounded result would be
 	# unchanged, try the next available non-stacking effect instead.
 	while not candidates.is_empty():
-		var job := Rules.defensive_choice(target.hp,target.max_hp,float(base),candidates,weakened)
+		var job := Rules.defensive_choice(target.hp,target.max_hp,float(base),candidates,weakened,pet_guard)
 		if job.is_empty():
 			return base
 		var reduced: Variant = Rules.reduced_damage(base,job)
@@ -148,6 +153,91 @@ func incoming_damage(target: Variant, attacker: Variant, base: Variant) -> Varia
 			_clear_weak()
 		return reduced
 	return base
+
+# Same live ownership / appearance checks as W45 Pet.evidence, without
+# imposing that quest's Payon-only stage. The follower is not a combatant.
+func _pet_near() -> bool:
+	if not _allowed() or not _living(world.player):
+		return false
+	var id: String = Save.active_pet()
+	if id.is_empty() or not GameData.PETS.has(id) or not Save.has_pet(id) or world.player.pet_id != id or world.pet_id != id:
+		return false
+	var skin: String = str(world.player.pet_skin)
+	if skin.is_empty() or not GameData.PETS.has(skin) or not Save.has_pet(skin):
+		return false
+	var follower: RoVisual = world.pet
+	return is_instance_valid(follower) and not follower.is_queued_for_deletion() and follower.is_inside_tree() and follower.is_visible_in_tree() and follower.sprite is Sprite3D and follower.sprite.texture != null and follower.global_position.distance_to(world.player.global_position) <= 5.0
+
+func _near_friend(job: String, target: Player, radius: float) -> Player:
+	for hero in world.heroes:
+		if _job(hero) == job and hero != target and hero.global_position.distance_to(target.global_position) <= radius:
+			return hero
+	return null
+
+func _safe_player() -> bool:
+	if not _living(world.player):
+		return false
+	for enemy in world.enemies:
+		if _valid_enemy(enemy) and enemy.global_position.distance_to(world.player.global_position) <= 8.0:
+			return false
+	return true
+
+func _recovery_notice(target: Player, text: String) -> void:
+	var tag := Label3D.new()
+	tag.text = text
+	tag.modulate = Color("a9f5bb")
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.font_size = 25
+	tag.position = Vector3(0,2.6,0)
+	target.add_child(tag)
+	recovery_labels.append(tag)
+	var timer := get_tree().create_timer(1.5,false)
+	timer.timeout.connect(func():
+		if is_instance_valid(tag):
+			tag.queue_free()
+		recovery_labels.erase(tag)
+	)
+
+func _recover(job: String, target: Player, fraction: float) -> bool:
+	if not _living(target):
+		return false
+	var amount := Rules.recovery_amount(target.hp,target.max_hp,fraction)
+	if amount <= 0.0 or not _spend(job):
+		return false
+	target.hp = minf(target.max_hp,target.hp+amount)
+	_recovery_notice(target,("Mino" if job == "merchant" else "Nao") + " · +" + str(int(amount)) + " HP")
+	return true
+
+func _sample_recovery(elapsed: float) -> void:
+	if not OS.get_cmdline_user_args().has("--friend-recovery6-qa") or not _allowed():
+		supply_hold = 0.0
+		observed_downed.clear()
+		return
+	# Continuous eligibility: no waiting at full HP, then banking a heal.
+	var mino := _near_friend("merchant",world.player,5.0) if _living(world.player) else null
+	if is_instance_valid(mino) and _available("merchant") and _safe_player() and world.player.hp <= world.player.max_hp*0.60:
+		supply_hold += clampf(elapsed,0.0,0.25)
+		if Rules.supply_ready(world.player.hp,world.player.max_hp,supply_hold,mino.global_position.distance_to(world.player.global_position)):
+			if _recover("merchant",world.player,0.15):
+				supply_hold = 0.0
+	else:
+		supply_hold = 0.0
+	# Observe actual native downed->living transition; no revive_t writes.
+	# Use instance identities and the permanent party, never quest guests.
+	var still_downed: Dictionary = {}
+	for hero in world.heroes:
+		if not is_instance_valid(hero) or not hero is Player or hero.has_meta("svv_w45_guest_job"):
+			continue
+		if hero != world.player and (not hero.input is HeroInput.BotHero or not hero.has_meta("svv_bot_class")):
+			continue
+		var id: int = hero.get_instance_id()
+		if hero.downed and hero.hp <= 0.0:
+			still_downed[id] = true
+		elif observed_downed.has(id) and _living(hero):
+			var nao := _near_friend("novice",hero,6.0)
+			if is_instance_valid(nao) and Rules.recovery_ready(true,hero.downed,hero.hp,hero.max_hp,nao.global_position.distance_to(hero.global_position)):
+				_recover("novice",hero,0.15)
+	observed_downed = still_downed
 
 func _clear_weak() -> void:
 	if is_instance_valid(weak_label):
@@ -168,6 +258,10 @@ func _process(delta: float) -> void:
 		return
 	for job in cooldowns:
 		cooldowns[job] = maxf(0.0,float(cooldowns[job])-delta)
+	recovery_elapsed += delta
+	if recovery_elapsed >= 0.20:
+		_sample_recovery(recovery_elapsed)
+		recovery_elapsed = 0.0
 	if mark != null:
 		mark_seconds -= delta
 		if mark_seconds <= 0.0 or not _valid_enemy(mark.get_ref()):
@@ -183,6 +277,12 @@ func retire() -> void:
 	retired = true
 	_clear_mark()
 	_clear_weak()
+	observed_downed.clear()
+	supply_hold = 0.0
+	for tag in recovery_labels:
+		if is_instance_valid(tag):
+			tag.queue_free()
+	recovery_labels.clear()
 	if is_in_group("svv_w46_support6_adapter"):
 		remove_from_group("svv_w46_support6_adapter")
 	set_process(false)

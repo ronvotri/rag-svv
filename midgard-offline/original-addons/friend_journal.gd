@@ -272,7 +272,7 @@ static func detail_text(row: Dictionary, entries: Array) -> String:
 	if not support.is_empty():
 		text += "\n6 tim (QA): " + _safe(str(support["title"])) + (" · đủ tim\n" if support["ready"] else " · chưa đủ tim\n")
 		text += _safe(str(support["description"])) + "\nTối đa 2 lần mỗi trận, hồi 30 giây; tính năng thử nghiệm.\n"
-		if str(row["job"]) in ["swordsman","mage","thief"]:
+		if str(row["job"]) in ["swordsman","mage","thief","doram"]:
 			text += "Kỹ năng phòng thủ đang kiểm định API; chưa cộng dồn trên cùng một đòn.\n"
 	var story: Dictionary = row.get("story4", {})
 	if not story.is_empty():

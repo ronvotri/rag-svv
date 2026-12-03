@@ -46,6 +46,12 @@ func _run() -> void:
 	if not _check(Save._name == "profile_offline_test", "w46_disposable_profile"):
 		_finish()
 		return
+	if OS.get_cmdline_user_args().has("--friend-petguard6-qa"):
+		await _petguard_run()
+		return
+	if OS.get_cmdline_user_args().has("--friend-recovery6-qa"):
+		await _recovery_run()
+		return
 	if OS.get_cmdline_user_args().has("--friend-defense6-qa"):
 		await _defense_run()
 		return
@@ -349,4 +355,115 @@ func _defense_run() -> void:
 	Save.flush()
 	Save.load_profile()
 	_check(Support6.spent(_state(),1,"thief") == 1 and Support6.spent(_state(),1,"swordsman") == 1 and Support6.spent(_state(),1,"mage") == 1,"w46_defense_native_disk")
+	_finish()
+
+func _recovery_world(jobs: Array) -> World:
+	Save.set_setting("privacy_seen",true)
+	Save.set_setting("onboarded",true)
+	Save.set_setting(Quest.LEGACY_FRIENDS,jobs)
+	Save.set_setting("svv_offline_party",jobs)
+	var s := _state()
+	for job in jobs:
+		s["friends"][job]["points"] = 60
+	Save.set_setting(Quest.KEY,s)
+	Save.flush()
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await _wait(0.8)
+	w.enter_town("mage")
+	await _wait(0.5)
+	w.menus.auto_pick = true
+	var native_jobs: Array[String] = []
+	for job in jobs:
+		native_jobs.append("super_novice" if job == "novice" else job)
+	w.coop_classes.assign(native_jobs)
+	w.training = false
+	w.festival_mode = false
+	w.set_stage("prontera")
+	w.start_run("mage")
+	return w
+
+func _recovery_run() -> void:
+	var w := await _recovery_world(["acolyte","merchant","novice"])
+	var rt := await _runtime(w)
+	if not _check(is_instance_valid(rt) and rt.get("status") == "new" and is_instance_valid(rt.get("support6")),"w46_recovery_native_runtime"):
+		_finish()
+		return
+	var support: Node = rt.get("support6")
+	# Deterministic controlled conditions on real native heroes. No natural
+	# revival or five-second live combat claimed by this fixture.
+	support.set_process(false)
+	SVVAssistant.support_cooldown_seconds = 999.0
+	w.autopilot = false
+	for hero in w.heroes:
+		hero.hp = hero.max_hp
+		hero.global_position = w.player.global_position
+	var max_hp: float = w.player.max_hp
+	w.player.hp = max_hp*0.30
+	var before: float = w.player.hp
+	_check(SVVAssistant._try_support_heal(w) and is_equal_approx(w.player.hp-before,ceilf(max_hp*0.30)),"w46_recovery_native_mira")
+	for enemy in w.enemies:
+		if is_instance_valid(enemy) and enemy.global_position.distance_to(w.player.global_position) <= 12.0:
+			enemy.global_position += Vector3(35,0,0)
+	w.player.hp = max_hp*0.50
+	before = w.player.hp
+	for i in range(19):
+		support.call("_sample_recovery",0.25)
+	_check(w.player.hp == before and Support6.spent(_state(),1,"merchant") == 0,"w46_recovery_native_supply_wait")
+	support.call("_sample_recovery",0.25)
+	_check(is_equal_approx(w.player.hp-before,ceilf(max_hp*0.15)) and Support6.spent(_state(),1,"merchant") == 1,"w46_recovery_native_supply_heal")
+	var recipient: Player
+	for hero in w.heroes:
+		if hero != w.player and str(hero.get_meta("svv_bot_class","")) == "merchant":
+			recipient = hero
+			break
+	if not _check(is_instance_valid(recipient),"w46_recovery_native_recipient"):
+		_finish()
+		return
+	recipient.downed = true
+	recipient.hp = 0
+	support.call("_sample_recovery",0.25)
+	_check(recipient.downed and recipient.hp == 0 and Support6.spent(_state(),1,"novice") == 0,"w46_recovery_native_no_direct_revive")
+	# Controlled native downed->living state transition for the observer.
+	recipient.downed = false
+	recipient.hp = recipient.max_hp*0.20
+	before = recipient.hp
+	support.call("_sample_recovery",0.25)
+	_check(is_equal_approx(recipient.hp-before,ceilf(recipient.max_hp*0.15)) and Support6.spent(_state(),1,"novice") == 1,"w46_recovery_native_nao")
+	before = recipient.hp
+	support.call("_sample_recovery",0.25)
+	_check(recipient.hp == before and Support6.spent(_state(),1,"novice") == 1,"w46_recovery_native_no_repeat")
+	Save.flush()
+	Save.load_profile()
+	_check(Support6.spent(_state(),1,"acolyte") == 1 and Support6.spent(_state(),1,"merchant") == 1 and Support6.spent(_state(),1,"novice") == 1,"w46_recovery_native_disk")
+	_finish()
+
+func _petguard_run() -> void:
+	var id := ""
+	for candidate in GameData.PETS:
+		if GameData.MONSTERS.has(candidate) and RoAssets.has_sprite(str(candidate)):
+			id = str(candidate)
+			break
+	if not _check(not id.is_empty(),"w46_petguard_native_catalog"):
+		_finish()
+		return
+	Save.add_pet(id)
+	Save.set_active_pet(id)
+	Save.set_pet_skin(id)
+	Save.flush()
+	var w := await _recovery_world(["doram"])
+	var rt := await _runtime(w)
+	if not _check(is_instance_valid(rt) and rt.get("status") == "new" and is_instance_valid(rt.get("support6")),"w46_petguard_native_runtime"):
+		_finish()
+		return
+	var support: Node = rt.get("support6")
+	var deadline := Time.get_ticks_msec()+10000
+	while Time.get_ticks_msec()<deadline and not bool(support.call("_pet_near")):
+		await get_tree().process_frame
+	_check(bool(support.call("_pet_near")),"w46_petguard_native_follower")
+	Save.set_active_pet("")
+	_check(not bool(support.call("_pet_near")),"w46_petguard_native_deselect")
+	Save.set_active_pet(id)
+	Save.flush()
+	_check(Save.has_pet(id) and Save.active_pet() == id and Support6.spent(_state(),1,"doram") == 0,"w46_petguard_native_inventory")
 	_finish()

@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 PHASES = (
+    ('recovery6_start', ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-recovery6-qa']),
+    ('petguard6_start', ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-petguard6-qa']),
     ('defense6_start', ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-defense6-qa']),
     ('support6_start', ['--friend-party-bonds-qa', '--friend-support6-qa']),
     ('friendstory_suspend', ['--friend-party-bonds-qa', '--friend-story-qa']),
@@ -61,6 +63,8 @@ PHASES = (
 
 # Select related profiles together while keeping their saves isolated.
 QA_GROUPS = {
+    'recovery6': ('recovery6',),
+    'petguard6': ('petguard6',),
     'defense6': ('defense6',),
     'support6': ('support6',),
     'friendstory': ('friendstory',),
@@ -82,6 +86,8 @@ QA_GROUPS = {
 
 # These assertions are emitted by the selected group on the native client.
 REQUIRED_MARKERS = {
+    'recovery6': ('w46_recovery_native_runtime', 'w46_recovery_native_mira', 'w46_recovery_native_supply_wait', 'w46_recovery_native_supply_heal', 'w46_recovery_native_no_direct_revive', 'w46_recovery_native_nao', 'w46_recovery_native_no_repeat', 'w46_recovery_native_disk'),
+    'petguard6': ('w46_petguard_native_runtime', 'w46_petguard_native_follower', 'w46_petguard_native_deselect', 'w46_petguard_native_inventory'),
     'defense6': ('w46_defense_native_runtime', 'w46_defense_native_riku', 'w46_defense_native_alden', 'w46_defense_native_eira', 'w46_defense_native_no_stack', 'w46_defense_native_disk'),
     'support6': ('w46_support_native_runtime', 'w46_support_native_mira', 'w46_support_native_cooldown', 'w46_support_native_mark', 'w46_support_native_next_hit', 'w46_support_native_no_repeat', 'w46_support_native_disk'),
     'friendstory': ('w46_story_native_runtime_start', 'w46_story_native_ui', 'w46_story_native_mira_identity', 'w46_story_native_correct_map_prompt', 'w46_story_native_real_dialogue', 'w46_story_native_cancel_no_award', 'w46_story_native_choice_before_award', 'w46_story_native_button_award', 'w46_story_native_suspend', 'w46_story_native_resume', 'w46_story_native_runtime_resume', 'w46_story_native_restart_no_replay', 'w46_story_native_victory_separate'),
@@ -505,12 +511,14 @@ def main(argv=None):
             shutil.copyfile(fonts / "OFL.txt", project / "assets/ro/fonts/NotoSans-OFL.txt")
             load("patch-friend-encounter-wave45").install(project)
             load("patch-friend-journal-wave45").install(project)
-            if any(g in groups for g in ("partybond", "friendstory", "support6", "defense6")):
+            if any(g in groups for g in ("partybond", "friendstory", "support6", "defense6", "recovery6", "petguard6")):
                 load("patch-friend-party-wave46").install(project)
             if "defense6" in groups:
                 load("patch-friend-defense-wave46").install(project)
             if "support6" in groups or "defense6" in groups:
                 load("patch-friend-support-wave46").install(project)
+            elif "recovery6" in groups:
+                load("patch-friend-support-wave46").install(project, include_damage=False)
             env = os.environ.copy()
             for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
                 location = work / "qa-profile" / key.lower()
@@ -571,7 +579,7 @@ def main(argv=None):
                     scene = "friend_haneul_native_probe"
                 if phase.startswith(("kira_", "kiramanaged_")):
                     scene = "friend_kira_native_probe"
-                if phase.startswith(("partybond_", "friendstory_", "support6_", "defense6_")):
+                if phase.startswith(("partybond_", "friendstory_", "support6_", "defense6_", "recovery6_", "petguard6_")):
                     scene = "friend_party_native_probe"
                 result = run(["res://addons/svv_offline/qa/" + scene + ".tscn", "--",
                               "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)

@@ -13,6 +13,9 @@ const DATA := {
 	"swordsman":{"title":"Che chắn","description":"Alden đứng gần đồng đội và giảm 35% sát thương của một đòn quái gây ít nhất 15% HP tối đa."},
 	"mage":{"title":"Ấn suy yếu","description":"Eira đánh dấu quái vừa trúng đòn của mình; đòn kế tiếp của quái lên đồng đội trong 6 giây giảm 25% sát thương."},
 	"thief":{"title":"Lách đòn nguy hiểm","description":"Riku ở gần đồng đội và giảm 70% sát thương khi đòn quái có nguy cơ hạ gục hoặc khiến HP còn không quá 20%."},
+	"merchant":{"title":"Túi tiếp tế","description":"Sau 5 giây không có quái sống trong bán kính 8m, Mino ở gần hồi 15% HP tối đa cho người chơi đang còn không quá 60% HP. Không tiêu hao hay tạo vật phẩm."},
+	"novice":{"title":"Đứng dậy cùng nhau","description":"Khi một đồng đội ở gần Nao vừa hồi sinh bằng cơ chế gốc, Nao hồi thêm 15% HP tối đa. Không tự hồi sinh người đã gục."},
+	"doram":{"title":"Linh thú hộ vệ","description":"Lumi và Pet đang đồng hành ở gần người chơi: giảm 25% sát thương của đòn quái gây ít nhất 10% HP tối đa khi người chơi còn không quá 50% HP."},
 }
 
 static func _record(state: Dictionary, serial: int) -> Dictionary:
@@ -72,7 +75,7 @@ static func marked_damage(base: Variant) -> Variant:
 
 # One support effect per incoming hit. Priority: critical Riku, heavy Alden,
 # then Eira's enemy-specific seal. No guaranteed survival or full immunity.
-static func defensive_choice(hp: float, maximum: float, damage: float, nearby_jobs: Array, weakened: bool) -> String:
+static func defensive_choice(hp: float, maximum: float, damage: float, nearby_jobs: Array, weakened: bool, pet_guard: bool = false) -> String:
 	if not is_finite(hp) or not is_finite(maximum) or not is_finite(damage) or hp <= 0.0 or maximum <= 0.0 or hp > maximum or damage <= 0.0:
 		return ""
 	if nearby_jobs.has("thief") and damage >= maximum * 0.05 and (damage >= hp or (hp <= maximum * 0.45 and hp - damage <= maximum * 0.20)):
@@ -81,15 +84,29 @@ static func defensive_choice(hp: float, maximum: float, damage: float, nearby_jo
 		return "swordsman"
 	if nearby_jobs.has("mage") and weakened:
 		return "mage"
+	if nearby_jobs.has("doram") and pet_guard and hp <= maximum * 0.50 and damage >= maximum * 0.10:
+		return "doram"
 	return ""
 
 static func reduced_damage(base: Variant, job: String) -> Variant:
 	if not (base is int or base is float) or not is_finite(float(base)) or float(base) <= 0.0:
 		return base
-	var reduction: float = float({"swordsman":0.35,"mage":0.25,"thief":0.70}.get(job,0.0))
+	var reduction: float = float({"swordsman":0.35,"mage":0.25,"thief":0.70,"doram":0.25}.get(job,0.0))
 	if reduction <= 0.0:
 		return base
 	return mini(int(base), maxi(1, ceili(float(base) * (1.0 - reduction) - 0.000000001))) if base is int else minf(float(base), maxf(0.01, float(base) * (1.0 - reduction)))
+
+# Recovery helpers never revive or reward arbitrary health writes.
+static func recovery_amount(hp: float, maximum: float, fraction: float) -> float:
+	if not is_finite(hp) or not is_finite(maximum) or maximum <= 0.0 or hp <= 0.0 or hp >= maximum or not is_finite(fraction) or fraction <= 0.0 or fraction > 1.0:
+		return 0.0
+	return minf(maximum-hp, ceilf(maximum*fraction))
+
+static func supply_ready(hp: float, maximum: float, safe_seconds: float, distance: float) -> bool:
+	return is_finite(hp) and is_finite(maximum) and is_finite(safe_seconds) and is_finite(distance) and maximum > 0.0 and hp > 0.0 and hp <= maximum*0.60 and safe_seconds >= 5.0 and distance >= 0.0 and distance <= 5.0
+
+static func recovery_ready(was_downed: bool, now_downed: bool, hp: float, maximum: float, distance: float) -> bool:
+	return was_downed and not now_downed and is_finite(distance) and distance >= 0.0 and distance <= 6.0 and recovery_amount(hp,maximum,0.15) > 0.0
 
 static func journal_hint(state: Dictionary, job: String, recruited: bool) -> Dictionary:
 	if not recruited or not DATA.has(job) or not Bonds._valid(state) or Party._record(state).is_empty() or Bonds.profile(state,job).get("status") != "friend":

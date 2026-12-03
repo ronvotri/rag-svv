@@ -173,6 +173,7 @@ func _run() -> void:
 	_test_story4(native, assignments, profiles)
 	_test_support6(native, assignments, profiles)
 	_test_defense6(native, assignments, profiles)
+	_test_recovery6(native, assignments, profiles)
 	_test_elowen()
 	_test_scheduler(native, classes)
 	_eira_rules(native, classes)
@@ -2466,3 +2467,30 @@ func _test_defense6(native: Dictionary, assignments: Dictionary, profiles: Dicti
 	var loaded := Bonds.migrate(disk["settings"][Quest.KEY],jobs)
 	for job in jobs:
 		_check(Support6.spent(loaded,1,job) == 1 and Bonds.hearts(loaded,job) == 6,"w46_defense_persist_" + job)
+
+func _test_recovery6(native: Dictionary, assignments: Dictionary, profiles: Dictionary) -> void:
+	_check(Support6.supply_ready(60,100,5,5) and not Support6.supply_ready(61,100,5,5) and not Support6.supply_ready(60,100,4.99,5) and not Support6.supply_ready(60,100,5,5.01),"w46_recovery_supply_bounds")
+	_check(Support6.recovery_amount(30,100,0.15) == 15 and Support6.recovery_amount(98,100,0.15) == 2 and Support6.recovery_amount(0,100,0.15) == 0,"w46_recovery_capped_no_revive")
+	_check(Support6.recovery_ready(true,false,20,100,6) and not Support6.recovery_ready(false,false,20,100,6) and not Support6.recovery_ready(true,true,20,100,6) and not Support6.recovery_ready(true,false,20,100,6.01),"w46_recovery_actual_transition")
+	_check(Support6.defensive_choice(50,100,10,["doram"],false,true) == "doram" and Support6.defensive_choice(51,100,10,["doram"],false,true).is_empty() and Support6.defensive_choice(50,100,10,["doram"],false,false).is_empty(),"w46_petguard_threshold_and_pet")
+	_check(Support6.defensive_choice(30,100,20,["swordsman","mage","doram"],true,true) == "swordsman" and Support6.reduced_damage(100,"doram") == 75,"w46_petguard_no_stack")
+	var jobs := ["merchant","novice","doram"]
+	var s := Bonds.migrate({},jobs)
+	for job in jobs:
+		s["friends"][job]["points"] = 60
+	var p := {"settings":{"svv_offline_friends":jobs,"svv_offline_party":jobs,Quest.KEY:s},"zeny":45,"fixture_pet_inventory":{"example":true}}
+	var receipt := PartyBonds.plan_start(p,s,1,"prontera",jobs,native,true)
+	if not _check(receipt.get("ok",false),"w46_recovery_run"):
+		return
+	for job in jobs:
+		_check(Support6.available(receipt["state"],1,job,jobs,true),"w46_recovery_eligible_" + job)
+		var row := Journal.entry(job,profiles[job],job,receipt["state"],assignments,jobs,jobs,{},{},[])
+		_check(row["support6"]["ready"] and Journal.detail_text(row,[row]).contains(Support6.DATA[job]["title"]),"w46_recovery_journal_" + job)
+		receipt = Support6.plan_spend(receipt["profile"],receipt["state"],1,job,jobs)
+		if not _check(receipt.get("ok",false),"w46_recovery_spend_" + job):
+			return
+	var disk: Dictionary = JSON.parse_string(JSON.stringify(receipt["profile"]))
+	var loaded := Bonds.migrate(disk["settings"][Quest.KEY],jobs)
+	for job in jobs:
+		_check(Support6.spent(loaded,1,job) == 1 and Bonds.hearts(loaded,job) == 6,"w46_recovery_persist_" + job)
+	_check(disk["zeny"] == 45 and disk["fixture_pet_inventory"] == {"example":true} and disk["settings"]["svv_offline_party"] == jobs,"w46_recovery_no_inventory_mutation")

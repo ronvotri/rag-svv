@@ -1,0 +1,39 @@
+name: Wave 46 - recovery and pet support
+on:
+  push:
+    branches: [feature/wave46-friendship-bonds]
+    paths:
+      - '.github/workflows/wave46-recovery6.yml'
+      - 'midgard-offline/original-addons/friend_support6*.gd'
+      - 'midgard-offline/tools/patch-friend-support-wave46.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wave46-recovery6-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  recovery6:
+    if: github.ref == 'refs/heads/feature/wave46-friendship-bonds'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Retrieve hash-pinned original client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python midgard-offline/tools/fetch-build-input.py
+      - name: Test recovery independently of unverified damage hooks
+        run: python midgard-offline/review/run-friend-encounter-native-qa.py --group recovery6 --group petguard6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave46-recovery6-report
+          path: midgard-offline/work/wave45-native-qa-recovery6-petguard6.json
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,7 @@
+# W46-06C — Recovery and pet-linked support
+- Native support #1 (47193086209) FAILED before import: strict World.damage_enemy attribution contract did not match. No Elowen native effect proven. Preserve fail-closed check; dedicated pinned source signature/aggregate-count audit added. Native defense #1 and story regression pending at authoring.
+- Mino: nearby supply after 5s uninterrupted low HP/safety conditions; +15% max HP. No item creation or inventory costs. Nao: observe actual downed -> living transition and grant +15% max HP to a nearby ally; no forced revive or revive timer modifications.
+- Lumi: 25% mitigation candidate, only when actual owned selected visible pet follows player within 5m, Lumi nearby, player <=50% HP, damage >=10% max HP. Does not give pet invented HP or attacks. Incoming hook still blocked pending contract; native pet probe verifies follower and ownership gate only.
+- Shared two charges per NPC and 30s cooldown, committed before effect. Actual normal offline roster only; no charge or progress awarded for guest, raid, LAN, training. Defense effects non-stacking, Lumi last priority.
+- Separate recovery6/petguard6 QA group, heal-only patch independent of outgoing damage attribution. Controlled HP/transition tests are not natural combat/revival acceptance. Existing damage patch unchanged.
+- Eight NPC candidates now authored; three remain. Journal fixture checks new thresholds, persisted charges, no pet/item mutations. No production activation, Web deploy, release or real save.

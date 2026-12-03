@@ -53,14 +53,15 @@ func svv_w46_support_mark(enemy: Variant, source: Variant, before: float) -> voi
 		adapter.call("mark_after_hit", enemy, source, before)
 '''
 
-def install(project: Path):
+def install(project: Path, include_damage: bool = True):
     project = Path(project).resolve()
     if "work" not in project.parts or not (project / "project.godot").is_file():
         raise ValueError("W46 support requires disposable work project")
     main = project / "scripts/core/main.gd"
     assistant = project / "addons/svv_offline/offline_assistant.gd"
     # Compute both patches before writing either.
-    main_text = patch_damage(main.read_text(encoding="utf-8"))
+    main_text = patch_damage(main.read_text(encoding="utf-8")) if include_damage else None
     assistant_text = patch_heal(assistant.read_text(encoding="utf-8"))
-    main.write_text(main_text,encoding="utf-8",newline="\n")
+    if main_text is not None:
+        main.write_text(main_text,encoding="utf-8",newline="\n")
     assistant.write_text(assistant_text,encoding="utf-8",newline="\n")
