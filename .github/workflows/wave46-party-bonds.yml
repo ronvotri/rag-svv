@@ -1,0 +1,43 @@
+name: Wave 46 - Party friendship rules
+on:
+  push:
+    branches: [feature/wave46-friendship-bonds]
+    paths:
+      - '.github/workflows/wave46-party-bonds.yml'
+      - 'midgard-offline/original-addons/friend_bonds.gd'
+      - 'midgard-offline/original-addons/friend_party_bonds.gd'
+      - 'midgard-offline/original-addons/friend_encounter_catalog.gd'
+      - 'midgard-offline/original-addons/friend_mira_quest.gd'
+      - 'midgard-offline/review/*friend-bonds*'
+      - 'midgard-offline/review/*friend-party-bonds*'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wave46-party-bonds-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rules:
+    if: github.ref == 'refs/heads/feature/wave46-friendship-bonds'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Regression check W45 rules
+        run: python midgard-offline/review/run-friend-bonds-fixtures.py
+      - name: Test W46 Party award plans
+        run: python midgard-offline/review/run-friend-party-bonds-qa.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave46-party-bonds-qa
+          path: |
+            midgard-offline/work/wave45-friend-bonds-qa.json
+            midgard-offline/work/wave46-party-bonds-qa.json
+          if-no-files-found: ignore
+          retention-days: 7
