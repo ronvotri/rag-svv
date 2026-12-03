@@ -16,6 +16,8 @@ const Guard = preload("friend_quest_guard.gd")
 const Relic = preload("friend_riku_quest.gd")
 const Bounty = preload("friend_cole_quest.gd")
 const BountyClock = preload("friend_cole_clock.gd")
+const Trial = preload("friend_haneul_quest.gd")
+const Reaction = preload("friend_haneul_reaction.gd")
 var errors := 0
 var checks := 0
 var selected := ""
@@ -177,6 +179,7 @@ func _run() -> void:
 	_riku_rules(native,classes)
 	_riku_schedule_rules(native,classes)
 	_cole_rules(native,classes)
+	_haneul_rules(native,classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -1904,3 +1907,192 @@ func _cole_rules(native: Dictionary, classes: Dictionary) -> void:
 	malformed[Bounty.KEY]["claimed"] = ["cole_argos","cole_argos"]
 	_check(Bounty.record(malformed).is_empty(),"cole_duplicate_claim_invalid")
 	_check(not Bounty.plan(_schedule_profile(Bonds.fresh(),[],{Bounty.JOB:{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,Bounty.STAGE,true,stages,classes,monsters).get("ok",false),"cole_legacy_pending_preserved")
+
+
+func _haneul_evidence(serial: int, token: String, attempt: int) -> Dictionary:
+	return {"verified_native":true,"ordinary":true,"serial":serial,"stage":Trial.STAGE,"token":token,"attempt":attempt,
+		"guest_job":Trial.JOB,"guest_instance":91,"player_instance":90,"ring_instance":92,"ring_valid":true,
+		"player_alive":true,"guest_alive":true,"player_distance":0.5,"guest_distance":2.0}
+
+func _haneul_pulse(tracker, serial: int, attempt: int, safe: bool) -> Dictionary:
+	var receipt: Dictionary = {}
+	var player_at := Vector3(6.0 if safe else 3.0,0,0)
+	for tick in range(10):
+		receipt = tracker.sample(serial,attempt,Trial.STAGE,92,90,91,true,false,true,true,0.25,player_at,Vector3(2,0,0))
+	var e := _haneul_evidence(serial,Trial.DRILL_TOKEN,attempt)
+	e.merge(receipt,true)
+	return e
+
+func _haneul_rules(native: Dictionary, classes: Dictionary) -> void:
+	var stages := native.duplicate(true)
+	stages[Trial.STAGE]["spawns"] = ["freezer","heater","permeter","solider"]
+	var monsters := {"heater":{"hp":36,"mvp":false,"boss":""}}
+	_check(Trial.native_contract(stages,classes,monsters),"haneul_native_ordinary_heater_contract")
+	var bad := stages.duplicate(true)
+	bad[Trial.STAGE]["spawns"] = ["heater_fake"]
+	_check(not Trial.native_contract(bad,classes,monsters),"haneul_no_partial_spawn_id")
+	bad = monsters.duplicate(true)
+	bad["heater"]["mvp"] = true
+	_check(not Trial.native_contract(stages,classes,bad),"haneul_mvp_rejected")
+	bad = classes.duplicate(true)
+	bad.erase(Trial.JOB)
+	_check(not Trial.native_contract(stages,bad,monsters),"haneul_class_required")
+	_check(Bonds.JOB_RARITY[Trial.JOB] == "Rare","haneul_rare")
+	var tracker := Reaction.new()
+	var center := Vector3.ZERO
+	_check(not tracker.bind(1,1,92,90,91,center,Vector3(2,0,0),center),"haneul_start_inside_required")
+	_check(not tracker.bind(1,1,92,90,90,center,center,center),"haneul_distinct_hero_instances")
+	_check(tracker.bind(1,1,92,90,91,center,center,Vector3(2,0,0)),"haneul_tracker_binds_ring_heroes")
+	_check(tracker.sample(1,1,Trial.STAGE,92,90,91,true,true,true,true,60.0,center,center).is_empty() and tracker.elapsed == 0.0,"haneul_paused_clock_frozen")
+	_check(tracker.sample(1,1,Trial.STAGE,92,90,91,true,false,true,true,0.25,Vector3(6,0,0),center).is_empty(),"haneul_early_exit_not_yet_credit")
+	_check(tracker.sample(1,1,Trial.STAGE,93,90,91,true,false,true,true,0.25,center,center).is_empty() and not tracker.valid,"haneul_wrong_ring_invalidates")
+	tracker.bind(1,1,92,90,91,center,center,center)
+	_check(tracker.sample(1,1,Trial.STAGE,92,90,91,true,false,true,true,0.5,center,center).is_empty() and not tracker.valid,"haneul_discontinuous_clock_rejected")
+	tracker.bind(1,1,92,90,91,center,center,center)
+	_check(tracker.sample(1,1,Trial.STAGE,92,90,91,true,false,true,false,0.25,center,center).is_empty() and not tracker.valid,"haneul_downed_mentor_invalidates")
+	tracker.bind(1,1,92,90,91,center,center,center)
+	_check(tracker.sample(1,1,Trial.STAGE,92,90,91,true,false,true,true,0.25,center,Vector3(11,0,0)).is_empty() and not tracker.valid,"haneul_mentor_leash_required")
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	profile["materials"] = {"ordinary":6}
+	profile["settings"]["svv_offline_party"] = ["mage"]
+	var original := profile.duplicate(true)
+	var ctx := _schedule_context(stages,classes,Trial.STAGE)
+	ctx["enabled_jobs"] = [Trial.JOB]
+	ctx["monsters"] = monsters
+	_check(not Scheduler.assignments(state,profile,ctx).has(Trial.JOB),"haneul_scheduler_disabled_until_native")
+	var token: String = Trial.DRILL_TOKEN
+	var receipt := Trial.plan(profile,state,"begin_fixture",1,Trial.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false),"haneul_isolated_encounter"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var e := _haneul_evidence(1,token,1)
+	_check(not Trial.plan(profile,state,"arm",1,Trial.STAGE,true,stages,classes,monsters,token,e).get("ok",false),"haneul_no_drill_before_meet")
+	receipt = Trial.plan(profile,state,"meet",1,Trial.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false) and Bonds.hearts(receipt.state,Trial.JOB) == 1,"haneul_meet_not_recruit"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	bad = e.duplicate(true)
+	bad["player_distance"] = 1.51
+	_check(not Trial.plan(profile,state,"arm",1,Trial.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"haneul_arm_from_outside_rejected")
+	bad = e.duplicate(true)
+	bad["ring_instance"] = 0
+	_check(not Trial.plan(profile,state,"arm",1,Trial.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"haneul_no_physical_ring_no_arm")
+	bad = e.duplicate(true)
+	bad["guest_alive"] = false
+	_check(not Trial.plan(profile,state,"arm",1,Trial.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"haneul_downed_mentor_no_arm")
+	var before := profile.duplicate(true)
+	receipt = Trial.plan(profile,state,"arm",1,Trial.STAGE,true,stages,classes,monsters,token,e)
+	if not _check(receipt.get("ok",false) and Trial.record(receipt.state).pulse_id == "92" and Trial.record(receipt.state).dodges == 0,"haneul_arm_not_dodge_credit"):
+		return
+	_check(Quest.same(profile,before),"haneul_pure_transaction")
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Trial.plan(profile,state,"arm",1,Trial.STAGE,true,stages,classes,monsters,token,_haneul_evidence(1,token,2)).get("ok",false),"haneul_cannot_rearm_active_pulse")
+	e.merge({"clock_verified":true,"started_inside":true,"elapsed":2.49,"player_distance":6.0},true)
+	_check(not Trial.plan(profile,state,"pulse",1,Trial.STAGE,true,stages,classes,monsters,token,e).get("ok",false),"haneul_no_early_result")
+	tracker.bind(1,1,92,90,91,center,center,Vector3(2,0,0))
+	e = _haneul_pulse(tracker,1,1,false)
+	receipt = Trial.plan(profile,state,"pulse",1,Trial.STAGE,true,stages,classes,monsters,token,e)
+	if not _check(receipt.get("ok",false) and receipt.feedback == "dodge_retry" and Trial.record(receipt.state).dodges == 0 and Trial.record(receipt.state).pulse_id.is_empty(),"haneul_failed_dodge_retry"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Trial.plan(profile,state,"pulse",1,Trial.STAGE,true,stages,classes,monsters,token,e).get("ok",false),"haneul_pulse_replay_rejected")
+	receipt = Trial.plan(profile,state,"arm",1,Trial.STAGE,true,stages,classes,monsters,token,_haneul_evidence(1,token,2))
+	if not _check(receipt.get("ok",false),"haneul_retry_new_attempt"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	tracker.bind(1,2,92,90,91,center,center,Vector3(2,0,0))
+	e = _haneul_pulse(tracker,1,2,true)
+	bad = e.duplicate(true)
+	bad["ring_instance"] = 93
+	_check(not Trial.plan(profile,state,"pulse",1,Trial.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"haneul_wrong_ring_result_rejected")
+	bad = e.duplicate(true)
+	bad["attempt"] = 1
+	_check(not Trial.plan(profile,state,"pulse",1,Trial.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"haneul_stale_attempt_rejected")
+	bad = e.duplicate(true)
+	bad["clock_verified"] = false
+	_check(not Trial.plan(profile,state,"pulse",1,Trial.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"haneul_unverified_clock_rejected")
+	receipt = Trial.plan(profile,state,"pulse",1,Trial.STAGE,true,stages,classes,monsters,token,e)
+	if not _check(receipt.get("ok",false) and receipt.feedback == "dodge_pass" and Trial.record(receipt.state).dodges == 1,"haneul_first_dodge"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Trial.plan(profile,state,"arm",1,Trial.STAGE,true,stages,classes,monsters,token,_haneul_evidence(1,token,3))
+	if not _check(receipt.get("ok",false),"haneul_arm_before_abandon"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Trial.plan(profile,state,"abandon",1,Trial.STAGE,false,{},{},{})
+	if not _check(receipt.get("ok",false) and Trial.record(receipt.state).dodges == 1 and Trial.record(receipt.state).pulse_id.is_empty() and receipt.state.active_run.is_empty() and receipt.state.misses.is_empty(),"haneul_abandon_keeps_completed_drills_only"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Trial.plan(profile,state,"begin_fixture",2,Trial.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false),"haneul_reencounter"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Trial.plan(profile,state,"meet",2,Trial.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false) and Trial.record(receipt.state).dodges == 1,"haneul_remembers_training"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	for attempt in [4,5]:
+		receipt = Trial.plan(profile,state,"arm",2,Trial.STAGE,true,stages,classes,monsters,token,_haneul_evidence(2,token,attempt))
+		if not _check(receipt.get("ok",false),"haneul_arm_%d" % attempt):
+			return
+		profile = receipt.profile
+		state = receipt.state
+		tracker.bind(2,attempt,92,90,91,center,center,Vector3(2,0,0))
+		receipt = Trial.plan(profile,state,"pulse",2,Trial.STAGE,true,stages,classes,monsters,token,_haneul_pulse(tracker,2,attempt,true))
+		if not _check(receipt.get("ok",false),"haneul_dodge_%d" % attempt):
+			return
+		profile = receipt.profile
+		state = receipt.state
+	_check(Trial.objective(state) == "spar" and Trial.record(state).dodges == 3 and Bonds.hearts(state,Trial.JOB) == 1,"haneul_three_drills_unlock_spar")
+	e = _haneul_evidence(2,"haneul_report",5)
+	e.merge({"site_kind":"mentor","site_valid":true,"site_instance":91},true)
+	_check(not Trial.plan(profile,state,"report",2,Trial.STAGE,true,stages,classes,monsters,"haneul_report",e).get("ok",false),"haneul_no_recruit_before_spar")
+	var death := _haneul_evidence(2,Trial.FOE_TOKEN,5)
+	death.merge({"quest_spawn":true,"combat_death":true,"monster":Trial.FOE,"enemy_instance":93,"arena_valid":true},true)
+	bad = death.duplicate(true)
+	bad["quest_spawn"] = false
+	_check(not Trial.plan(profile,state,"spar",2,Trial.STAGE,true,stages,classes,monsters,Trial.FOE_TOKEN,bad).get("ok",false),"haneul_regular_heater_not_spar")
+	bad = death.duplicate(true)
+	bad["combat_death"] = false
+	_check(not Trial.plan(profile,state,"spar",2,Trial.STAGE,true,stages,classes,monsters,Trial.FOE_TOKEN,bad).get("ok",false),"haneul_despawn_no_credit")
+	bad = death.duplicate(true)
+	bad["guest_distance"] = 12.01
+	_check(not Trial.plan(profile,state,"spar",2,Trial.STAGE,true,stages,classes,monsters,Trial.FOE_TOKEN,bad).get("ok",false),"haneul_spar_outside_arena_rejected")
+	receipt = Trial.plan(profile,state,"spar",2,Trial.STAGE,true,stages,classes,monsters,Trial.FOE_TOKEN,death)
+	if not _check(receipt.get("ok",false) and Trial.objective(receipt.state) == "report" and Bonds.hearts(receipt.state,Trial.JOB) == 1,"haneul_spar_then_report"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var serialized: Variant = JSON.parse_string(JSON.stringify(state))
+	_check(serialized is Dictionary and Trial.record(serialized).sparred,"haneul_completed_spar_roundtrip")
+	_check(not Trial.plan(profile,state,"spar",2,Trial.STAGE,true,stages,classes,monsters,Trial.FOE_TOKEN,death).get("ok",false),"haneul_spar_replay_rejected")
+	bad = e.duplicate(true)
+	bad["player_distance"] = 3.01
+	_check(not Trial.plan(profile,state,"report",2,Trial.STAGE,true,stages,classes,monsters,"haneul_report",bad).get("ok",false),"haneul_report_requires_mentor_proximity")
+	var stale := state.duplicate(true)
+	stale["last_run_serial"] = 0
+	_check(not Trial.plan(profile,stale,"report",2,Trial.STAGE,true,stages,classes,monsters,"haneul_report",e).get("ok",false),"haneul_stale_state_rejected")
+	receipt = Trial.plan(profile,state,"report",2,Trial.STAGE,true,stages,classes,monsters,"haneul_report",e)
+	if not _check(receipt.get("ok",false) and Trial.objective(receipt.state) == "friend" and Bonds.hearts(receipt.state,Trial.JOB) == 2 and receipt.profile.settings[Quest.LEGACY_FRIENDS].count(Trial.JOB) == 1,"haneul_report_recruits_atomically"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(Quest.same(profile.materials,original.materials) and profile.settings.svv_offline_party == original.settings.svv_offline_party,"haneul_inventory_party_unchanged")
+	var row := Journal.entry(Trial.JOB,{"name":"Haneul","rarity":"Rare","role":"Võ sư"},"Võ sư",state,Catalog.resolve(stages),[Trial.JOB],[],{},{},[])
+	_check(row.action == "party" and row.hearts == 2 and row.detail.contains("Đã hoàn thành Thử thách võ đạo"),"haneul_completed_journal")
+	_check(not Trial.plan(profile,state,"report",2,Trial.STAGE,true,stages,classes,monsters,"haneul_report",e).get("ok",false),"haneul_final_report_no_replay")
+	bad = state.duplicate(true)
+	bad[Trial.KEY]["dodges"] = 2
+	_check(Trial.record(bad).is_empty(),"haneul_malformed_spar_record_rejected")
+	_check(not Trial.plan(_schedule_profile(Bonds.fresh(),[],{Trial.JOB:{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,Trial.STAGE,true,stages,classes,monsters).get("ok",false),"haneul_legacy_pending_preserved")

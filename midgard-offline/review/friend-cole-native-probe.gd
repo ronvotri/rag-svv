@@ -148,6 +148,11 @@ func _run() -> void:
 			_finish()
 			return
 		print("W45_NATIVE_QA COLE_MAP ",JSON.stringify({"native_unlocked":w.is_stage_unlocked(Bounty.STAGE),"fixture":true}))
+		var native_body: String = SVVCompanionTown._native_friend_body(Bounty.JOB)
+		var sprite_id: String = SVVCompanionTown._first_original_sprite(Bounty.JOB)
+		var look: Dictionary = SVVCompanionTown._resolved_look(Bounty.JOB)
+		print("W45_NATIVE_QA COLE_ART ",JSON.stringify({"body":native_body,"sprite":sprite_id,"head":look.get("head_key",""),"weapon":SVVCompanionTown._portrait_weapon(Bounty.JOB,look)}))
+		_check(not native_body.is_empty() and not sprite_id.is_empty() and RoAssets.has_sprite(sprite_id) and not look.is_empty(),"cole_native_exact_class_asset")
 		if not _check(encounter.begin(w,1,true) and is_instance_valid(encounter.npc) and encounter.npc.sprite is Sprite3D and encounter.npc.sprite.texture != null,"cole_native_composed_sprite"):
 			print("W45_NATIVE_QA REASON ",encounter.reason)
 			_finish()

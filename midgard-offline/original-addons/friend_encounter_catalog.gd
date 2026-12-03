@@ -21,9 +21,9 @@ const FRIEND_DATA := {
 	"mage": {"stage":"pay_cave","rumor":"Có ánh sáng phép thuật bất thường phát ra từ hang động.","encounter":"Giúp thuật sĩ sau thí nghiệm thất bại","quest_type":"item_monsters"},
 	"swordsman": {"stage":"orc","rumor":"Một vệ binh đang một mình cầm chân bầy Orc.","encounter":"Giữ phòng tuyến với vệ binh","quest_type":"defense_boss"},
 	"merchant": {"stage":"orc","rumor":"Hàng hóa của một thương đoàn bị thất lạc quanh làng Orc.","encounter":"Giúp thương nhân thu hồi hàng","quest_type":"escort_item"},
-	"thief": {"stage":"pyramid","rumor":"Có người đang tìm một bảo vật bị đánh rơi trong kim tự tháp.","encounter":"Cứu đạo tặc bị truy đuổi","quest_type":"rare_item_monsters"},
-	"gunslinger": {"stage":"mjolnir","rumor":"Tiếng súng vang lên trong hầm mỏ; một thợ săn đang truy đuổi mục tiêu.","encounter":"Hỗ trợ hợp đồng săn thưởng","quest_type":"item_mvp"},
-	"taekwon": {"stage":"turtle","rumor":"Một võ sư đến đảo để tìm đối thủ xứng tầm.","encounter":"Cùng vượt thử thách võ đạo","quest_type":"multi_map_challenge"},
+	"thief": {"stage":"pyramid","rumor":"Có người đang tìm một bảo vật bị đánh rơi trong kim tự tháp.","encounter":"Giải mã bia đá và tìm bảo vật","quest_type":"relic_puzzle"},
+	"gunslinger": {"stage":"mjolnir","rumor":"Tiếng súng vang lên trong hầm mỏ; một thợ săn đang truy đuổi mục tiêu.","encounter":"Hỗ trợ hợp đồng săn thưởng","quest_type":"timed_bounty"},
+	"taekwon": {"stage":"turtle","rumor":"Một võ sư đến đảo để tìm đối thủ xứng tầm.","encounter":"Cùng vượt thử thách võ đạo","quest_type":"martial_trials"},
 	"ninja": {"stage":"niflheim","rumor":"Một bóng người thoắt ẩn thoắt hiện giữa miền sương mù.","encounter":"Giải mã sự kiện bí mật","quest_type":"secret_item_mvp"},
 }
 

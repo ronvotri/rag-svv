@@ -308,7 +308,7 @@ def main():
                         "riku_native_guardian_spawned_after_seals", "riku_native_real_guardian_death", "riku_native_final_chest",
                         "riku_native_completion_persistent", "riku_native_completed_snapshot",
                         "riku_managed_native_selection", "riku_managed_save_bound_choice", "riku_managed_same_decision_resume", "riku_managed_completed_snapshot",
-                        "cole_native_actual_contract", "cole_native_composed_sprite", "cole_native_guest", "cole_native_first_selection",
+                        "cole_native_actual_contract", "cole_native_exact_class_asset", "cole_native_composed_sprite", "cole_native_guest", "cole_native_first_selection",
                         "cole_native_contact_binds_clock", "cole_native_real_first_death", "cole_native_first_claim", "cole_native_second_hunt_saved",
                         "cole_native_separate_snapshot", "cole_native_restart_disk", "cole_native_stale_snapshot_rejected",
                         "cole_native_cancel_unconfirmed_on_restore", "cole_native_refreshed_snapshot", "cole_native_restored_identity_hp",

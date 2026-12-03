@@ -70,3 +70,12 @@ func _native_contract_report() -> void:
 				found[id] = {"hp":mob.get("hp", mob.get("max_hp",0)), "boss":mob.get("boss",""), "mvp":mob.get("mvp",false)}
 		rows[sid] = {"map":st.get("map",""),"unlock":st.get("unlock",""),"spawn_type":typeof(raw),"spawn_monsters":found,"boss":st.get("boss","")}
 	print("W45_LOAD_PROBE CLASS_CONTRACT ", JSON.stringify({"native_job":"super_novice","body":body,"body_sprite":not body.is_empty() and RoAssets.has_sprite(body),"female_sprite":not body.is_empty() and RoAssets.has_sprite(body+"_f"),"weapon":sn.get("weapon",""),"maps":rows}))
+	var remaining: Dictionary = {}
+	for job in ["gunslinger","taekwon","ninja"]:
+		var def: Dictionary = GameData.CLASSES.get(job,{})
+		var native_body: String = str(def.get("body",""))
+		var weapon: String = str(def.get("weapon",""))
+		var look: Dictionary = SVVCompanionTown._resolved_look(job)
+		var sprite_id: String = SVVCompanionTown._first_original_sprite(job)
+		remaining[job] = {"class_present":GameData.CLASSES.has(job),"body":native_body,"body_sprite":not native_body.is_empty() and RoAssets.has_sprite(native_body),"female_sprite":not native_body.is_empty() and RoAssets.has_sprite(native_body+"_f"),"weapon":weapon,"weapon_sprite":not weapon.is_empty() and RoAssets.has_sprite(weapon),"head":look.get("head_key",""),"selected_sprite":sprite_id}
+	print("W45_LOAD_PROBE REMAINING_ART ",JSON.stringify(remaining))

@@ -12,10 +12,11 @@ const SPRITE_CANDIDATES := {
 	"archer": ["archer_f"],
 	"thief": ["thief", "thief_m"],
 	"merchant": ["merchant", "merchant_m"],
-	# Never substitute Super Novice for Nao: a valid source asset is not
-	# automatically a correct visual match for the basic Novice job.
-	# A missing Novice remains visibly unverified during QA, not silently faked.
-	"novice": [], # Resolved from actual native Super Novice class body.
+	# Resolve actual class body fields for these verified native classes.
+	# Never substitute another profession to hide a missing asset.
+	"novice": [],
+	"gunslinger": [],
+	"taekwon": [],
 }
 # Character profiles can be authored now, independently of physical placement.
 # JOBS above includes three experimental Prontera placements for visual QA.
@@ -351,16 +352,16 @@ func _portrait_extras(job: String) -> Array:
 
 
 func _native_friend_body(job: String) -> String:
-	if job != "novice":
+	if not job in ["novice", "gunslinger", "taekwon"]:
 		return job
-	# Source audit 46904829664: native class key is super_novice.
-	# Resolve its real body field; never guess a different profession.
-	var definition: Variant = GameData.CLASSES.get("super_novice", {})
+	# Resolve these classes from the actual engine definition.
+	var native_id: String = "super_novice" if job == "novice" else job
+	var definition: Variant = GameData.CLASSES.get(native_id, {})
 	return str(definition.get("body", "")) if definition is Dictionary else ""
 
 
 func _first_original_sprite(job: String) -> String:
-	if job == "novice":
+	if job in ["novice", "gunslinger", "taekwon"]:
 		var body: String = _native_friend_body(job)
 		var look: Dictionary = _resolved_look(job)
 		if body.is_empty() or look.is_empty():
