@@ -26,7 +26,8 @@ def transform(source):
                           'const JournalResearch = preload("res://addons/svv_offline/friend_eira_quest.gd")\n'
                           'const JournalRescue = preload("res://addons/svv_offline/friend_lumi_quest.gd")\n'
                           'const JournalDefense = preload("res://addons/svv_offline/friend_alden_quest.gd")\n'
-                          'const JournalCargo = preload("res://addons/svv_offline/friend_mino_quest.gd")\n')
+                          'const JournalCargo = preload("res://addons/svv_offline/friend_mino_quest.gd")\n'
+                          'const JournalRelic = preload("res://addons/svv_offline/friend_riku_quest.gd")\n')
     source = replace_once(source, 'title.text = "Bằng hữu Midgard"', 'title.text = "Sổ tay Bạn bè"')
     source = replace_once(source, 'roster_heading.text = "Cư dân Midgard · chọn NPC để xem nhiệm vụ"',
                           'roster_heading.text = "Cư dân Midgard · nơi gặp và tình bạn"')
@@ -160,6 +161,8 @@ func _journal_rows() -> Array[Dictionary]:
 			enabled.append("swordsman")
 		if JournalCargo.native_contract(GameData.STAGES,GameData.CLASSES) and not SVVCompanionTown._first_original_sprite("merchant").is_empty():
 			enabled.append("merchant")
+		if JournalRelic.native_contract(GameData.STAGES,GameData.CLASSES,GameData.MONSTERS) and not SVVCompanionTown._first_original_sprite("thief").is_empty():
+			enabled.append("thief")
 	var rows: Array[Dictionary] = []
 	available_ids = Journal.roster_ids(GameData.CLASSES, FRIEND_PROFILES, unlocked, quests)
 	for job in available_ids:
@@ -389,7 +392,7 @@ def install(project):
     previewed = transform_preview(preview.read_text(encoding="utf-8"))
     world_selector = project / "scripts/ui/world_select.gd"
     world_selected = transform_world_selector(world_selector.read_text(encoding="utf-8"))
-    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_journal", "friend_elowen_quest", "friend_eira_quest", "friend_lumi_quest", "friend_nao_quest", "friend_alden_quest", "friend_mino_quest", "friend_riku_quest"):
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_journal", "friend_elowen_quest", "friend_eira_quest", "friend_lumi_quest", "friend_nao_quest", "friend_alden_quest", "friend_mino_quest", "friend_riku_quest", "friend_cole_quest"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     assistant.write_text(changed, encoding="utf-8", newline="\n")
     menus.write_text(prepared, encoding="utf-8", newline="\n")

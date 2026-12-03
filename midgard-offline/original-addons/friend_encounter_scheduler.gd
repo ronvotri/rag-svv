@@ -12,7 +12,8 @@ const Rescue = preload("friend_lumi_quest.gd")
 const Escort = preload("friend_nao_quest.gd")
 const Defense = preload("friend_alden_quest.gd")
 const Cargo = preload("friend_mino_quest.gd")
-const IMPLEMENTED := ["acolyte", "archer", "mage", "doram", "novice", "swordsman", "merchant"]
+const Relic = preload("friend_riku_quest.gd")
+const IMPLEMENTED := ["acolyte", "archer", "mage", "doram", "novice", "swordsman", "merchant", "thief"]
 const OLD_QUESTS := "svv_friend_quests"
 
 static func _state(profile: Dictionary) -> Dictionary:
@@ -106,6 +107,12 @@ static func assignments(state: Dictionary, profile: Dictionary, context: Diction
 			if cargo.is_empty() or cargo.get("delivered",false) or (row.get("status") == "quest" and not state.has(Cargo.KEY)) or not Cargo.native_contract(context["stages"],classes):
 				continue
 			result[job] = Cargo.STAGE
+		elif job == Relic.JOB:
+			var monsters: Variant = context.get("monsters",{})
+			var relic := Relic.record(state)
+			if not monsters is Dictionary or not Relic.native_contract(context["stages"],classes,monsters) or relic.is_empty() or relic.get("delivered",false) or (row.get("status") == "quest" and not state.has(Relic.KEY)):
+				continue
+			result[job] = Relic.STAGE
 	return result
 
 static func _receipt(profile: Dictionary, state: Dictionary, decision: Dictionary, status: String, changed: bool) -> Dictionary:
@@ -193,6 +200,11 @@ static func plan_start(profile: Dictionary, expected: Dictionary, serial: int, c
 		if cargo.is_empty() or cargo.get("delivered",false):
 			return Mira.reject("invalid_cargo")
 		state[Cargo.KEY] = cargo
+	elif job == Relic.JOB:
+		var relic := Relic.record(state)
+		if relic.is_empty() or relic.get("delivered",false):
+			return Mira.reject("invalid_relic")
+		state[Relic.KEY] = relic
 	state["active_run"]["scheduler_version"] = 1
 	var decision := {"version":1, "serial":serial, "stage":stage, "job":job}
 	state[KEY] = decision
@@ -215,6 +227,8 @@ static func plan_finish(profile: Dictionary, expected: Dictionary, serial: int, 
 		finished = Defense.finish_attempt(state,serial,stage,verified_clear)
 	elif job == Cargo.JOB:
 		finished = Cargo.finish_attempt(state,serial,stage,verified_clear)
+	elif job == Relic.JOB:
+		finished = Relic.finish_attempt(state,serial,stage,verified_clear)
 	else:
 		finished = Bonds.finish_run(state,serial,verified_clear)
 	if not finished:
@@ -263,6 +277,9 @@ static func settle_start(save: Node, expected: Dictionary, serial: int, context:
 		if eligible.has(Escort.JOB) and not eligible.has(Mira.JOB):
 			roll = 0
 			pick = 0
+	if args.has("--riku-managed-fixture") and args.has("--riku-native-qa") and args.has("--friend-encounter-qa") and context.get("stage") == Relic.STAGE and assignments(expected,before,context).has(Relic.JOB):
+		roll = 0
+		pick = 0
 	return _commit(save, plan_start(before, expected, serial, context, roll, pick), before)
 
 static func settle_finish(save: Node, expected: Dictionary, serial: int, stage: String, verified_clear: bool) -> Dictionary:

@@ -261,9 +261,12 @@ static func detail(state: Dictionary) -> String:
 # Native disposable checkpoint transaction and exact progress snapshot.
 static func settle(save: Node, expected: Dictionary, event: String, serial: int, stage: String, eligible: bool, stages: Dictionary, classes: Dictionary, monsters: Dictionary, token: String = "", evidence: Dictionary = {}) -> Dictionary:
 	var args := OS.get_cmdline_user_args()
-	var direct: bool = args.has("--riku-native-qa") and args.has("--riku-direct-map-fixture") and args.has("--friend-encounter-qa") and not args.has("--friend-schedule-qa")
-	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not args.has("--offline-test") or not direct:
+	var managed: bool = args.has("--friend-schedule-qa") and args.has("--friend-encounter-qa")
+	var direct: bool = args.has("--riku-native-qa") and args.has("--riku-direct-map-fixture") and args.has("--friend-encounter-qa") and not managed
+	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not args.has("--offline-test") or not (direct or managed):
 		return Mira.reject("isolated_riku_profile_required")
+	if managed and (event in ["begin_fixture","abandon"] or not active(expected,serial,stage,false) or expected["active_run"].get("scheduler_version") != 1):
+		return Mira.reject("managed_scheduler_owns_run")
 	var importer: Node = save.get_node_or_null("/root/SVVSaveManager")
 	if is_instance_valid(importer) and importer.get("import_in_progress") == true:
 		return Mira.reject("import_in_progress")

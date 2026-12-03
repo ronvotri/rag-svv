@@ -14,6 +14,8 @@ const DefenseTracker = preload("friend_alden_defense_tracker.gd")
 const Cargo = preload("friend_mino_quest.gd")
 const Guard = preload("friend_quest_guard.gd")
 const Relic = preload("friend_riku_quest.gd")
+const Bounty = preload("friend_cole_quest.gd")
+const BountyClock = preload("friend_cole_clock.gd")
 var errors := 0
 var checks := 0
 var selected := ""
@@ -173,6 +175,8 @@ func _run() -> void:
 	_guard_rules()
 	_orc_schedule_rules(native,classes)
 	_riku_rules(native,classes)
+	_riku_schedule_rules(native,classes)
+	_cole_rules(native,classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -1497,7 +1501,19 @@ func _riku_rules(native: Dictionary, classes: Dictionary) -> void:
 	var ctx := _schedule_context(stages,classes,Relic.STAGE)
 	ctx["enabled_jobs"] = [Relic.JOB]
 	ctx["monsters"] = monsters
-	_check(not Scheduler.assignments(state,profile,ctx).has(Relic.JOB),"riku_scheduler_disabled_until_native_qa")
+	_check(Scheduler.assignments(state,profile,ctx) == {Relic.JOB:Relic.STAGE},"riku_scheduler_verified_native_contract")
+	var ctx_missing := ctx.duplicate(true)
+	ctx_missing["monsters"] = {}
+	_check(not Scheduler.assignments(state,profile,ctx_missing).has(Relic.JOB),"riku_scheduler_missing_guardian_rejected")
+	var chance := 0
+	for roll in range(100):
+		var draw := Scheduler.plan_start(profile,state,1,ctx,roll,0)
+		if draw.get("ok",false) and draw.decision.job == Relic.JOB:
+			chance += 1
+	_check(chance == 20,"riku_scheduler_normal_twenty_percent")
+	var locked := ctx.duplicate(true)
+	locked["unlocked"] = false
+	_check(not Scheduler.plan_start(profile,state,1,locked,0,0).get("ok",false),"riku_scheduler_locked_map_rejected")
 	var receipt := Relic.plan(profile,state,"begin_fixture",1,Relic.STAGE,true,stages,classes,monsters)
 	if not _check(receipt.get("ok",false),"riku_isolated_encounter"):
 		return
@@ -1657,3 +1673,224 @@ func _riku_rules(native: Dictionary, classes: Dictionary) -> void:
 	broken[Relic.KEY]["guardian_defeated"] = false
 	_check(Relic.record(broken).is_empty(),"riku_delivery_without_guardian_invalid")
 	_check(not Relic.plan(_schedule_profile(Bonds.fresh(),[],{Relic.JOB:{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,Relic.STAGE,true,stages,classes,monsters).get("ok",false),"riku_old_pending_quest_preserved")
+
+
+func _riku_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
+	var stages := native.duplicate(true)
+	stages["pyramid"]["spawns"] = ["minorous"]
+	var monsters := {"minorous":{"hp":46,"mvp":false,"boss":""}}
+	var ctx := _schedule_context(stages,classes,Relic.STAGE)
+	ctx["enabled_jobs"] = [Relic.JOB]
+	ctx["monsters"] = monsters
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	var receipt := Scheduler.plan_start(profile,state,1,ctx,0,0)
+	if not _check(receipt.get("ok",false) and receipt.decision.job == Relic.JOB and receipt.state.active_run.scheduler_version == 1 and receipt.state.has(Relic.KEY),"riku_scheduler_durable_choice"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var resumed := Scheduler.plan_start(profile,state,1,ctx,99,9)
+	_check(resumed.get("status") == "existing" and resumed.decision == receipt.decision,"riku_scheduler_no_reroll")
+	receipt = Relic.plan(profile,state,"meet",1,Relic.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false),"riku_scheduler_adopt_choice"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	for token in Relic.CLUES:
+		receipt = Relic.plan(profile,state,"clue",1,Relic.STAGE,true,stages,classes,monsters,token,_riku_site(1,token,"tablet"))
+		if not _check(receipt.get("ok",false),"riku_scheduler_read_" + token):
+			return
+		profile = receipt.profile
+		state = receipt.state
+	var seal: String = Relic.ORDER[0]
+	receipt = Relic.plan(profile,state,"seal",1,Relic.STAGE,true,stages,classes,monsters,seal,_riku_site(1,seal,"seal"))
+	if not _check(receipt.get("ok",false),"riku_scheduler_partial_seal"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Scheduler.plan_finish(profile,state,1,Relic.STAGE,false)
+	_check(receipt.get("ok",false) and Relic.record(receipt.state).prefix.is_empty() and Relic.known_clues(receipt.state).size() == 3 and receipt.state.active_run.is_empty() and receipt.state.misses.is_empty(),"riku_scheduler_abandon_preserves_only_milestones")
+
+
+func _cole_evidence(serial: int, token: String, attempt: int, enemy: int = 81) -> Dictionary:
+	return {"verified_native":true,"ordinary":true,"serial":serial,"stage":Bounty.STAGE,"token":token,"attempt":attempt,
+		"guest_job":Bounty.JOB,"guest_instance":80,"site_kind":"cole","site_valid":true,"site_instance":80,
+		"player_alive":true,"guest_alive":true,"player_distance":1.0,"guest_distance":1.0,
+		"quest_spawn":true,"monster":Bounty.CONTRACTS[token],"enemy_instance":enemy,"enemy_alive":true,
+		"clock_verified":true,"elapsed":0.0,"combat_death":false}
+
+func _cole_rules(native: Dictionary, classes: Dictionary) -> void:
+	var stages := native.duplicate(true)
+	stages["mjolnir"]["spawns"] = ["argos","iron_fist","skel_worker","hornet","steel_chocho"]
+	var monsters := {"argos":{"hp":44},"iron_fist":{"hp":40},"skel_worker":{"hp":36},"hornet":{"hp":22}}
+	_check(Bounty.native_contract(stages,classes,monsters),"cole_three_ordinary_native_species")
+	var bad := stages.duplicate(true)
+	bad["mjolnir"]["spawns"] = ["argos_fake","iron_fist","skel_worker"]
+	_check(not Bounty.native_contract(bad,classes,monsters),"cole_exact_spawn_ids")
+	bad = monsters.duplicate(true)
+	bad["argos"]["mvp"] = true
+	_check(not Bounty.native_contract(stages,classes,bad),"cole_mvp_not_valid_quarry")
+	bad = classes.duplicate(true)
+	bad.erase(Bounty.JOB)
+	_check(not Bounty.native_contract(stages,bad,monsters),"cole_missing_class_rejected")
+	_check(Bonds.JOB_RARITY[Bounty.JOB] == "Rare" and Bonds.BASE_CHANCE["Rare"] == 8,"cole_rare_eight_percent_design")
+	var clock := BountyClock.new()
+	_check(not clock.bind(1,1,"bad",80,81),"cole_clock_invalid_contract")
+	_check(clock.bind(1,1,"cole_argos",80,81),"cole_clock_bind_identity")
+	for i in range(20):
+		clock.sample(1,1,"cole_argos",Bounty.STAGE,80,81,true,false,0.25)
+	_check(is_equal_approx(clock.elapsed,5.0),"cole_clock_active_simulation")
+	var paused := clock.sample(1,1,"cole_argos",Bounty.STAGE,80,81,true,true,120.0)
+	_check(paused.get("clock_verified",false) and is_equal_approx(float(paused.get("elapsed",-1)),5.0),"cole_clock_pause_no_progress")
+	_check(clock.sample(1,1,"cole_argos",Bounty.STAGE,80,82,true,false,0.1).is_empty() and not clock.valid,"cole_clock_wrong_enemy_invalidates")
+	_check(clock.sample(1,1,"cole_argos",Bounty.STAGE,80,81,true,false,0.1).is_empty(),"cole_clock_invalid_cannot_resume")
+	clock.bind(1,1,"cole_argos",80,81)
+	_check(clock.sample(1,1,"cole_argos",Bounty.STAGE,80,81,true,false,1.0).is_empty(),"cole_clock_discontinuous_delta_rejected")
+	clock.bind(1,1,"cole_argos",80,81)
+	_check(clock.sample(1,1,"cole_argos","orc",80,81,true,false,0.1).is_empty(),"cole_clock_wrong_map")
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	profile["materials"] = {"ordinary_proof":5}
+	profile["settings"]["svv_offline_party"] = ["mage"]
+	var original := profile.duplicate(true)
+	var ctx := _schedule_context(stages,classes,Bounty.STAGE)
+	ctx["enabled_jobs"] = [Bounty.JOB]
+	ctx["monsters"] = monsters
+	_check(not Scheduler.assignments(state,profile,ctx).has(Bounty.JOB),"cole_scheduler_disabled_until_native_qa")
+	var token := "cole_argos"
+	var receipt := Bounty.plan(profile,state,"begin_fixture",1,Bounty.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false),"cole_encounter_selected"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Bounty.plan(profile,state,"select",1,Bounty.STAGE,true,stages,classes,monsters,token,_cole_evidence(1,token,1)).get("ok",false),"cole_no_contract_before_meet")
+	receipt = Bounty.plan(profile,state,"meet",1,Bounty.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false) and Bonds.hearts(receipt.state,Bounty.JOB) == 1 and Bounty.available(receipt.state).size() == 3,"cole_meet_three_choices"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var evidence := _cole_evidence(1,token,1)
+	bad = evidence.duplicate(true)
+	bad["site_instance"] = 82
+	_check(not Bounty.plan(profile,state,"select",1,Bounty.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"cole_no_remote_board_grant")
+	bad = evidence.duplicate(true)
+	bad["player_distance"] = 3.01
+	_check(not Bounty.plan(profile,state,"select",1,Bounty.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"cole_distant_selection")
+	var before := profile.duplicate(true)
+	receipt = Bounty.plan(profile,state,"select",1,Bounty.STAGE,true,stages,classes,monsters,token,evidence)
+	if not _check(receipt.get("ok",false) and Bounty.record(receipt.state).phase == "tracking" and Bounty.available(receipt.state).is_empty(),"cole_choose_one_contract"):
+		return
+	_check(Quest.same(before,profile),"cole_transaction_no_mutation")
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Bounty.plan(profile,state,"select",1,Bounty.STAGE,true,stages,classes,monsters,"cole_iron_fist",_cole_evidence(1,"cole_iron_fist",2)).get("ok",false),"cole_cannot_stack_contracts")
+	bad = evidence.duplicate(true)
+	bad["combat_death"] = true
+	_check(not Bounty.plan(profile,state,"kill",1,Bounty.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"cole_no_kill_before_contact")
+	bad = evidence.duplicate(true)
+	bad["player_distance"] = 8.01
+	_check(not Bounty.plan(profile,state,"contact",1,Bounty.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"cole_distant_contact_rejected")
+	bad = evidence.duplicate(true)
+	bad["quest_spawn"] = false
+	_check(not Bounty.plan(profile,state,"contact",1,Bounty.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"cole_ordinary_monster_not_quarry")
+	receipt = Bounty.plan(profile,state,"contact",1,Bounty.STAGE,true,stages,classes,monsters,token,evidence)
+	if not _check(receipt.get("ok",false) and Bounty.record(receipt.state).phase == "hunt" and Bounty.record(receipt.state).enemy_id == "81","cole_contact_binds_exact_quarry"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Bounty.plan(profile,state,"contact",1,Bounty.STAGE,true,stages,classes,monsters,token,evidence).get("ok",false),"cole_contact_cannot_reset_timer")
+	evidence["combat_death"] = true
+	evidence["enemy_alive"] = false
+	evidence["elapsed"] = 42.0
+	bad = evidence.duplicate(true)
+	bad["enemy_instance"] = 82
+	_check(not Bounty.plan(profile,state,"kill",1,Bounty.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"cole_same_species_other_instance_no_credit")
+	bad = evidence.duplicate(true)
+	bad["attempt"] = 2
+	_check(not Bounty.plan(profile,state,"kill",1,Bounty.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"cole_stale_attempt_no_credit")
+	bad = evidence.duplicate(true)
+	bad["clock_verified"] = false
+	_check(not Bounty.plan(profile,state,"kill",1,Bounty.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"cole_unverified_clock_no_credit")
+	bad = evidence.duplicate(true)
+	bad["elapsed"] = 45.01
+	_check(not Bounty.plan(profile,state,"kill",1,Bounty.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"cole_late_kill_no_credit")
+	bad = evidence.duplicate(true)
+	bad["guest_alive"] = false
+	_check(not Bounty.plan(profile,state,"kill",1,Bounty.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"cole_downed_guest_no_credit")
+	bad = evidence.duplicate(true)
+	bad["guest_distance"] = 12.01
+	_check(not Bounty.plan(profile,state,"kill",1,Bounty.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"cole_distant_guest_no_credit")
+	_check(not Bounty.plan(profile,state,"expire",1,Bounty.STAGE,true,stages,classes,monsters,token,evidence).get("ok",false),"cole_no_early_expiration")
+	receipt = Bounty.plan(profile,state,"kill",1,Bounty.STAGE,true,stages,classes,monsters,token,evidence)
+	if not _check(receipt.get("ok",false) and Bounty.record(receipt.state).phase == "proof" and Bounty.record(receipt.state).claimed.is_empty(),"cole_death_earns_unclaimed_proof"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Bounty.plan(profile,state,"kill",1,Bounty.STAGE,true,stages,classes,monsters,token,evidence).get("ok",false),"cole_death_replay_rejected")
+	bad = _cole_evidence(1,token,1)
+	bad["player_distance"] = 4.0
+	_check(not Bounty.plan(profile,state,"claim",1,Bounty.STAGE,true,stages,classes,monsters,token,bad).get("ok",false),"cole_must_return_to_guest")
+	receipt = Bounty.plan(profile,state,"claim",1,Bounty.STAGE,true,stages,classes,monsters,token,_cole_evidence(1,token,1))
+	if not _check(receipt.get("ok",false) and Bounty.record(receipt.state).claimed == [token] and Bonds.hearts(receipt.state,Bounty.JOB) == 1 and Bounty.available(receipt.state).size() == 2,"cole_first_contract_confirmed_not_friend"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Bounty.plan(profile,state,"select",1,Bounty.STAGE,true,stages,classes,monsters,token,_cole_evidence(1,token,2)).get("ok",false),"cole_no_repeat_completed_contract")
+	token = "cole_iron_fist"
+	receipt = Bounty.plan(profile,state,"select",1,Bounty.STAGE,true,stages,classes,monsters,token,_cole_evidence(1,token,2,82))
+	if not _check(receipt.get("ok",false),"cole_select_second"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Bounty.plan(profile,state,"contact",1,Bounty.STAGE,true,stages,classes,monsters,token,_cole_evidence(1,token,2,82))
+	if not _check(receipt.get("ok",false),"cole_second_contact"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	evidence = _cole_evidence(1,token,2,82)
+	evidence["elapsed"] = 45.25
+	receipt = Bounty.plan(profile,state,"expire",1,Bounty.STAGE,true,stages,classes,monsters,token,evidence)
+	if not _check(receipt.get("ok",false) and Bounty.record(receipt.state).claimed == ["cole_argos"] and Bounty.record(receipt.state).phase == "idle" and receipt.state.active_run.is_empty() and receipt.state.misses.is_empty(),"cole_expiry_retires_unfinished_only"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Bounty.plan(profile,state,"begin_fixture",2,Bounty.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false),"cole_reencounter"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Bounty.plan(profile,state,"meet",2,Bounty.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false) and Bounty.available(receipt.state).size() == 2,"cole_can_choose_alternative"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	token = "cole_skel_worker"
+	evidence = _cole_evidence(2,token,3,83)
+	for event in ["select","contact","kill"]:
+		if event == "kill":
+			evidence["combat_death"] = true
+			evidence["enemy_alive"] = false
+			evidence["elapsed"] = 45.0
+		receipt = Bounty.plan(profile,state,event,2,Bounty.STAGE,true,stages,classes,monsters,token,evidence)
+		if not _check(receipt.get("ok",false),"cole_alternative_" + event):
+			return
+		profile = receipt.profile
+		state = receipt.state
+	var serialized: Variant = JSON.parse_string(JSON.stringify(state))
+	_check(serialized is Dictionary and Bounty.record(serialized).phase == "proof","cole_record_roundtrip")
+	var stale := state.duplicate(true)
+	stale["last_run_serial"] = 0
+	_check(not Bounty.plan(profile,stale,"claim",2,Bounty.STAGE,true,stages,classes,monsters,token,_cole_evidence(2,token,3)).get("ok",false),"cole_stale_expected_rejected")
+	receipt = Bounty.plan(profile,state,"claim",2,Bounty.STAGE,true,stages,classes,monsters,token,_cole_evidence(2,token,3))
+	if not _check(receipt.get("ok",false) and Bounty.record(receipt.state).delivered and Bonds.hearts(receipt.state,Bounty.JOB) == 2 and receipt.profile.settings[Quest.LEGACY_FRIENDS].count(Bounty.JOB) == 1,"cole_two_distinct_claims_recruit"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(Quest.same(profile.materials,original.materials) and profile.settings.svv_offline_party == original.settings.svv_offline_party,"cole_inventory_roster_unchanged")
+	_check(not Bounty.plan(profile,state,"claim",2,Bounty.STAGE,true,stages,classes,monsters,token,_cole_evidence(2,token,3)).get("ok",false),"cole_final_claim_no_replay")
+	var row := Journal.entry(Bounty.JOB,{"name":"Cole","rarity":"Rare","role":"Xạ thủ"},"Xạ thủ",state,Catalog.resolve(stages),[Bounty.JOB],[],{},{},[])
+	_check(row.action == "party" and row.hearts == 2 and row.detail.contains("Đã hoàn thành Hợp đồng săn thưởng"),"cole_completed_journal")
+	var malformed := state.duplicate(true)
+	malformed[Bounty.KEY]["claimed"] = ["cole_argos","cole_argos"]
+	_check(Bounty.record(malformed).is_empty(),"cole_duplicate_claim_invalid")
+	_check(not Bounty.plan(_schedule_profile(Bonds.fresh(),[],{Bounty.JOB:{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,Bounty.STAGE,true,stages,classes,monsters).get("ok",false),"cole_legacy_pending_preserved")
