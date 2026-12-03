@@ -55,7 +55,7 @@ def patch_appearance(source):
         raise ValueError("Native appearance assignment changed or already patched")
     addition = (
         '\tvar svv_w45_guest: String = str(get_meta("svv_w45_guest_job", ""))\n'
-        '\tif svv_w45_guest in ["acolyte", "archer", "mage", "novice", "swordsman", "merchant", "thief", "gunslinger"]:\n'
+        '\tif svv_w45_guest in ["acolyte", "archer", "mage", "novice", "swordsman", "merchant", "thief", "gunslinger", "taekwon"]:\n'
         '\t\tvar svv_w45_identity: Dictionary = SVVCompanionTown._resolved_look(svv_w45_guest)\n'
         '\t\tif not svv_w45_identity.is_empty():\n'
         '\t\t\tappearance = appearance.duplicate(true)\n'
@@ -82,7 +82,7 @@ def patch_run_save(source):
         '\t\tif offline_hero.has_meta("svv_w45_guest_job"):\n'
         '\t\t\tvar svv_w45_serial: int = int(w.get_meta("svv_w45_run_serial", 0))\n'
         '\t\t\tvar svv_w45_job: String = str(offline_hero.get_meta("svv_w45_guest_job", ""))\n'
-        '\t\t\tif svv_w45_serial <= 0 or d.has("svv_w45_guest") or d.has("svv_w45_elowen_guest") or d.has("svv_w45_eira_guest") or d.has("svv_w45_lumi_guest") or d.has("svv_w45_nao_guest") or d.has("svv_w45_alden_guest") or d.has("svv_w45_mino_guest") or d.has("svv_w45_riku_guest") or d.has("svv_w45_cole_guest"):\n'
+        '\t\t\tif svv_w45_serial <= 0 or d.has("svv_w45_guest") or d.has("svv_w45_elowen_guest") or d.has("svv_w45_eira_guest") or d.has("svv_w45_lumi_guest") or d.has("svv_w45_nao_guest") or d.has("svv_w45_alden_guest") or d.has("svv_w45_mino_guest") or d.has("svv_w45_riku_guest") or d.has("svv_w45_cole_guest") or d.has("svv_w45_haneul_guest"):\n'
         '\t\t\t\treturn false\n'
         '\t\t\tif svv_w45_job == "acolyte":\n'
         '\t\t\t\td["svv_w45_guest"] = {"schema": 1, "serial": svv_w45_serial, "hero": offline_record}\n'
@@ -130,6 +130,12 @@ def patch_run_save(source):
         '\t\t\t\tif str(w.stage_id) != "mjolnir" or svv_cole_phase not in ["bounty", "friend"] or not svv_cole_bounty is Dictionary or svv_cole_bounty.is_empty():\n'
         '\t\t\t\t\treturn false\n'
         '\t\t\t\td["svv_w45_cole_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": "mjolnir", "phase": svv_cole_phase, "hero": offline_record, "bounty": svv_cole_bounty.duplicate(true)}\n'
+        '\t\t\telif svv_w45_job == "taekwon":\n'
+        '\t\t\t\tvar svv_haneul_phase: String = str(offline_hero.get_meta("svv_w45_haneul_phase", ""))\n'
+        '\t\t\t\tvar svv_haneul_martial: Variant = offline_hero.get_meta("svv_w45_haneul_martial", {})\n'
+        '\t\t\t\tif str(w.stage_id) != "turtle" or svv_haneul_phase not in ["martial", "friend"] or not svv_haneul_martial is Dictionary or svv_haneul_martial.is_empty():\n'
+        '\t\t\t\t\treturn false\n'
+        '\t\t\t\td["svv_w45_haneul_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": "turtle", "phase": svv_haneul_phase, "hero": offline_record, "martial": svv_haneul_martial.duplicate(true)}\n'
         '\t\t\telse:\n'
         '\t\t\t\treturn false\n'
         '\t\t\tcontinue\n'
@@ -236,8 +242,13 @@ def install(project):
     for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy), (run_save, new_run_save), (hero_input, new_hero_input)]:
         path.write_text(content, encoding="utf-8", newline="\n")
     addon = project / "addons/svv_offline"
-    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime", "friend_eira_quest", "friend_eira_native", "friend_lumi_quest", "friend_lumi_pet_native", "friend_lumi_native", "friend_nao_quest", "friend_nao_escort_tracker", "friend_nao_native", "friend_alden_quest", "friend_alden_defense_tracker", "friend_alden_native", "friend_quest_guard", "friend_mino_quest", "friend_mino_native", "friend_riku_quest", "friend_riku_native", "friend_cole_quest", "friend_cole_clock", "friend_cole_native"):
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime", "friend_eira_quest", "friend_eira_native", "friend_lumi_quest", "friend_lumi_pet_native", "friend_lumi_native", "friend_nao_quest", "friend_nao_escort_tracker", "friend_nao_native", "friend_alden_quest", "friend_alden_defense_tracker", "friend_alden_native", "friend_quest_guard", "friend_mino_quest", "friend_mino_native", "friend_riku_quest", "friend_riku_native", "friend_cole_quest", "friend_cole_clock", "friend_cole_native", "friend_haneul_quest", "friend_haneul_reaction", "friend_haneul_native"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
+    shutil.copyfile(ROOT / "review/friend-haneul-native-probe.gd", addon / "qa/friend_haneul_native_probe.gd")
+    (addon / "qa/friend_haneul_native_probe.tscn").write_text(
+        '[gd_scene load_steps=2 format=3]\n'
+        '[ext_resource type="Script" path="res://addons/svv_offline/qa/friend_haneul_native_probe.gd" id="1"]\n'
+        '[node name="HaneulNativeProbe" type="Node"]\nscript = ExtResource("1")\n', encoding="utf-8")
     shutil.copyfile(ROOT / "review/friend-cole-native-probe.gd", addon / "qa/friend_cole_native_probe.gd")
     (addon / "qa/friend_cole_native_probe.tscn").write_text(
         '[gd_scene load_steps=2 format=3]\n'

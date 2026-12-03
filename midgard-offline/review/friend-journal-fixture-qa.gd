@@ -2027,6 +2027,16 @@ func _haneul_rules(native: Dictionary, classes: Dictionary) -> void:
 		return
 	profile = receipt.profile
 	state = receipt.state
+	var saved := {Trial.SNAPSHOT_KEY:{"schema":1,"serial":1,"stage":Trial.STAGE,"phase":"martial","martial":Trial.record(state),"hero":{"class":Trial.JOB,"offline_hp":100.0,"offline_downed":false,"offline_revive_t":0.0}}}
+	_check(Trial.snapshot_matches(state,saved,Trial.STAGE),"haneul_exact_active_pulse_snapshot")
+	var bad_snapshot := saved.duplicate(true)
+	bad_snapshot[Trial.SNAPSHOT_KEY]["martial"]["pulse_id"] = "999"
+	_check(not Trial.snapshot_matches(state,bad_snapshot,Trial.STAGE),"haneul_wrong_pulse_snapshot_rejected")
+	_check(not Trial.plan(profile,state,"resume_cancel",1,Trial.STAGE,true,stages,classes,monsters,"",{"snapshot":bad_snapshot}).get("ok",false),"haneul_wrong_snapshot_cannot_cancel")
+	var cancel := Trial.plan(profile,state,"resume_cancel",1,Trial.STAGE,true,stages,classes,monsters,"",{"snapshot":saved})
+	_check(cancel.get("ok",false) and Trial.record(cancel.state).dodges == 1 and Trial.record(cancel.state).pulse_id.is_empty() and Trial.record(cancel.state).attempt == 3 and Trial.active(cancel.state,1,Trial.STAGE),"haneul_restart_keeps_finished_drills_only")
+	_check(not Trial.plan(cancel.profile,cancel.state,"resume_cancel",1,Trial.STAGE,true,stages,classes,monsters,"",{"snapshot":saved}).get("ok",false),"haneul_stale_live_pulse_cannot_replay")
+
 	receipt = Trial.plan(profile,state,"abandon",1,Trial.STAGE,false,{},{},{})
 	if not _check(receipt.get("ok",false) and Trial.record(receipt.state).dodges == 1 and Trial.record(receipt.state).pulse_id.is_empty() and receipt.state.active_run.is_empty() and receipt.state.misses.is_empty(),"haneul_abandon_keeps_completed_drills_only"):
 		return
