@@ -186,9 +186,25 @@ func _fight(w: World, encounter: CanvasLayer, token: String) -> bool:
 			"target_hp":target.hp if is_instance_valid(target) else -1.0,"guest_hp":guest.hp,"guest_downed":guest.downed}))
 	return defeated
 
+func _scheduled_adapter(w: World, expected_phase: String) -> Kira:
+	var deadline := Time.get_ticks_msec() + 25000
+	while Time.get_ticks_msec() < deadline:
+		var runtime: Node = w.get_node_or_null("SVVW45Runtime")
+		if is_instance_valid(runtime):
+			var adapter: Kira = runtime.get("adapter") as Kira
+			var decision: Dictionary = runtime.get("decision")
+			if is_instance_valid(adapter) and adapter.phase == expected_phase and adapter.managed_schedule and decision.get("job") == Intel.JOB and decision.get("stage") == Intel.STAGE:
+				return adapter
+			if runtime.get("status") == "skipped":
+				print("W45_NATIVE_QA KIRA_SCHEDULER ", runtime.get("reason"))
+				break
+		await get_tree().process_frame
+	return null
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if not _check(Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--kira-native-qa") and args.has("--kira-direct-map-fixture"), "kira_native_isolated"):
+	var managed := args.has("--kira-managed-fixture") and args.has("--friend-schedule-qa") and not args.has("--kira-direct-map-fixture")
+	if not _check(Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--kira-native-qa") and (managed or args.has("--kira-direct-map-fixture")), "kira_native_isolated"):
 		_finish()
 		return
 	if not _check(Intel.native_contract(GameData.STAGES, GameData.CLASSES, GameData.MONSTERS), "kira_native_actual_contract"):
@@ -201,8 +217,10 @@ func _run() -> void:
 	get_tree().root.add_child(w)
 	await _wait(0.8)
 	w.menus.auto_pick = true
-	var encounter = Kira.new()
-	add_child(encounter)
+	var encounter: Kira
+	if not managed:
+		encounter = Kira.new()
+		add_child(encounter)
 
 	if args.has("--kira-resume-qa"):
 		var snapshot: Dictionary = RunSave.info()
@@ -213,10 +231,18 @@ func _run() -> void:
 		w.menus.close()
 		get_tree().paused = false
 		w.autopilot = false
-		var wrong := snapshot.duplicate(true)
-		wrong[Intel.SNAPSHOT_KEY]["intel"]["defeated"] = []
-		_check(not encounter.restore_guest(w, wrong) and w.heroes.size() == 1, "kira_native_stale_snapshot_rejected")
-		if not _check(encounter.restore_guest(w, snapshot) and w.heroes.size() == 2 and encounter.guest.class_id == Intel.JOB and encounter.guest.input is HeroInput.BotHero and await _await_targets(w, encounter, remaining), "kira_native_only_missing_target"):
+		var restored := false
+		if managed:
+			encounter = await _scheduled_adapter(w, "intel")
+			var runtime: Node = w.get_node_or_null("SVVW45Runtime")
+			restored = is_instance_valid(encounter) and is_instance_valid(runtime) and Quest.same(runtime.get("decision"), snapshot.get("svv_w45_schedule", {}))
+			_check(restored, "kira_managed_same_decision_resume")
+		else:
+			var wrong := snapshot.duplicate(true)
+			wrong[Intel.SNAPSHOT_KEY]["intel"]["defeated"] = []
+			_check(not encounter.restore_guest(w, wrong) and w.heroes.size() == 1, "kira_native_stale_snapshot_rejected")
+			restored = encounter.restore_guest(w, snapshot)
+		if not _check(restored and w.heroes.size() == 2 and encounter.guest.class_id == Intel.JOB and encounter.guest.input is HeroInput.BotHero and await _await_targets(w, encounter, remaining), "kira_native_only_missing_target"):
 			_finish(encounter)
 			return
 		var saved_hero: Dictionary = snapshot[Intel.SNAPSHOT_KEY]["hero"]
@@ -236,6 +262,8 @@ func _run() -> void:
 		Save.load_profile()
 		_check(encounter.phase == "friend" and Save.setting(Quest.LEGACY_FRIENDS, []).count(Intel.JOB) == 1 and Bonds.hearts(encounter.state, Intel.JOB) == 2 and Save.setting("svv_offline_party", []).is_empty(), "kira_native_report_persistent")
 		_check(RunSave.save(w) and Intel.snapshot_matches(encounter.state, RunSave.info(), Intel.STAGE), "kira_native_completed_snapshot")
+		if managed:
+			_check(Quest.same(RunSave.info().get("svv_w45_schedule", {}), snapshot.get("svv_w45_schedule", {})), "kira_managed_completed_snapshot")
 	else:
 		w.enter_town("mage")
 		await _wait(0.5)
@@ -248,7 +276,14 @@ func _run() -> void:
 		while Time.get_ticks_msec() < deadline and (not w.running or not is_instance_valid(w.player) or w.map == null or get_tree().paused):
 			await get_tree().process_frame
 		w.autopilot = false
-		if not _check(encounter.begin(w, 1) and is_instance_valid(encounter.npc) and encounter.npc.sprite is Sprite3D and encounter.npc.sprite.texture != null, "kira_native_composed_sprite"):
+		var started := false
+		if managed:
+			encounter = await _scheduled_adapter(w, "waiting")
+			started = is_instance_valid(encounter)
+			_check(started and Bonds.hearts(encounter.state, Intel.JOB) == 0 and w.heroes.size() == 1, "kira_managed_native_selection")
+		else:
+			started = encounter.begin(w, 1)
+		if not _check(started and is_instance_valid(encounter.npc) and encounter.npc.sprite is Sprite3D and encounter.npc.sprite.texture != null, "kira_native_composed_sprite"):
 			_finish(encounter)
 			return
 		var look: Dictionary = SVVCompanionTown._resolved_look(Intel.JOB)
@@ -284,4 +319,7 @@ func _run() -> void:
 			_finish(encounter)
 			return
 		_check(RunSave.save(w) and Intel.snapshot_matches(encounter.state, RunSave.info(), Intel.STAGE) and RunSave.info().get("offline_party", []).is_empty(), "kira_native_separate_snapshot")
+		if managed:
+			var decision: Dictionary = RunSave.info().get("svv_w45_schedule", {})
+			_check(decision.get("job") == Intel.JOB and decision.get("serial") == encounter.serial, "kira_managed_save_bound_choice")
 	_finish(encounter)

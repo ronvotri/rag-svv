@@ -124,14 +124,14 @@ static func other():
         self.assertEqual(set(runner.QA_GROUPS), set(runner.REQUIRED_MARKERS))
         self.assertTrue(all(runner.REQUIRED_MARKERS.values()))
         self.assertEqual([phase for phase, _ in runner.phases_for(("kira",))],
-                         ["kira_suspend", "kira_resume"])
+                         ["kira_suspend", "kira_resume", "kiramanaged_suspend", "kiramanaged_resume"])
         self.assertEqual([phase for phase, _ in runner.phases_for(("cole", "kira"))],
                          ["cole_suspend", "cole_resume", "colemanaged_suspend", "colemanaged_resume",
-                          "kira_suspend", "kira_resume"])
+                          "kira_suspend", "kira_resume", "kiramanaged_suspend", "kiramanaged_resume"])
         markers = ["W45_NATIVE_QA PASS " + key for key in runner.REQUIRED_MARKERS["kira"]]
         self.assertEqual(runner.missing_markers(("kira",), markers), [])
         self.assertEqual(runner.missing_markers(("kira",), markers[:-1]),
-                         ["kira_native_completed_snapshot"])
+                         ["kira_managed_completed_snapshot"])
         self.assertIn("haneul_native_final_report", runner.missing_markers(("kira", "haneul"), markers))
 
     def test_native_harness_object_get_is_not_dictionary_get(self):

@@ -49,6 +49,8 @@ PHASES = (
     ('haneul_resume', ['--haneul-native-qa', '--haneul-direct-map-fixture', '--haneul-resume-qa']),
     ('kira_suspend', ['--kira-native-qa', '--kira-direct-map-fixture']),
     ('kira_resume', ['--kira-native-qa', '--kira-direct-map-fixture', '--kira-resume-qa']),
+    ('kiramanaged_suspend', ['--kira-native-qa', '--friend-schedule-qa', '--kira-managed-fixture']),
+    ('kiramanaged_resume', ['--kira-native-qa', '--friend-schedule-qa', '--kira-managed-fixture', '--kira-resume-qa']),
 )
 
 # Select related profiles together while keeping their saves isolated.
@@ -65,7 +67,7 @@ QA_GROUPS = {
     'riku': ('riku', 'rikumanaged'),
     'cole': ('cole', 'colemanaged'),
     'haneul': ('haneul',),
-    'kira': ('kira',),
+    'kira': ('kira', 'kiramanaged'),
 }
 
 # These assertions are emitted by the selected group on the native client.
@@ -346,6 +348,10 @@ REQUIRED_MARKERS = {
         'kira_native_final_ambush_death',
         'kira_native_report_persistent',
         'kira_native_completed_snapshot',
+        'kira_managed_native_selection',
+        'kira_managed_save_bound_choice',
+        'kira_managed_same_decision_resume',
+        'kira_managed_completed_snapshot',
     ),
 }
 
@@ -543,7 +549,7 @@ def main(argv=None):
                     scene = "friend_cole_native_probe"
                 if phase.startswith("haneul_"):
                     scene = "friend_haneul_native_probe"
-                if phase.startswith("kira_"):
+                if phase.startswith(("kira_", "kiramanaged_")):
                     scene = "friend_kira_native_probe"
                 result = run(["res://addons/svv_offline/qa/" + scene + ".tscn", "--",
                               "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)

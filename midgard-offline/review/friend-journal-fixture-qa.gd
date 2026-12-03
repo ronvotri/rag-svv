@@ -2183,7 +2183,16 @@ func _kira_rules(native: Dictionary, classes: Dictionary) -> void:
 	var ctx := _schedule_context(stages,classes,Intel.STAGE)
 	ctx["enabled_jobs"] = [Intel.JOB]
 	ctx["monsters"] = monsters
-	_check(not Scheduler.assignments(state,profile,ctx).has(Intel.JOB),"kira_scheduler_disabled_until_native_qa")
+	_check(Scheduler.assignments(state, profile, ctx).get(Intel.JOB) == Intel.STAGE, "kira_scheduler_eligible")
+	var eligible := Scheduler.plan_start(profile, state, 1, ctx, 1, 0)
+	_check(eligible.get("ok", false) and eligible.decision.job == Intel.JOB and eligible.state.has(Intel.KEY), "kira_scheduler_second_roll_hits")
+	var missed := Scheduler.plan_start(profile, state, 1, ctx, 2, 0)
+	_check(missed.get("ok", false) and missed.decision.job == "", "kira_scheduler_third_roll_misses")
+	var conflicted := _schedule_profile(state, [], {Intel.JOB:{"kills_at_start":0}})
+	_check(not Scheduler.assignments(state, conflicted, ctx).has(Intel.JOB), "kira_scheduler_preserves_legacy_quest")
+	var wiped := ctx.duplicate(true)
+	wiped.monsters.erase("gibbet")
+	_check(not Scheduler.assignments(state, profile, wiped).has(Intel.JOB), "kira_scheduler_requires_native_ambush")
 	var receipt := Intel.plan(profile,state,"begin_fixture",1,Intel.STAGE,true,stages,classes,monsters)
 	if not _check(receipt.get("ok",false),"kira_isolated_encounter"):
 		return

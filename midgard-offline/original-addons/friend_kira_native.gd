@@ -17,6 +17,7 @@ var serial := 0
 var stage := ""
 var phase := "idle"
 var reason := ""
+var managed_schedule := false
 var npc: RoVisual
 var guest: Player
 var point := Vector3.ZERO
@@ -53,9 +54,13 @@ func _ready() -> void:
 	add_child(panel)
 	panel.hide()
 
+func _scheduler_scope() -> bool:
+	var args := OS.get_cmdline_user_args()
+	return args.has("--friend-encounter-qa") and args.has("--friend-schedule-qa")
+
 func _isolated() -> bool:
 	var args := OS.get_cmdline_user_args()
-	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--friend-encounter-qa") and args.has("--kira-native-qa") and args.has("--kira-direct-map-fixture") and not args.has("--friend-schedule-qa")
+	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--friend-encounter-qa") and (_scheduler_scope() or (args.has("--kira-native-qa") and args.has("--kira-direct-map-fixture")))
 
 func _allowed(w: World) -> bool:
 	if not _isolated() or not is_instance_valid(w) or not w.running or w.training or w.festival_mode or w.showcase or w.tower_start != 0 or w.raid.active() or w.morroc.active() or w.net.mode != "" or w.net.eos() != null or w.cloud._enabled() or w.map == null or not is_instance_valid(w.player):
@@ -145,9 +150,12 @@ func _label(parent: Node3D, title: String, height: float) -> void:
 	label.position.y = height
 	parent.add_child(label)
 
-func begin(w: World, run_serial: int) -> bool:
+func begin(w: World, run_serial: int, scheduled: bool = false) -> bool:
 	if phase != "idle" or not is_instance_valid(w) or not Intel.native_contract(GameData.STAGES, GameData.CLASSES, GameData.MONSTERS):
 		return false
+	if scheduled != _scheduler_scope():
+		return false
+	managed_schedule = scheduled
 	world = w
 	stage = str(w.stage_id)
 	serial = run_serial
@@ -172,7 +180,11 @@ func begin(w: World, run_serial: int) -> bool:
 	SVVCompanionTown._set_idle(npc)
 	_label(npc, "! Ninja trong sương" if Bonds.hearts(state, JOB) == 0 else "! Kira", 1.5)
 	roster = w.coop_classes.duplicate()
-	if not _settle("begin_fixture"):
+	if managed_schedule:
+		var active: Dictionary = state.get("active_run", {})
+		if not Intel.active(state, serial, stage, false) or active.get("scheduler_version") != 1 or active.get("rescued") == true:
+			return _fail("invalid_scheduled_choice")
+	elif not _settle("begin_fixture"):
 		return false
 	phase = "waiting"
 	action.text = "Trò chuyện"
@@ -363,7 +375,10 @@ func interact() -> void:
 					prompt.text = "Kira: Tin đã tới tay người cần. Lần sau cứ gọi tôi. ♥ 2/10"
 
 func restore_guest(w: World, snapshot: Dictionary) -> bool:
-	if phase != "idle" or not is_instance_valid(w) or snapshot.has("svv_w45_schedule") or not Intel.native_contract(GameData.STAGES, GameData.CLASSES, GameData.MONSTERS):
+	if phase != "idle" or not is_instance_valid(w) or not Intel.native_contract(GameData.STAGES, GameData.CLASSES, GameData.MONSTERS):
+		return false
+	managed_schedule = _scheduler_scope()
+	if managed_schedule != snapshot.has("svv_w45_schedule"):
 		return false
 	world = w
 	stage = str(w.stage_id)
@@ -390,7 +405,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if not _allowed(world):
 		var suspended: bool = RunSave.exists() and Intel.snapshot_matches(state, RunSave.info(), stage)
-		if Intel.active(state, serial, stage, false) and not suspended:
+		if not managed_schedule and Intel.active(state, serial, stage, false) and not suspended:
 			_settle("abandon")
 		phase = "ended"
 		_clear_objective()
