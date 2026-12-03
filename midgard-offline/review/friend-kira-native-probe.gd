@@ -87,21 +87,37 @@ func _interruptions(w: World, encounter: CanvasLayer) -> bool:
 	return true
 
 func _decode(w: World, encounter: CanvasLayer, count: int) -> bool:
+	# The interruption case already uses a live hostile. For the successful
+	# window, move unrelated mobs out of the perimeter so random wave
+	# arrivals cannot invalidate the timer assertion.
 	var deadline := Time.get_ticks_msec() + 30000
+	var max_hold := 0.0
+	var tracker: RefCounted = encounter.get("tracker")
 	while Time.get_ticks_msec() < deadline and w.running and not w.player.downed:
 		if Intel.record(encounter.get("state")).decoded.size() == count:
-			w.autopilot = false
 			return true
-		if encounter.get("phase") != "intel":
-			return false
 		var site: Node3D = encounter.get("site")
-		if not is_instance_valid(site):
-			return false
-		w.player.global_position = site.global_position
-		# Use normal native attacks when a wandering mob enters the cache radius.
-		w.autopilot = int(encounter.call("_scan_threats", site.global_position)) > 0
+		if encounter.get("phase") != "intel" or not is_instance_valid(site):
+			break
+		var center := site.global_position
+		w.player.global_position = center
+		w.autopilot = false
+		for enemy in w.enemies:
+			if is_instance_valid(enemy) and enemy is Enemy and not enemy.dead and enemy.hp > 0.0 and enemy.global_position.distance_to(center) <= Intel.THREAT_RADIUS + 2.0:
+				var away := center + Vector3(14.0, 0.0, 0.0)
+				away.y = w.map.height_at(away)
+				enemy.global_position = away
+		max_hold = maxf(max_hold, float(tracker.get("hold")))
 		await get_tree().physics_frame
-	w.autopilot = false
+	var site: Node3D = encounter.get("site")
+	var guest: Player = encounter.get("guest")
+	var diagnostic := {"count":count, "max_hold":max_hold, "tracker_valid":tracker.get("valid"), "running":w.running, "paused":get_tree().paused}
+	if is_instance_valid(site) and is_instance_valid(guest):
+		diagnostic.merge({"guest_distance":guest.global_position.distance_to(site.global_position),
+			"guest_hp":guest.hp, "guest_downed":guest.downed, "threats":encounter.call("_scan_threats", site.global_position)})
+	if is_instance_valid(w.player):
+		diagnostic.merge({"player_hp":w.player.hp, "player_downed":w.player.downed})
+	print("W45_NATIVE_QA KIRA_DECODE ", JSON.stringify(diagnostic))
 	return false
 
 func _fight(w: World, encounter: CanvasLayer, token: String) -> bool:
