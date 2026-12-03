@@ -23,6 +23,8 @@ var point := Vector3.ZERO
 var site: Node3D
 var site_token := ""
 var targets: Dictionary = {}
+var spawn_retry := 0.0
+var spawn_attempt := 0
 var tracker := Tracker.new()
 var roster: Array = []
 var panel: PanelContainer
@@ -75,6 +77,8 @@ func _clear_objective() -> void:
 		if is_instance_valid(enemy):
 			enemy.remove_meta("svv_qa_death_observer")
 	targets.clear()
+	spawn_retry = 0.0
+	spawn_attempt = 0
 
 func _fail(message: String) -> bool:
 	reason = message
@@ -278,27 +282,36 @@ func _scan_threats(at: Vector3) -> int:
 
 func _spawn_targets() -> bool:
 	var remaining := Intel.remaining_targets(state)
-	if not is_instance_valid(site) or remaining.is_empty() or not targets.is_empty():
+	if not is_instance_valid(site) or remaining.is_empty():
 		return _fail("invalid_ambush")
 	var center := site.global_position
+	spawn_attempt += 1
 	for token in remaining:
-		var at: Variant = _point_near(center, 3.0 + float(targets.size()) * 2.0)
+		if targets.has(token):
+			continue
+		# The native spawn can decline an occupied point or a full wave.
+		# Keep existing targets bound and retry only the missing token.
+		var at: Variant = _point_near(center, 3.0 + float((spawn_attempt + targets.size()) % 5))
 		if not at is Vector3 or at.distance_to(center) >= Intel.AMBUSH_RADIUS - 2.0:
-			return _fail("ambush_point")
+			continue
 		var before: Array = world.enemies.duplicate()
-		world.spawn_enemy(remaining[token], at, false)
+		var monster: String = remaining[token]
+		world.spawn_enemy(monster, at, false)
 		var created: Array[Enemy] = []
 		for enemy in world.enemies:
 			if is_instance_valid(enemy) and enemy is Enemy and not before.has(enemy):
 				created.append(enemy)
+		if created.is_empty():
+			continue
 		if created.size() != 1 or created[0].dead or created[0].hp <= 0.0:
-			return _fail("ambush_spawn")
+			return _fail("ambush_spawn_identity")
 		var target := created[0]
 		targets[token] = target
 		target.set_meta(ENEMY_META, {"serial":serial, "token":token, "owner":get_instance_id()})
 		target.set_meta("svv_qa_boss_hits", 0)
 		target.set_meta("svv_qa_death_observer", _on_death)
-		_label(target, "◆ " + str(remaining[token]).capitalize(), 2.0)
+		_label(target, "◆ " + monster.capitalize(), 2.0)
+	spawn_retry = 0.5
 	return true
 
 func _on_death(enemy: Enemy) -> void:
@@ -437,3 +450,8 @@ func _physics_process(delta: float) -> void:
 			if not is_instance_valid(target) or not target.is_inside_tree():
 				_fail("ambush_target_lost")
 				return
+		if targets.size() < Intel.remaining_targets(state).size():
+			prompt.text += "\nDọn đường ở điểm giao nhận để lộ kẻ phục kích."
+			spawn_retry -= delta
+			if spawn_retry <= 0.0 and distance <= Intel.AMBUSH_RADIUS:
+				_spawn_targets()

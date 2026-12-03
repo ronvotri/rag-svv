@@ -120,6 +120,24 @@ func _decode(w: World, encounter: CanvasLayer, count: int) -> bool:
 	print("W45_NATIVE_QA KIRA_DECODE ", JSON.stringify(diagnostic))
 	return false
 
+func _await_targets(w: World, encounter: CanvasLayer, expected: Dictionary) -> bool:
+	var deadline := Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < deadline and w.running and not w.player.downed and encounter.get("phase") == "intel":
+		var targets: Dictionary = encounter.get("targets")
+		if targets.size() == expected.size() and expected.keys().all(func(token): return targets.has(token)):
+			w.autopilot = false
+			return true
+		var site: Node3D = encounter.get("site")
+		if not is_instance_valid(site):
+			break
+		w.player.global_position = site.global_position
+		# Maintain an ordinary fight while the native spawner frees capacity.
+		w.autopilot = true
+		await get_tree().physics_frame
+	w.autopilot = false
+	print("W45_NATIVE_QA KIRA_SPAWN ", JSON.stringify({"attempts":encounter.get("spawn_attempt"), "enemies":w.enemies.size(), "targets":encounter.get("targets").keys()}))
+	return false
+
 func _fight(w: World, encounter: CanvasLayer, token: String) -> bool:
 	w.autopilot = true
 	Engine.time_scale = 2.0
@@ -168,7 +186,7 @@ func _run() -> void:
 		var wrong := snapshot.duplicate(true)
 		wrong[Intel.SNAPSHOT_KEY]["intel"]["defeated"] = []
 		_check(not encounter.restore_guest(w, wrong) and w.heroes.size() == 1, "kira_native_stale_snapshot_rejected")
-		if not _check(encounter.restore_guest(w, snapshot) and w.heroes.size() == 2 and encounter.targets.keys() == remaining.keys() and encounter.guest.class_id == Intel.JOB and encounter.guest.input is HeroInput.BotHero, "kira_native_only_missing_target"):
+		if not _check(encounter.restore_guest(w, snapshot) and w.heroes.size() == 2 and encounter.guest.class_id == Intel.JOB and encounter.guest.input is HeroInput.BotHero and await _await_targets(w, encounter, remaining), "kira_native_only_missing_target"):
 			_finish(encounter)
 			return
 		var saved_hero: Dictionary = snapshot[Intel.SNAPSHOT_KEY]["hero"]
@@ -223,7 +241,7 @@ func _run() -> void:
 			_finish(encounter)
 			return
 		encounter.interact()
-		if not _check(encounter.targets.keys() == Intel.TARGETS.keys() and Intel.objective(encounter.state) == "ambush", "kira_native_two_exact_targets"):
+		if not _check(Intel.objective(encounter.state) == "ambush" and await _await_targets(w, encounter, Intel.TARGETS), "kira_native_two_exact_targets"):
 			_finish(encounter)
 			return
 		var second: Enemy = encounter.targets["kira_ambush_hylozoist"]
