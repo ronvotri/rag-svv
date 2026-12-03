@@ -1762,7 +1762,11 @@ func _cole_rules(native: Dictionary, classes: Dictionary) -> void:
 	var ctx := _schedule_context(stages,classes,Bounty.STAGE)
 	ctx["enabled_jobs"] = [Bounty.JOB]
 	ctx["monsters"] = monsters
-	_check(not Scheduler.assignments(state,profile,ctx).has(Bounty.JOB),"cole_scheduler_disabled_until_native_qa")
+	_check(Scheduler.assignments(state, profile, ctx) == {Bounty.JOB:Bounty.STAGE}, "cole_scheduler_eligible")
+	var scheduled := Scheduler.plan_start(profile, state, 1, ctx, 7, 0)
+	_check(scheduled.get("ok", false) and scheduled.decision.job == Bounty.JOB, "cole_scheduler_eighth_roll_hits")
+	var missed := Scheduler.plan_start(profile, state, 1, ctx, 8, 0)
+	_check(missed.get("ok", false) and missed.decision.job == "", "cole_scheduler_ninth_roll_misses")
 	var token := "cole_argos"
 	var receipt := Bounty.plan(profile,state,"begin_fixture",1,Bounty.STAGE,true,stages,classes,monsters)
 	if not _check(receipt.get("ok",false),"cole_encounter_selected"):

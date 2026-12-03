@@ -182,6 +182,8 @@ def main():
                                  ("rikumanaged_resume", ["--riku-native-qa", "--friend-schedule-qa", "--riku-managed-fixture", "--riku-resume-qa"]),
                                  ("cole_suspend", ["--cole-native-qa", "--cole-direct-map-fixture"]),
                                  ("cole_resume", ["--cole-native-qa", "--cole-direct-map-fixture", "--cole-resume-qa"]),
+                                 ("colemanaged_suspend", ["--cole-native-qa", "--friend-schedule-qa", "--cole-managed-fixture"]),
+                                 ("colemanaged_resume", ["--cole-native-qa", "--friend-schedule-qa", "--cole-managed-fixture", "--cole-resume-qa"]),
                                  ("haneul_suspend", ["--haneul-native-qa", "--haneul-direct-map-fixture"]),
                                  ("haneul_resume", ["--haneul-native-qa", "--haneul-direct-map-fixture", "--haneul-resume-qa"])]:
                 group = phase_group(phase)
@@ -204,7 +206,7 @@ def main():
                     scene = "friend_mino_native_probe"
                 if phase.startswith(("riku_", "rikumanaged_")):
                     scene = "friend_riku_native_probe"
-                if phase.startswith("cole_"):
+                if phase.startswith(("cole_", "colemanaged_")):
                     scene = "friend_cole_native_probe"
                 if phase.startswith("haneul_"):
                     scene = "friend_haneul_native_probe"
@@ -312,6 +314,7 @@ def main():
                         "riku_native_guardian_spawned_after_seals", "riku_native_real_guardian_death", "riku_native_final_chest",
                         "riku_native_completion_persistent", "riku_native_completed_snapshot",
                         "riku_managed_native_selection", "riku_managed_save_bound_choice", "riku_managed_same_decision_resume", "riku_managed_completed_snapshot",
+                        "cole_managed_native_selection", "cole_managed_save_bound_choice", "cole_managed_same_decision_resume",
                         "cole_native_actual_contract", "cole_native_exact_class_asset", "cole_native_composed_sprite", "cole_native_guest", "cole_native_first_selection",
                         "cole_native_contact_binds_clock", "cole_native_real_first_death", "cole_native_first_claim", "cole_native_second_hunt_saved",
                         "cole_native_separate_snapshot", "cole_native_restart_disk", "cole_native_stale_snapshot_rejected",

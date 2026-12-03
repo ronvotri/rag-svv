@@ -256,7 +256,8 @@ static func detail(state: Dictionary) -> String:
 static func settle(save: Node, expected: Dictionary, event: String, serial: int, stage: String, eligible: bool, stages: Dictionary, classes: Dictionary, monsters: Dictionary, token: String = "", evidence: Dictionary = {}) -> Dictionary:
 	var args := OS.get_cmdline_user_args()
 	var direct: bool = args.has("--cole-native-qa") and args.has("--cole-direct-map-fixture") and args.has("--friend-encounter-qa") and not args.has("--friend-schedule-qa")
-	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not args.has("--offline-test") or not direct:
+	var managed := args.has("--friend-encounter-qa") and args.has("--friend-schedule-qa") and event != "begin_fixture"
+	if not is_instance_valid(save) or save.get("_name") != "profile_offline_test" or not args.has("--offline-test") or not (direct or managed):
 		return Mira.reject("isolated_cole_profile_required")
 	var importer: Node = save.get_node_or_null("/root/SVVSaveManager")
 	if is_instance_valid(importer) and importer.get("import_in_progress") == true:
@@ -265,6 +266,8 @@ static func settle(save: Node, expected: Dictionary, event: String, serial: int,
 	if save.get("_dirty") == true or not save.get("data") is Dictionary:
 		return Mira.reject("save_not_ready")
 	var previous: Dictionary = save.get("data").duplicate(true)
+	if managed and expected.get("active_run", {}).get("scheduler_version") != 1:
+		return Mira.reject("invalid_scheduled_choice")
 	var receipt := plan(previous, expected, event, serial, stage, eligible, stages, classes, monsters, token, evidence)
 	if not receipt.get("ok", false):
 		return receipt

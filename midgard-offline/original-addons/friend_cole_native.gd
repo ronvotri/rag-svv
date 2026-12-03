@@ -1,7 +1,7 @@
 extends CanvasLayer
 ## Cole: actual Gunslinger BotHero; contract board, native point
 ## finder, marked quarry spawned at contact, exact death observer.
-## Isolated direct QA only. No live timer/instance restoration.
+## Isolated native encounters. Live quarry and clock are reset on resume.
 const Bounty = preload("friend_cole_quest.gd")
 const Clock = preload("friend_cole_clock.gd")
 const Guard = preload("friend_quest_guard.gd")
@@ -28,6 +28,7 @@ var prompt: Label
 var action: Button
 var choices: Dictionary = {}
 var direct_fixture := false
+var managed_schedule := false
 var resumed_cancelled := false
 
 func _ready() -> void:
@@ -60,9 +61,13 @@ func _ready() -> void:
 	add_child(panel)
 	panel.hide()
 
+func _scheduler_scope() -> bool:
+	var args := OS.get_cmdline_user_args()
+	return args.has("--friend-encounter-qa") and args.has("--friend-schedule-qa")
+
 func _isolated() -> bool:
 	var args := OS.get_cmdline_user_args()
-	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--friend-encounter-qa") and args.has("--cole-native-qa") and args.has("--cole-direct-map-fixture") and not args.has("--friend-schedule-qa")
+	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--friend-encounter-qa") and (_scheduler_scope() or (args.has("--cole-native-qa") and args.has("--cole-direct-map-fixture")))
 
 func _allowed(w: World) -> bool:
 	if not _isolated() or not is_instance_valid(w) or not w.running or w.training or w.festival_mode or w.showcase or w.tower_start != 0 or w.raid.active() or w.morroc.active() or w.net.mode != "" or w.net.eos() != null or w.cloud._enabled() or w.map == null or not is_instance_valid(w.player):
@@ -146,9 +151,12 @@ func _abort(message: String) -> bool:
 		return false
 	return _fail(message)
 
-func begin(w: World, run_serial: int, fixture: bool = false) -> bool:
+func begin(w: World, run_serial: int, fixture: bool = false, scheduled: bool = false) -> bool:
 	if phase != "idle" or not _isolated() or not is_instance_valid(w) or not Bounty.native_contract(GameData.STAGES,GameData.CLASSES,GameData.MONSTERS):
 		return false
+	if scheduled != _scheduler_scope() or (scheduled and fixture):
+		return false
+	managed_schedule = scheduled
 	world = w
 	direct_fixture = fixture
 	stage = str(w.stage_id)
@@ -182,7 +190,10 @@ func begin(w: World, run_serial: int, fixture: bool = false) -> bool:
 	label.position = Vector3(0, 1.5, 0)
 	npc.add_child(label)
 	roster = w.coop_classes.duplicate()
-	if not _settle("begin_fixture"):
+	if managed_schedule:
+		if not Bounty.active(state, serial, stage, false) or state["active_run"].get("scheduler_version") != 1 or state["active_run"].get("rescued") == true:
+			return _fail("invalid_scheduled_choice")
+	elif not _settle("begin_fixture"):
 		npc.queue_free()
 		return false
 	phase = "waiting"
@@ -406,11 +417,14 @@ func _spawn_guest(hero_record: Dictionary) -> bool:
 	return true
 
 func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> bool:
-	if phase != "idle" or not _isolated() or not is_instance_valid(w) or snapshot.has("svv_w45_schedule") or not Bounty.native_contract(GameData.STAGES,GameData.CLASSES,GameData.MONSTERS):
+	if phase != "idle" or not _isolated() or not is_instance_valid(w) or not Bounty.native_contract(GameData.STAGES,GameData.CLASSES,GameData.MONSTERS):
 		return false
 	world = w
 	direct_fixture = fixture
 	stage = str(w.stage_id)
+	managed_schedule = _scheduler_scope()
+	if managed_schedule != snapshot.has("svv_w45_schedule") or (managed_schedule and fixture):
+		return false
 	state = Bonds.migrate(Save.setting(Mira.KEY,{}),Save.setting(Mira.LEGACY_FRIENDS,[]))
 	if not _allowed(w) or get_tree().paused or not Bounty.snapshot_matches(state,snapshot,stage):
 		return false
@@ -448,7 +462,7 @@ func _process(delta: float) -> void:
 		return
 	if not _allowed(world):
 		var suspended: bool = RunSave.exists() and Bounty.snapshot_matches(state,RunSave.info(),stage)
-		if phase in ["waiting","bounty","failed"] and Bounty.active(state,serial,stage,false) and not suspended:
+		if not managed_schedule and phase in ["waiting","bounty","failed"] and Bounty.active(state,serial,stage,false) and not suspended:
 			_settle("abandon")
 		phase = "ended"
 		set_process(false)
