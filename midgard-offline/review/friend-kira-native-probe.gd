@@ -154,6 +154,14 @@ func _await_targets(w: World, encounter: CanvasLayer, expected: Dictionary) -> b
 	return false
 
 func _fight(w: World, encounter: CanvasLayer, token: String) -> bool:
+	var guest: Player = encounter.get("guest")
+	# Restored HP is checked separately before this controlled combat.
+	# Start this fight with both participants alive and full health.
+	if w.player.downed or guest.downed:
+		return false
+	w.player.hp = w.player.max_hp
+	guest.hp = guest.max_hp
+	_clear_ambient_wave(w)
 	w.autopilot = true
 	Engine.time_scale = 2.0
 	var deadline := Time.get_ticks_msec() + 45000
@@ -166,10 +174,17 @@ func _fight(w: World, encounter: CanvasLayer, token: String) -> bool:
 		if is_instance_valid(target) and is_instance_valid(site):
 			var offset: Vector3 = (target.global_position - site.global_position).limit_length(Intel.AMBUSH_RADIUS - 2.0)
 			w.player.global_position = site.global_position + offset
+		_clear_ambient_wave(w)
 		await get_tree().physics_frame
 	Engine.time_scale = 1.0
 	w.autopilot = false
-	return Intel.record(encounter.get("state")).defeated.has(token)
+	var defeated: bool = Intel.record(encounter.get("state")).defeated.has(token)
+	if not defeated:
+		var target: Variant = encounter.get("targets").get(token)
+		print("W45_NATIVE_QA KIRA_FIGHT ", JSON.stringify({"token":token,"paused":get_tree().paused,"running":w.running,
+			"player_hp":w.player.hp,"player_downed":w.player.downed,
+			"target_hp":target.hp if is_instance_valid(target) else -1.0,"guest_hp":guest.hp,"guest_downed":guest.downed}))
+	return defeated
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -208,7 +223,10 @@ func _run() -> void:
 		_check(is_equal_approx(encounter.guest.hp, float(saved_hero["offline_hp"])) and encounter.guest.level == int(saved_hero.get("level", -1)), "kira_native_restored_hp_level")
 		_check(not encounter.restore_guest(w, snapshot) and w.heroes.size() == 2, "kira_native_no_duplicate_guest")
 		var token: String = remaining.keys()[0]
-		if not _check(await _approach(w, encounter) and await _fight(w, encounter, token) and Intel.objective(encounter.state) == "report", "kira_native_final_ambush_death"):
+		if not _check(await _approach(w, encounter), "kira_native_recovered_ambush_approach"):
+			_finish(encounter)
+			return
+		if not _check(await _fight(w, encounter, token) and Intel.objective(encounter.state) == "report", "kira_native_final_ambush_death"):
 			_finish(encounter)
 			return
 		_check(not Save.setting(Quest.LEGACY_FRIENDS, []).has(Intel.JOB), "kira_native_combat_not_recruitment")
