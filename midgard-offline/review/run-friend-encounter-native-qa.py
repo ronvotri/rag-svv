@@ -185,7 +185,9 @@ def main():
                                  ("colemanaged_suspend", ["--cole-native-qa", "--friend-schedule-qa", "--cole-managed-fixture"]),
                                  ("colemanaged_resume", ["--cole-native-qa", "--friend-schedule-qa", "--cole-managed-fixture", "--cole-resume-qa"]),
                                  ("haneul_suspend", ["--haneul-native-qa", "--haneul-direct-map-fixture"]),
-                                 ("haneul_resume", ["--haneul-native-qa", "--haneul-direct-map-fixture", "--haneul-resume-qa"])]:
+                                 ("haneul_resume", ["--haneul-native-qa", "--haneul-direct-map-fixture", "--haneul-resume-qa"]),
+                                 ("kira_suspend", ["--kira-native-qa", "--kira-direct-map-fixture"]),
+                                 ("kira_resume", ["--kira-native-qa", "--kira-direct-map-fixture", "--kira-resume-qa"])]:
                 group = phase_group(phase)
                 if group in failed_groups:
                     report["skipped_phases"].append({"phase": phase, "reason": "earlier dependent phase failed"})
@@ -210,6 +212,8 @@ def main():
                     scene = "friend_cole_native_probe"
                 if phase.startswith("haneul_"):
                     scene = "friend_haneul_native_probe"
+                if phase.startswith("kira_"):
+                    scene = "friend_kira_native_probe"
                 result = run(["res://addons/svv_offline/qa/" + scene + ".tscn", "--",
                               "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)
                 combined = result.stdout + result.stderr
@@ -324,7 +328,11 @@ def main():
                         "haneul_native_first_dodge", "haneul_native_pause_freezes_clock", "haneul_native_suspend_active_pulse", "haneul_native_separate_snapshot",
                         "haneul_native_restart_disk", "haneul_native_wrong_pulse_snapshot_rejected", "haneul_native_restore_cancels_pulse", "haneul_native_restored_identity_hp",
                         "haneul_native_second_dodge", "haneul_native_third_dodge_spawns_foe", "haneul_native_real_spar_death", "haneul_native_final_report",
-                        "haneul_native_completion_persistent", "haneul_native_completed_snapshot"]
+                        "haneul_native_completion_persistent", "haneul_native_completed_snapshot",
+                        "kira_native_composed_sprite", "kira_native_guest", "kira_native_hostile_interrupt", "kira_native_pause_reset",
+                        "kira_native_three_caches", "kira_native_two_exact_targets", "kira_native_first_ambush_death",
+                        "kira_native_separate_snapshot", "kira_native_stale_snapshot_rejected", "kira_native_only_missing_target",
+                        "kira_native_final_ambush_death", "kira_native_report_persistent", "kira_native_completed_snapshot"]
             if not all("W45_NATIVE_QA PASS " + key in report["markers"] for key in required):
                 raise ValueError("Incomplete encounter acceptance")
             report["native_encounter_passed"] = True

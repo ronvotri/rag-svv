@@ -33,6 +33,8 @@ on:
       - 'midgard-offline/original-addons/friend_haneul_reaction.gd'
       - 'midgard-offline/original-addons/friend_kira_quest.gd'
       - 'midgard-offline/original-addons/friend_kira_intel_tracker.gd'
+      - 'midgard-offline/original-addons/friend_kira_native.gd'
+      - 'midgard-offline/review/friend-kira-native-probe.gd'
       - 'midgard-offline/original-addons/friend_haneul_native.gd'
       - 'midgard-offline/original-addons/friend_mino_quest.gd'
       - 'midgard-offline/original-addons/friend_mino_native.gd'

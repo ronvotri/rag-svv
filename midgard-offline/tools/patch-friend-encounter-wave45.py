@@ -82,7 +82,7 @@ def patch_run_save(source):
         '\t\tif offline_hero.has_meta("svv_w45_guest_job"):\n'
         '\t\t\tvar svv_w45_serial: int = int(w.get_meta("svv_w45_run_serial", 0))\n'
         '\t\t\tvar svv_w45_job: String = str(offline_hero.get_meta("svv_w45_guest_job", ""))\n'
-        '\t\t\tif svv_w45_serial <= 0 or d.has("svv_w45_guest") or d.has("svv_w45_elowen_guest") or d.has("svv_w45_eira_guest") or d.has("svv_w45_lumi_guest") or d.has("svv_w45_nao_guest") or d.has("svv_w45_alden_guest") or d.has("svv_w45_mino_guest") or d.has("svv_w45_riku_guest") or d.has("svv_w45_cole_guest") or d.has("svv_w45_haneul_guest"):\n'
+        '\t\t\tif svv_w45_serial <= 0 or d.has("svv_w45_guest") or d.has("svv_w45_elowen_guest") or d.has("svv_w45_eira_guest") or d.has("svv_w45_lumi_guest") or d.has("svv_w45_nao_guest") or d.has("svv_w45_alden_guest") or d.has("svv_w45_mino_guest") or d.has("svv_w45_riku_guest") or d.has("svv_w45_cole_guest") or d.has("svv_w45_haneul_guest") or d.has("svv_w45_kira_guest"):\n'
         '\t\t\t\treturn false\n'
         '\t\t\tif svv_w45_job == "acolyte":\n'
         '\t\t\t\td["svv_w45_guest"] = {"schema": 1, "serial": svv_w45_serial, "hero": offline_record}\n'
@@ -136,6 +136,12 @@ def patch_run_save(source):
         '\t\t\t\tif str(w.stage_id) != "turtle" or svv_haneul_phase not in ["martial", "friend"] or not svv_haneul_martial is Dictionary or svv_haneul_martial.is_empty():\n'
         '\t\t\t\t\treturn false\n'
         '\t\t\t\td["svv_w45_haneul_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": "turtle", "phase": svv_haneul_phase, "hero": offline_record, "martial": svv_haneul_martial.duplicate(true)}\n'
+        '\t\t\telif svv_w45_job == "ninja":\n'
+        '\t\t\t\tvar svv_kira_phase: String = str(offline_hero.get_meta("svv_w45_kira_phase", ""))\n'
+        '\t\t\t\tvar svv_kira_intel: Variant = offline_hero.get_meta("svv_w45_kira_intel", {})\n'
+        '\t\t\t\tif str(w.stage_id) != "niflheim" or svv_kira_phase not in ["intel", "friend"] or not svv_kira_intel is Dictionary or svv_kira_intel.is_empty():\n'
+        '\t\t\t\t\treturn false\n'
+        '\t\t\t\td["svv_w45_kira_guest"] = {"schema": 1, "serial": svv_w45_serial, "stage": "niflheim", "phase": svv_kira_phase, "hero": offline_record, "intel": svv_kira_intel.duplicate(true)}\n'
         '\t\t\telse:\n'
         '\t\t\t\treturn false\n'
         '\t\t\tcontinue\n'
@@ -242,8 +248,13 @@ def install(project):
     for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy), (run_save, new_run_save), (hero_input, new_hero_input)]:
         path.write_text(content, encoding="utf-8", newline="\n")
     addon = project / "addons/svv_offline"
-    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime", "friend_eira_quest", "friend_eira_native", "friend_lumi_quest", "friend_lumi_pet_native", "friend_lumi_native", "friend_nao_quest", "friend_nao_escort_tracker", "friend_nao_native", "friend_alden_quest", "friend_alden_defense_tracker", "friend_alden_native", "friend_quest_guard", "friend_mino_quest", "friend_mino_native", "friend_riku_quest", "friend_riku_native", "friend_cole_quest", "friend_cole_clock", "friend_cole_native", "friend_haneul_quest", "friend_haneul_reaction", "friend_haneul_native", "friend_kira_quest", "friend_kira_intel_tracker"):
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime", "friend_eira_quest", "friend_eira_native", "friend_lumi_quest", "friend_lumi_pet_native", "friend_lumi_native", "friend_nao_quest", "friend_nao_escort_tracker", "friend_nao_native", "friend_alden_quest", "friend_alden_defense_tracker", "friend_alden_native", "friend_quest_guard", "friend_mino_quest", "friend_mino_native", "friend_riku_quest", "friend_riku_native", "friend_cole_quest", "friend_cole_clock", "friend_cole_native", "friend_haneul_quest", "friend_haneul_reaction", "friend_haneul_native", "friend_kira_quest", "friend_kira_intel_tracker", "friend_kira_native"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
+    shutil.copyfile(ROOT / "review/friend-kira-native-probe.gd", addon / "qa/friend_kira_native_probe.gd")
+    (addon / "qa/friend_kira_native_probe.tscn").write_text(
+        '[gd_scene load_steps=2 format=3]\n'
+        '[ext_resource type="Script" path="res://addons/svv_offline/qa/friend_kira_native_probe.gd" id="1"]\n'
+        '[node name="KiraNativeProbe" type="Node"]\nscript = ExtResource("1")\n', encoding="utf-8")
     shutil.copyfile(ROOT / "review/friend-haneul-native-probe.gd", addon / "qa/friend_haneul_native_probe.gd")
     (addon / "qa/friend_haneul_native_probe.tscn").write_text(
         '[gd_scene load_steps=2 format=3]\n'

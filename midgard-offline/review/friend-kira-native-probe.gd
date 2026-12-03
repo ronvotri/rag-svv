@@ -1,0 +1,201 @@
+extends Node
+## Test controls move the player and separate targets. Native attacks and death
+## observers provide all combat credit.
+const Intel = preload("res://addons/svv_offline/friend_kira_quest.gd")
+const Kira = preload("res://addons/svv_offline/friend_kira_native.gd")
+const Bonds = preload("res://addons/svv_offline/friend_bonds.gd")
+const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
+
+var errors := 0
+
+func _ready() -> void:
+	get_tree().create_timer(240.0, true, false, true).timeout.connect(_watchdog)
+	_run.call_deferred()
+
+func _check(ok: bool, label: String) -> bool:
+	print("W45_NATIVE_QA ", "PASS " if ok else "FAIL ", label)
+	if not ok:
+		errors += 1
+	return ok
+
+func _finish(encounter: CanvasLayer = null) -> void:
+	Engine.time_scale = 1.0
+	if errors > 0 and is_instance_valid(encounter):
+		print("W45_NATIVE_QA KIRA_STATE ", JSON.stringify({"phase":encounter.get("phase"), "reason":encounter.get("reason"), "record":Intel.record(encounter.get("state"))}))
+	print("W45_NATIVE_QA COMPLETE errors=", errors)
+	get_tree().quit(0 if errors == 0 else 1)
+
+func _watchdog() -> void:
+	_check(false, "kira_native_watchdog")
+	_finish()
+
+func _wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds, true, false, true).timeout
+
+func _approach(w: World, encounter: CanvasLayer) -> bool:
+	var site: Node3D = encounter.get("site")
+	if not is_instance_valid(site):
+		return false
+	w.autopilot = false
+	w.player.global_position = site.global_position
+	var deadline := Time.get_ticks_msec() + 15000
+	while Time.get_ticks_msec() < deadline and w.running and not w.player.downed:
+		var guest: Player = encounter.get("guest")
+		if is_instance_valid(guest) and not guest.downed and guest.global_position.distance_to(site.global_position) <= Intel.GUEST_RADIUS:
+			return true
+		await get_tree().physics_frame
+	return false
+
+func _interruptions(w: World, encounter: CanvasLayer) -> bool:
+	if not await _approach(w, encounter):
+		return false
+	var tracker: RefCounted = encounter.get("tracker")
+	var deadline := Time.get_ticks_msec() + 15000
+	while Time.get_ticks_msec() < deadline and float(tracker.get("hold")) < 0.3 and not w.player.downed:
+		await get_tree().physics_frame
+	if float(tracker.get("hold")) < 0.3:
+		return false
+	get_tree().paused = true
+	await _wait(0.2)
+	_check(float(tracker.get("hold")) == 0.0 and Intel.record(encounter.get("state")).decoded.is_empty(), "kira_native_pause_reset")
+	get_tree().paused = false
+	var site: Node3D = encounter.get("site")
+	var before: Array = w.enemies.duplicate()
+	w.spawn_enemy("quve", site.global_position, false)
+	var threat: Enemy
+	for enemy in w.enemies:
+		if is_instance_valid(enemy) and enemy is Enemy and not before.has(enemy):
+			threat = enemy
+			break
+	var count: int = encounter.call("_scan_threats", site.global_position)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_check(is_instance_valid(threat) and count > 0 and float(tracker.get("hold")) == 0.0 and Intel.record(encounter.get("state")).decoded.is_empty(), "kira_native_hostile_interrupt")
+	if is_instance_valid(threat):
+		threat.global_position += Vector3(35.0, 0.0, 0.0)
+	return true
+
+func _decode(w: World, encounter: CanvasLayer, count: int) -> bool:
+	var deadline := Time.get_ticks_msec() + 30000
+	while Time.get_ticks_msec() < deadline and w.running and not w.player.downed:
+		if Intel.record(encounter.get("state")).decoded.size() == count:
+			w.autopilot = false
+			return true
+		if encounter.get("phase") != "intel":
+			return false
+		var site: Node3D = encounter.get("site")
+		if not is_instance_valid(site):
+			return false
+		w.player.global_position = site.global_position
+		# Use normal native attacks when a wandering mob enters the cache radius.
+		w.autopilot = int(encounter.call("_scan_threats", site.global_position)) > 0
+		await get_tree().physics_frame
+	w.autopilot = false
+	return false
+
+func _fight(w: World, encounter: CanvasLayer, token: String) -> bool:
+	w.autopilot = true
+	Engine.time_scale = 2.0
+	var deadline := Time.get_ticks_msec() + 45000
+	while Time.get_ticks_msec() < deadline and w.running and not w.player.downed and encounter.get("phase") == "intel":
+		if Intel.record(encounter.get("state")).defeated.has(token):
+			break
+		var targets: Dictionary = encounter.get("targets")
+		var target: Variant = targets.get(token)
+		var site: Node3D = encounter.get("site")
+		if is_instance_valid(target) and is_instance_valid(site):
+			var offset: Vector3 = (target.global_position - site.global_position).limit_length(Intel.AMBUSH_RADIUS - 2.0)
+			w.player.global_position = site.global_position + offset
+		await get_tree().physics_frame
+	Engine.time_scale = 1.0
+	w.autopilot = false
+	return Intel.record(encounter.get("state")).defeated.has(token)
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if not _check(Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--kira-native-qa") and args.has("--kira-direct-map-fixture"), "kira_native_isolated"):
+		_finish()
+		return
+	if not _check(Intel.native_contract(GameData.STAGES, GameData.CLASSES, GameData.MONSTERS), "kira_native_actual_contract"):
+		_finish()
+		return
+	Save.set_setting("privacy_seen", true)
+	Save.set_setting("onboarded", true)
+	var state: Dictionary = Bonds.migrate(Save.setting(Quest.KEY, {}), Save.setting(Quest.LEGACY_FRIENDS, []))
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await _wait(0.8)
+	w.menus.auto_pick = true
+	var encounter = Kira.new()
+	add_child(encounter)
+
+	if args.has("--kira-resume-qa"):
+		var snapshot: Dictionary = RunSave.info()
+		var remaining := Intel.remaining_targets(state)
+		if not _check(RunSave.exists() and remaining.size() == 1 and Intel.snapshot_matches(state, snapshot, Intel.STAGE) and RunSave.resume(w), "kira_native_restart_disk"):
+			_finish(encounter)
+			return
+		w.menus.close()
+		get_tree().paused = false
+		w.autopilot = false
+		var wrong := snapshot.duplicate(true)
+		wrong[Intel.SNAPSHOT_KEY]["intel"]["defeated"] = []
+		_check(not encounter.restore_guest(w, wrong) and w.heroes.size() == 1, "kira_native_stale_snapshot_rejected")
+		if not _check(encounter.restore_guest(w, snapshot) and w.heroes.size() == 2 and encounter.targets.keys() == remaining.keys() and encounter.guest.class_id == Intel.JOB and encounter.guest.input is HeroInput.BotHero, "kira_native_only_missing_target"):
+			_finish(encounter)
+			return
+		var token: String = remaining.keys()[0]
+		if not _check(await _approach(w, encounter) and await _fight(w, encounter, token) and Intel.objective(encounter.state) == "report", "kira_native_final_ambush_death"):
+			_finish(encounter)
+			return
+		_check(not Save.setting(Quest.LEGACY_FRIENDS, []).has(Intel.JOB), "kira_native_combat_not_recruitment")
+		w.player.global_position = encounter.guest.global_position
+		encounter.interact()
+		Save.flush()
+		Save.load_profile()
+		_check(encounter.phase == "friend" and Save.setting(Quest.LEGACY_FRIENDS, []).count(Intel.JOB) == 1 and Bonds.hearts(encounter.state, Intel.JOB) == 2 and Save.setting("svv_offline_party", []).is_empty(), "kira_native_report_persistent")
+		_check(RunSave.save(w) and Intel.snapshot_matches(encounter.state, RunSave.info(), Intel.STAGE), "kira_native_completed_snapshot")
+	else:
+		w.enter_town("mage")
+		await _wait(0.5)
+		w.coop_classes.clear()
+		w.training = false
+		w.festival_mode = false
+		w.set_stage(Intel.STAGE)
+		w.start_run("mage")
+		var deadline := Time.get_ticks_msec() + 25000
+		while Time.get_ticks_msec() < deadline and (not w.running or not is_instance_valid(w.player) or w.map == null or get_tree().paused):
+			await get_tree().process_frame
+		w.autopilot = false
+		if not _check(encounter.begin(w, 1) and is_instance_valid(encounter.npc) and encounter.npc.sprite is Sprite3D and encounter.npc.sprite.texture != null, "kira_native_composed_sprite"):
+			_finish(encounter)
+			return
+		encounter.interact()
+		_check(encounter.phase == "waiting" and w.heroes.size() == 1, "kira_native_distant_meet_rejected")
+		w.player.global_position = encounter.point
+		encounter.interact()
+		if not _check(encounter.phase == "intel" and w.heroes.size() == 2 and encounter.guest.class_id == Intel.JOB and encounter.guest.input is HeroInput.BotHero and Bonds.hearts(encounter.state, Intel.JOB) == 1, "kira_native_guest"):
+			_finish(encounter)
+			return
+		if not _check(await _interruptions(w, encounter), "kira_native_interruptions_setup"):
+			_finish(encounter)
+			return
+		for count in range(1, 4):
+			if not _check(await _decode(w, encounter, count), "kira_native_decode_%d" % count):
+				_finish(encounter)
+				return
+		_check(Intel.record(encounter.state).decoded == Intel.CACHES, "kira_native_three_caches")
+		if not _check(await _approach(w, encounter), "kira_native_ambush_approach"):
+			_finish(encounter)
+			return
+		encounter.interact()
+		if not _check(encounter.targets.keys() == Intel.TARGETS.keys() and Intel.objective(encounter.state) == "ambush", "kira_native_two_exact_targets"):
+			_finish(encounter)
+			return
+		var second: Enemy = encounter.targets["kira_ambush_hylozoist"]
+		second.global_position += Vector3(36.0, 0.0, 0.0)
+		if not _check(await _fight(w, encounter, "kira_ambush_gibbet") and Intel.remaining_targets(encounter.state) == {"kira_ambush_hylozoist":"hylozoist"}, "kira_native_first_ambush_death"):
+			_finish(encounter)
+			return
+		_check(RunSave.save(w) and Intel.snapshot_matches(encounter.state, RunSave.info(), Intel.STAGE) and RunSave.info().get("offline_party", []).is_empty(), "kira_native_separate_snapshot")
+	_finish(encounter)
