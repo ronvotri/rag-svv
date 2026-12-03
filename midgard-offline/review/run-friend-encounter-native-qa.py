@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 PHASES = (
+    ('support6_start', ['--friend-party-bonds-qa', '--friend-support6-qa']),
     ('friendstory_suspend', ['--friend-party-bonds-qa', '--friend-story-qa']),
     ('friendstory_resume', ['--friend-party-bonds-qa', '--friend-story-qa', '--party-bond-resume-qa']),
     ('partybond_suspend', ['--friend-party-bonds-qa']),
@@ -59,6 +60,7 @@ PHASES = (
 
 # Select related profiles together while keeping their saves isolated.
 QA_GROUPS = {
+    'support6': ('support6',),
     'friendstory': ('friendstory',),
     'partybond': ('partybond',),
     'mira': ('native',),
@@ -78,6 +80,7 @@ QA_GROUPS = {
 
 # These assertions are emitted by the selected group on the native client.
 REQUIRED_MARKERS = {
+    'support6': ('w46_support_native_runtime', 'w46_support_native_mira', 'w46_support_native_cooldown', 'w46_support_native_mark', 'w46_support_native_next_hit', 'w46_support_native_no_repeat', 'w46_support_native_disk'),
     'friendstory': ('w46_story_native_runtime_start', 'w46_story_native_ui', 'w46_story_native_mira_identity', 'w46_story_native_correct_map_prompt', 'w46_story_native_real_dialogue', 'w46_story_native_cancel_no_award', 'w46_story_native_choice_before_award', 'w46_story_native_button_award', 'w46_story_native_suspend', 'w46_story_native_resume', 'w46_story_native_runtime_resume', 'w46_story_native_restart_no_replay', 'w46_story_native_victory_separate'),
     'partybond': ('w46_native_start', 'w46_native_party_identity', 'w46_no_early_award', 'w46_suspend_native', 'w46_snapshot_binds_serial', 'w46_regular_party_snapshot', 'w46_native_resume', 'w46_native_existing', 'w46_resume_same_roster', 'w46_no_early_award_resume', 'w46_native_victory_points', 'w46_native_closed_serial', 'w46_replay_and_disk_points', 'w46_keeps_saved_roster', 'w46_native_journal_opens', 'w46_native_journal_saved_points', 'w46_native_journal_honest_perks', 'w46_native_journal_read_only'),
     'mira': (
@@ -499,8 +502,10 @@ def main(argv=None):
             shutil.copyfile(fonts / "OFL.txt", project / "assets/ro/fonts/NotoSans-OFL.txt")
             load("patch-friend-encounter-wave45").install(project)
             load("patch-friend-journal-wave45").install(project)
-            if "partybond" in groups or "friendstory" in groups:
+            if any(g in groups for g in ("partybond", "friendstory", "support6")):
                 load("patch-friend-party-wave46").install(project)
+            if "support6" in groups:
+                load("patch-friend-support-wave46").install(project)
             env = os.environ.copy()
             for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
                 location = work / "qa-profile" / key.lower()
@@ -561,7 +566,7 @@ def main(argv=None):
                     scene = "friend_haneul_native_probe"
                 if phase.startswith(("kira_", "kiramanaged_")):
                     scene = "friend_kira_native_probe"
-                if phase.startswith(("partybond_", "friendstory_")):
+                if phase.startswith(("partybond_", "friendstory_", "support6_")):
                     scene = "friend_party_native_probe"
                 result = run(["res://addons/svv_offline/qa/" + scene + ".tscn", "--",
                               "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)

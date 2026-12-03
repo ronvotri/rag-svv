@@ -15,6 +15,7 @@ var status := "idle"
 var reason := ""
 var awards: Dictionary = {}
 var story_ui: CanvasLayer
+var support6: Node
 
 func arm(w: World, data: Dictionary, is_resume: bool) -> void:
 	world = w
@@ -151,6 +152,13 @@ func _process(_delta: float) -> void:
 			story_ui.name = "SVVW46Story"
 			add_child(story_ui)
 			story_ui.call("arm", world, self)
+	if OS.get_cmdline_user_args().has("--friend-support6-qa"):
+		var support_script: Script = load("res://addons/svv_offline/friend_support6_native.gd")
+		if support_script != null and support_script.can_instantiate():
+			support6 = support_script.new()
+			support6.name = "SVVW46Support6"
+			add_child(support6)
+			support6.call("arm", world, self)
 
 func snapshot_decision() -> Dictionary:
 	if not _scope() or decision.is_empty():
@@ -162,6 +170,8 @@ func finish(victory: bool, preserve_suspend: bool) -> void:
 	armed = false
 	if is_instance_valid(story_ui):
 		story_ui.call("retire")
+	if is_instance_valid(support6):
+		support6.call("retire")
 	if not _scope() or decision.is_empty() or not _ready_save():
 		return
 	if preserve_suspend and RunSave.exists():
@@ -189,3 +199,5 @@ func retire() -> void:
 	armed = false
 	if is_instance_valid(story_ui):
 		story_ui.call("retire")
+	if is_instance_valid(support6):
+		support6.call("retire")

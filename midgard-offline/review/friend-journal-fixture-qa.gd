@@ -5,6 +5,7 @@ const Quest = preload("friend_mira_quest.gd")
 const Journal = preload("friend_journal.gd")
 const PartyBonds = preload("friend_party_bonds.gd")
 const Story4 = preload("friend_story4.gd")
+const Support6 = preload("friend_support6.gd")
 const Hunt = preload("friend_elowen_quest.gd")
 const Scheduler = preload("friend_encounter_scheduler.gd")
 const Research = preload("friend_eira_quest.gd")
@@ -170,6 +171,7 @@ func _run() -> void:
 	_check(Journal.grid_caption(rows, "payon") == "Bạn 0/2" and Journal.grid_caption(rows, "unknown").is_empty(), "compact_map_counter")
 	await _test_bond_display(assignments, profiles)
 	_test_story4(native, assignments, profiles)
+	_test_support6(native, assignments, profiles)
 	_test_elowen()
 	_test_scheduler(native, classes)
 	_eira_rules(native, classes)
@@ -2394,3 +2396,43 @@ func _test_story4(native: Dictionary, assignments: Dictionary, profiles: Diction
 		var done := Story4.plan_complete(start["profile"],start["state"],1,"prontera","acolyte",["acolyte"],"a")
 		_check(done.get("ok",false) and done.get("awards",{}).get("acolyte",{}).get("points") == 2, "w46_story_cap_actual_delta")
 	_check(Story4.status(cap,"acolyte",false) == "unavailable" and Story4.scene("unknown").is_empty(), "w46_story_no_unrecruited")
+
+func _test_support6(native: Dictionary, assignments: Dictionary, profiles: Dictionary) -> void:
+	var p := {"settings":{"svv_offline_friends":["acolyte","archer"],"svv_offline_party":["acolyte","archer"]},"zeny":55}
+	var s := Bonds.migrate({},["acolyte","archer"])
+	s["friends"]["acolyte"]["points"] = 59
+	s["friends"]["archer"]["points"] = 60
+	p["settings"][Quest.KEY] = s
+	var start := PartyBonds.plan_start(p,s,1,"prontera",["acolyte","archer"],native,true)
+	if not _check(start.get("ok",false),"w46_support_start"):
+		return
+	p = start["profile"]
+	s = start["state"]
+	_check(not Support6.available(s,1,"acolyte",["acolyte","archer"],true) and Support6.available(s,1,"archer",["acolyte","archer"],true),"w46_support_threshold")
+	_check(not Support6.available(s,1,"archer",["acolyte"],true) and not Support6.available(s,1,"archer",["archer"],false) and not Support6.available(s,2,"archer",["archer"],true),"w46_support_roster_and_serial")
+	s["friends"]["acolyte"]["points"] = 60
+	p["settings"][Quest.KEY] = s
+	var before := p.duplicate(true)
+	var one := Support6.plan_spend(p,s,1,"acolyte",["acolyte","archer"])
+	if not _check(one.get("ok",false),"w46_support_first_spend"):
+		return
+	_check(p == before and Support6.spent(one["state"],1,"acolyte") == 1 and Support6.spent(one["state"],1,"archer") == 0,"w46_support_independent_read_only")
+	var two := Support6.plan_spend(one["profile"],one["state"],1,"acolyte",["acolyte","archer"])
+	if not _check(two.get("ok",false),"w46_support_second_spend"):
+		return
+	var disk: Dictionary = JSON.parse_string(JSON.stringify(two["profile"]))
+	var loaded := Bonds.migrate(disk["settings"][Quest.KEY],["acolyte","archer"])
+	_check(Support6.spent(loaded,1,"acolyte") == 2 and not Support6.plan_spend(disk,loaded,1,"acolyte",["acolyte","archer"]).get("ok",false),"w46_support_reload_cap")
+	_check(Bonds.profile(loaded,"acolyte")["points"] == 60 and disk["zeny"] == 55,"w46_support_preserves_points")
+	var done := PartyBonds.plan_finish(disk,loaded,1,"prontera",["acolyte","archer"],true)
+	if not _check(done.get("ok",false),"w46_support_close"):
+		return
+	start = PartyBonds.plan_start(done["profile"],done["state"],2,"prontera",["acolyte","archer"],native,true)
+	_check(start.get("ok",false) and Support6.spent(start.get("state",{}),2,"acolyte") == 0,"w46_support_new_run_resets_charges")
+	_check(is_equal_approx(Support6.mira_heal(35,100,17,8),30) and is_equal_approx(Support6.mira_heal(36,100,17,8),17) and is_equal_approx(Support6.mira_heal(20,100,17,8.1),17) and is_equal_approx(Support6.mira_heal(0,100,17,3),17),"w46_support_mira_bounds")
+	_check(Support6.marked_damage(100) == 120 and Support6.marked_damage(100.0) == 120.0 and Support6.marked_damage(0) == 0,"w46_support_mark_damage_math")
+	var row := Journal.entry("acolyte",profiles.acolyte,"Tu Sĩ",loaded,assignments,["acolyte","archer"],["acolyte"],{},{},[])
+	_check(row["support6"]["ready"] and Journal.detail_text(row,[row]).contains("Hồi phục khẩn cấp"),"w46_support_journal")
+	var malformed := loaded.duplicate(true)
+	malformed[Support6.KEY]["counts"]["acolyte"] = 3
+	_check(not Support6.available(malformed,1,"archer",["archer"],true),"w46_support_malformed_ledger")

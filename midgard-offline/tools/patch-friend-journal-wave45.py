@@ -392,7 +392,7 @@ def install(project):
     previewed = transform_preview(preview.read_text(encoding="utf-8"))
     world_selector = project / "scripts/ui/world_select.gd"
     world_selected = transform_world_selector(world_selector.read_text(encoding="utf-8"))
-    for name in ("friend_bonds", "friend_party_bonds", "friend_story4", "friend_encounter_catalog", "friend_mira_quest", "friend_journal", "friend_elowen_quest", "friend_eira_quest", "friend_lumi_quest", "friend_nao_quest", "friend_alden_quest", "friend_mino_quest", "friend_riku_quest", "friend_cole_quest", "friend_haneul_quest", "friend_kira_quest"):
+    for name in ("friend_bonds", "friend_party_bonds", "friend_story4", "friend_support6", "friend_encounter_catalog", "friend_mira_quest", "friend_journal", "friend_elowen_quest", "friend_eira_quest", "friend_lumi_quest", "friend_nao_quest", "friend_alden_quest", "friend_mino_quest", "friend_riku_quest", "friend_cole_quest", "friend_haneul_quest", "friend_kira_quest"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     assistant.write_text(changed, encoding="utf-8", newline="\n")
     menus.write_text(prepared, encoding="utf-8", newline="\n")

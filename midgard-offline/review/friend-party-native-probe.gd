@@ -3,6 +3,7 @@ extends Node
 ## end-run method, not represented as a naturally won combat session.
 const Party = preload("res://addons/svv_offline/friend_party_bonds.gd")
 const Story = preload("res://addons/svv_offline/friend_story4.gd")
+const Support6 = preload("res://addons/svv_offline/friend_support6.gd")
 const Bonds = preload("res://addons/svv_offline/friend_bonds.gd")
 const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
 var errors := 0
@@ -44,6 +45,9 @@ func _runtime(w: World) -> Node:
 func _run() -> void:
 	if not _check(Save._name == "profile_offline_test", "w46_disposable_profile"):
 		_finish()
+		return
+	if OS.get_cmdline_user_args().has("--friend-support6-qa"):
+		await _support_run()
 		return
 	if OS.get_cmdline_user_args().has("--friend-story-qa"):
 		await _story_run()
@@ -200,4 +204,78 @@ func _story_run() -> void:
 	_check(Bonds.profile(_state(),"acolyte")["points"] == 50 and Story.status(_state(),"acolyte",true) == "completed" and Bonds.profile(_state(),"archer")["points"] == 40, "w46_story_native_button_award")
 	_check(RunSave.save(w),"w46_story_native_suspend")
 	Save.flush()
+	_finish()
+
+func _support_run() -> void:
+	Save.set_setting("privacy_seen",true)
+	Save.set_setting("onboarded",true)
+	Save.set_setting(Quest.LEGACY_FRIENDS,["acolyte","archer"])
+	Save.set_setting("svv_offline_party",["acolyte","archer"])
+	var s := _state()
+	for job in ["acolyte","archer"]:
+		s["friends"][job]["points"] = 60
+	Save.set_setting(Quest.KEY,s)
+	Save.flush()
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await _wait(0.8)
+	w.enter_town("mage")
+	await _wait(0.5)
+	w.menus.auto_pick = true
+	w.coop_classes.assign(["acolyte","archer"])
+	w.training = false
+	w.festival_mode = false
+	w.set_stage("prontera")
+	w.start_run("mage")
+	var rt := await _runtime(w)
+	if not _check(is_instance_valid(rt) and rt.get("status") == "new" and is_instance_valid(rt.get("support6")), "w46_support_native_runtime"):
+		_finish()
+		return
+	var support: Node = rt.get("support6")
+	w.autopilot = false
+	var archer: Player
+	var mira: Player
+	for hero in w.heroes:
+		if hero == w.player:
+			continue
+		if str(hero.get_meta("svv_bot_class","")) == "acolyte":
+			mira = hero
+		elif str(hero.get_meta("svv_bot_class","")) == "archer":
+			archer = hero
+	if not _check(is_instance_valid(mira) and is_instance_valid(archer),"w46_support_native_identity"):
+		_finish()
+		return
+	# Controlled HP and proximity; invoke the actual existing assistant heal path.
+	SVVAssistant.support_cooldown_seconds = 999.0
+	for hero in w.heroes:
+		hero.hp = hero.max_hp
+	mira.global_position = w.player.global_position
+	w.player.hp = w.player.max_hp * 0.30
+	var before: float = w.player.hp
+	var healed: bool = SVVAssistant._try_support_heal(w)
+	_check(healed and is_equal_approx(w.player.hp-before,ceilf(w.player.max_hp*0.30)) and Support6.spent(_state(),1,"acolyte") == 1,"w46_support_native_mira")
+	w.player.hp = w.player.max_hp * 0.30
+	before = w.player.hp
+	healed = SVVAssistant._try_support_heal(w)
+	_check(healed and is_equal_approx(w.player.hp-before,ceilf(w.player.max_hp*0.17)) and Support6.spent(_state(),1,"acolyte") == 1,"w46_support_native_cooldown")
+	# Native enemy + controlled post-hit evidence. The real World damage
+	# hook is installed/compiled; this fixture does not claim natural combat.
+	var existing: Array = w.enemies.duplicate()
+	w.spawn_enemy("poring",w.player.global_position+Vector3(3,0,0),false)
+	var target: Enemy
+	for enemy in w.enemies:
+		if is_instance_valid(enemy) and not existing.has(enemy):
+			target = enemy
+			break
+	if not _check(is_instance_valid(target) and target.hp > 0,"w46_support_native_target"):
+		_finish()
+		return
+	w.call("svv_w46_support_mark",target,archer,target.hp+1.0)
+	_check(support.get("mark") != null and is_instance_valid(support.get("label")),"w46_support_native_mark")
+	var result: Variant = w.call("svv_w46_support_damage",target,w.player,100)
+	_check(result == 120 and Support6.spent(_state(),1,"archer") == 1,"w46_support_native_next_hit")
+	_check(w.call("svv_w46_support_damage",target,w.player,100) == 100 and Support6.spent(_state(),1,"archer") == 1,"w46_support_native_no_repeat")
+	Save.flush()
+	Save.load_profile()
+	_check(Support6.spent(_state(),1,"acolyte") == 1 and Support6.spent(_state(),1,"archer") == 1,"w46_support_native_disk")
 	_finish()

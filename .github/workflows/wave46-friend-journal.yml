@@ -7,6 +7,9 @@ on:
       - 'midgard-offline/original-addons/friend_journal.gd'
       - 'midgard-offline/original-addons/friend_party_bonds.gd'
       - 'midgard-offline/original-addons/friend_story4.gd'
+      - 'midgard-offline/original-addons/friend_support6.gd'
+      - 'midgard-offline/tools/patch-friend-support-wave46.py'
+      - 'midgard-offline/review/test_friend_support_patch.py'
       - 'midgard-offline/original-addons/friend_elowen_quest.gd'
       - 'midgard-offline/original-addons/friend_eira_quest.gd'
       - 'midgard-offline/original-addons/friend_lumi_quest.gd'
@@ -47,6 +50,8 @@ jobs:
           python-version: '3.12'
       - name: Verify original assistant integration anchors
         run: python -m unittest discover -s midgard-offline/review -p test_friend_journal_patch.py
+      - name: Check scoped support patch anchors
+        run: python -m unittest discover -s midgard-offline/review -p test_friend_support_patch.py
       - name: Check read-only model and real Godot row controls
         run: python midgard-offline/review/run-friend-journal-qa.py
       - uses: actions/upload-artifact@v4
