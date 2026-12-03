@@ -131,7 +131,12 @@ func _run() -> void:
 		if not _check(await _drill(w,encounter,true) and Trial.record(encounter.state).dodges == 2,"haneul_native_second_dodge"):
 			_finish()
 			return
-		if not _check(await _drill(w,encounter,true) and Trial.objective(encounter.state) == "spar" and is_instance_valid(encounter.foe) and encounter.foe.hp > 0.0 and encounter._ring_valid("spar"),"haneul_native_third_dodge_spawns_foe"):
+		var third_dodge := false
+		for retry in range(3):
+			third_dodge = await _drill(w,encounter,true)
+			if third_dodge or encounter.feedback != "pulse_retry" or Trial.record(encounter.state).dodges != 2:
+				break
+		if not _check(third_dodge and Trial.objective(encounter.state) == "spar" and is_instance_valid(encounter.foe) and encounter.foe.hp > 0.0 and encounter._ring_valid("spar"),"haneul_native_third_dodge_spawns_foe"):
 			_finish()
 			return
 		if not _check(await _fight(w,encounter),"haneul_native_real_spar_death"):

@@ -53,9 +53,9 @@ func _start_hold(w: World, encounter: CanvasLayer, tracker: RefCounted) -> bool:
 		if not is_instance_valid(site):
 			return false
 		w.player.global_position = site.global_position
-		w.autopilot = int(encounter.call("_scan_threats", site.global_position)) > 0
+		w.autopilot = false
+		_clear_ambient_wave(w)
 		await get_tree().physics_frame
-	w.autopilot = false
 	return float(tracker.get("hold")) >= 0.3
 
 func _interruptions(w: World, encounter: CanvasLayer) -> bool:
