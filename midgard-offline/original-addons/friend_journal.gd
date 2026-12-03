@@ -3,6 +3,7 @@ extends RefCounted
 ## Native recruitment/party actions remain in the assistant adapter.
 const Bonds = preload("friend_bonds.gd")
 const PartyBonds = preload("friend_party_bonds.gd")
+const Story4 = preload("friend_story4.gd")
 const Catalog = preload("friend_encounter_catalog.gd")
 const Quest = preload("friend_mira_quest.gd")
 const Hunt = preload("friend_elowen_quest.gd")
@@ -157,7 +158,7 @@ static func entry(job: String, profile: Dictionary, job_label: String, bonds: Di
 		"job": job, "name": "???" if hidden else str(profile.get("name", job_label)),
 		"job_label": job_label, "rarity": str(profile.get("rarity", "Normal")),
 		"status": status, "status_label": label, "hidden": hidden,
-		"hearts": hearts, "bond": friendship_progress(bonds, job, recruited), "stage": str(hint.get("stage", "")), "location": str(hint.get("location", "")),
+		"hearts": hearts, "bond": friendship_progress(bonds, job, recruited), "story4": Story4.journal_hint(bonds, job, recruited), "stage": str(hint.get("stage", "")), "location": str(hint.get("location", "")),
 		"rumor": str(hint.get("rumor", "")), "active": active,
 		"recruited": recruited, "legacy_pending": old_pending, "detail": detail,
 		"action": action, "action_label": action_label,
@@ -266,6 +267,10 @@ static func detail_text(row: Dictionary, entries: Array) -> String:
 	text += rarity_label(str(row["rarity"])) + " · " + _safe(str(row["status_label"])) + "\n"
 	text += "[color=#ff9eac]" + hearts_text(int(row["hearts"])) + "[/color]  " + str(row["hearts"]) + "/10 tim\n"
 	text += friendship_text(row.get("bond", {}))
+	var story: Dictionary = row.get("story4", {})
+	if not story.is_empty():
+		text += "\nSự kiện 4 tim (QA): " + _safe(str(story["title"])) + "\n"
+		text += "Đã hoàn thành.\n" if story["status"] == "completed" else "Mang NPC này đến " + _safe(str(story["location"])) + " và trò chuyện ở nơi an toàn (bản thử nghiệm).\n"
 	if not str(row["location"]).is_empty():
 		var count := map_counts(entries, str(row["stage"]))
 		text += "\n[color=#b3f3d0][b]Khu vực gặp:[/b][/color] " + _safe(str(row["location"])) + "\n"

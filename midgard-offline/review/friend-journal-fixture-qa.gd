@@ -3,6 +3,8 @@ const Bonds = preload("friend_bonds.gd")
 const Catalog = preload("friend_encounter_catalog.gd")
 const Quest = preload("friend_mira_quest.gd")
 const Journal = preload("friend_journal.gd")
+const PartyBonds = preload("friend_party_bonds.gd")
+const Story4 = preload("friend_story4.gd")
 const Hunt = preload("friend_elowen_quest.gd")
 const Scheduler = preload("friend_encounter_scheduler.gd")
 const Research = preload("friend_eira_quest.gd")
@@ -167,6 +169,7 @@ func _run() -> void:
 	_check(Journal.controller_targets(panel, [button]).is_empty(), "controller_targets_hidden_modal_empty")
 	_check(Journal.grid_caption(rows, "payon") == "Bạn 0/2" and Journal.grid_caption(rows, "unknown").is_empty(), "compact_map_counter")
 	await _test_bond_display(assignments, profiles)
+	_test_story4(native, assignments, profiles)
 	_test_elowen()
 	_test_scheduler(native, classes)
 	_eira_rules(native, classes)
@@ -2344,3 +2347,50 @@ func _test_bond_display(assignments: Dictionary, profiles: Dictionary) -> void:
 	_check(Journal.friendship_progress(state, "acolyte", false).is_empty() and Journal.friendship_progress(state, "old_job", true).is_empty(), "w46_journal_no_false_recruit_or_legacy_points")
 	state["party_bond_run_v1"] = {"version":99}
 	_check(Journal.friendship_progress(state, "acolyte", true).is_empty(), "w46_journal_bad_save_no_progress")
+
+func _test_story4(native: Dictionary, assignments: Dictionary, profiles: Dictionary) -> void:
+	_check(Story4.DATA.size() == Bonds.JOB_RARITY.size(), "w46_story_all_eleven")
+	var ids: Array = []
+	for job in Story4.DATA:
+		var content := Story4.scene(job)
+		var stage: String = content["stage"]
+		var id := Story4.event_id(job)
+		_check(not ids.has(id) and Catalog.STAGE_DATA.has(stage) and Catalog.FRIEND_DATA[job]["stage"] == stage and content["choices"].size() == 2 and not str(content["line"]).is_empty(), "w46_story_content_" + job)
+		ids.append(id)
+		var p := {"settings":{"svv_offline_friends":[job],"svv_offline_party":[job],"other":77},"zeny":99}
+		var state := Bonds.migrate({}, [job])
+		state["friends"][job]["points"] = 39
+		p["settings"][Quest.KEY] = state
+		_check(Story4.status(state,job,true) == "locked" and Story4.journal_hint(state,job,true).is_empty(), "w46_story_locked_" + job)
+		state["friends"][job]["points"] = 40
+		var start := PartyBonds.plan_start(p,state,1,stage,[job],native,true)
+		if not _check(start.get("ok",false),"w46_story_run_" + job):
+			continue
+		p = start["profile"]
+		state = start["state"]
+		var before := p.duplicate(true)
+		var other_stage := "payon" if stage != "payon" else "prontera"
+		_check(Story4.eligible(state,1,stage,job,[job],true) and not Story4.eligible(state,1,stage,job,[],true) and not Story4.eligible(state,2,stage,job,[job],true) and not Story4.eligible(state,1,other_stage,job,[job],true), "w46_story_actual_run_gate_" + job)
+		_check(not Story4.plan_complete(p,state,1,stage,job,[job],"bad").get("ok",false), "w46_story_invalid_choice_" + job)
+		var chosen := "a" if ids.size() % 2 == 0 else "b"
+		var done := Story4.plan_complete(p,state,1,stage,job,[job],chosen)
+		if not _check(done.get("ok",false),"w46_story_complete_" + job):
+			continue
+		var saved: Dictionary = done["state"]
+		_check(p == before and Bonds.profile(saved,job)["points"] == 50 and Bonds.profile(saved,job)["story4_choice"] == chosen and Bonds.profile(saved,job)["relationship"] == "platonic", "w46_story_award_once_" + job)
+		_check(done["profile"]["settings"]["svv_offline_party"] == [job] and done["profile"]["settings"]["other"] == 77 and done["profile"]["zeny"] == 99 and saved[PartyBonds.KEY] == state[PartyBonds.KEY], "w46_story_preserves_party_" + job)
+		var reloaded: Dictionary = JSON.parse_string(JSON.stringify(done["profile"]))
+		var loaded := Bonds.migrate(reloaded["settings"][Quest.KEY],[job])
+		_check(Story4.status(loaded,job,true) == "completed" and not Story4.plan_complete(reloaded,loaded,1,stage,job,[job],chosen).get("ok",false), "w46_story_reload_replay_" + job)
+		var row := Journal.entry(job,profiles[job],job,loaded,assignments,[job],[job],{},{},[])
+		_check(row["story4"]["status"] == "completed" and Journal.detail_text(row,[row]).contains("Đã hoàn thành."), "w46_story_journal_" + job)
+		var finish := PartyBonds.plan_finish(reloaded,loaded,1,stage,[job],true)
+		_check(finish.get("ok",false) and Bonds.profile(finish.get("state",{}),job).get("points") == 57, "w46_story_and_adventure_independent_" + job)
+	var cap := Bonds.migrate({},["acolyte"])
+	cap["friends"]["acolyte"]["points"] = 98
+	var p := {"settings":{"svv_offline_friends":["acolyte"],Quest.KEY:cap}}
+	var start := PartyBonds.plan_start(p,cap,1,"prontera",["acolyte"],native,true)
+	if _check(start.get("ok",false),"w46_story_cap_start"):
+		var done := Story4.plan_complete(start["profile"],start["state"],1,"prontera","acolyte",["acolyte"],"a")
+		_check(done.get("ok",false) and done.get("awards",{}).get("acolyte",{}).get("points") == 2, "w46_story_cap_actual_delta")
+	_check(Story4.status(cap,"acolyte",false) == "unavailable" and Story4.scene("unknown").is_empty(), "w46_story_no_unrecruited")

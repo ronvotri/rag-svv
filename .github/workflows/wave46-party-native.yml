@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/wave46-party-native.yml'
       - 'midgard-offline/original-addons/friend_party_bond*.gd'
+      - 'midgard-offline/original-addons/friend_story4*.gd'
       - 'midgard-offline/original-addons/friend_journal.gd'
       - 'midgard-offline/tools/patch-friend-journal-wave45.py'
       - 'midgard-offline/review/friend-party-native-probe.gd'
@@ -35,11 +36,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python midgard-offline/tools/fetch-build-input.py
       - name: Native Party bond start, suspend, restart and controlled victory
-        run: python midgard-offline/review/run-friend-encounter-native-qa.py --group partybond
+        run: python midgard-offline/review/run-friend-encounter-native-qa.py --group partybond --group friendstory
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: wave46-party-native-report
-          path: midgard-offline/work/wave45-native-qa-partybond.json
+          path: midgard-offline/work/wave45-native-qa-partybond-friendstory.json
           if-no-files-found: ignore
           retention-days: 7

@@ -14,6 +14,7 @@ var decision: Dictionary = {}
 var status := "idle"
 var reason := ""
 var awards: Dictionary = {}
+var story_ui: CanvasLayer
 
 func arm(w: World, data: Dictionary, is_resume: bool) -> void:
 	world = w
@@ -143,6 +144,13 @@ func _process(_delta: float) -> void:
 		return
 	decision = Party._record(_state()).get("active", {}).duplicate(true)
 	status = str(receipt["status"])
+	if OS.get_cmdline_user_args().has("--friend-story-qa"):
+		var story_script: Script = load("res://addons/svv_offline/friend_story4_native.gd")
+		if story_script != null and story_script.can_instantiate():
+			story_ui = story_script.new()
+			story_ui.name = "SVVW46Story"
+			add_child(story_ui)
+			story_ui.call("arm", world, self)
 
 func snapshot_decision() -> Dictionary:
 	if not _scope() or decision.is_empty():
@@ -152,6 +160,8 @@ func snapshot_decision() -> Dictionary:
 
 func finish(victory: bool, preserve_suspend: bool) -> void:
 	armed = false
+	if is_instance_valid(story_ui):
+		story_ui.call("retire")
 	if not _scope() or decision.is_empty() or not _ready_save():
 		return
 	if preserve_suspend and RunSave.exists():
@@ -177,3 +187,5 @@ func finish(victory: bool, preserve_suspend: bool) -> void:
 
 func retire() -> void:
 	armed = false
+	if is_instance_valid(story_ui):
+		story_ui.call("retire")
