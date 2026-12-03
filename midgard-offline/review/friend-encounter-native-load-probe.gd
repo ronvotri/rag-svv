@@ -34,6 +34,8 @@ func _probe() -> void:
 		"res://addons/svv_offline/friend_haneul_quest.gd",
 		"res://addons/svv_offline/friend_haneul_reaction.gd",
 		"res://addons/svv_offline/friend_haneul_native.gd",
+		"res://addons/svv_offline/friend_kira_quest.gd",
+		"res://addons/svv_offline/friend_kira_intel_tracker.gd",
 		"res://addons/svv_offline/qa/friend_haneul_native_probe.gd",
 		"res://addons/svv_offline/qa/friend_cole_native_probe.gd",
 		"res://addons/svv_offline/qa/friend_riku_native_probe.gd",

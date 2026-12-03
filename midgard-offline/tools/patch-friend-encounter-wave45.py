@@ -55,7 +55,7 @@ def patch_appearance(source):
         raise ValueError("Native appearance assignment changed or already patched")
     addition = (
         '\tvar svv_w45_guest: String = str(get_meta("svv_w45_guest_job", ""))\n'
-        '\tif svv_w45_guest in ["acolyte", "archer", "mage", "novice", "swordsman", "merchant", "thief", "gunslinger", "taekwon"]:\n'
+        '\tif svv_w45_guest in ["acolyte", "archer", "mage", "novice", "swordsman", "merchant", "thief", "gunslinger", "taekwon", "ninja"]:\n'
         '\t\tvar svv_w45_identity: Dictionary = SVVCompanionTown._resolved_look(svv_w45_guest)\n'
         '\t\tif not svv_w45_identity.is_empty():\n'
         '\t\t\tappearance = appearance.duplicate(true)\n'
@@ -242,7 +242,7 @@ def install(project):
     for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy), (run_save, new_run_save), (hero_input, new_hero_input)]:
         path.write_text(content, encoding="utf-8", newline="\n")
     addon = project / "addons/svv_offline"
-    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime", "friend_eira_quest", "friend_eira_native", "friend_lumi_quest", "friend_lumi_pet_native", "friend_lumi_native", "friend_nao_quest", "friend_nao_escort_tracker", "friend_nao_native", "friend_alden_quest", "friend_alden_defense_tracker", "friend_alden_native", "friend_quest_guard", "friend_mino_quest", "friend_mino_native", "friend_riku_quest", "friend_riku_native", "friend_cole_quest", "friend_cole_clock", "friend_cole_native", "friend_haneul_quest", "friend_haneul_reaction", "friend_haneul_native"):
+    for name in ("friend_bonds", "friend_encounter_catalog", "friend_mira_quest", "friend_encounter_native", "friend_elowen_quest", "friend_elowen_native", "friend_encounter_scheduler", "friend_encounter_runtime", "friend_eira_quest", "friend_eira_native", "friend_lumi_quest", "friend_lumi_pet_native", "friend_lumi_native", "friend_nao_quest", "friend_nao_escort_tracker", "friend_nao_native", "friend_alden_quest", "friend_alden_defense_tracker", "friend_alden_native", "friend_quest_guard", "friend_mino_quest", "friend_mino_native", "friend_riku_quest", "friend_riku_native", "friend_cole_quest", "friend_cole_clock", "friend_cole_native", "friend_haneul_quest", "friend_haneul_reaction", "friend_haneul_native", "friend_kira_quest", "friend_kira_intel_tracker"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     shutil.copyfile(ROOT / "review/friend-haneul-native-probe.gd", addon / "qa/friend_haneul_native_probe.gd")
     (addon / "qa/friend_haneul_native_probe.tscn").write_text(

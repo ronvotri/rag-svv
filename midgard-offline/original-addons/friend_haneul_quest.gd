@@ -127,6 +127,11 @@ static func _advance(state: Dictionary, event: String, serial: int, stage: Strin
 				feedback = "dodge_pass"
 			else:
 				feedback = "dodge_retry"
+		"cancel_pulse":
+			if objective(state) != "reaction" or token != DRILL_TOKEN or row["pulse_id"].is_empty() or e.get("ring_valid") != true or not e.get("ring_instance") is int or str(e["ring_instance"]) != row["pulse_id"] or e.get("attempt") != row["attempt"] or e.get("interrupted") != true or not e.get("cause") in ["clock_discontinuity","mentor_outside"]:
+				return ""
+			row["pulse_id"] = ""
+			feedback = "pulse_retry"
 		"spar":
 			if objective(state) != "spar" or token != FOE_TOKEN or e.get("quest_spawn") != true or e.get("combat_death") != true or e.get("monster") != FOE or not e.get("enemy_instance") is int or int(e["enemy_instance"]) <= 0 or e.get("arena_valid") != true or float(e["player_distance"]) > SPAR_RADIUS or float(e["guest_distance"]) > SPAR_RADIUS:
 				return ""
@@ -164,7 +169,7 @@ static func plan(profile: Dictionary, expected: Dictionary, event: String, seria
 		"meet":
 			if allowed and token.is_empty() and evidence.is_empty() and _meet(state,serial,stage):
 				feedback = event
-		"arm","pulse","spar","report":
+		"arm","pulse","cancel_pulse","spar","report":
 			if allowed:
 				feedback = _advance(state,event,serial,stage,token,evidence)
 		"resume_cancel":

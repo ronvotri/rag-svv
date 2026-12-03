@@ -13,6 +13,7 @@ const Cargo = preload("friend_mino_quest.gd")
 const Relic = preload("friend_riku_quest.gd")
 const Bounty = preload("friend_cole_quest.gd")
 const Trial = preload("friend_haneul_quest.gd")
+const Intel = preload("friend_kira_quest.gd")
 
 static func legacy_pending(quests: Dictionary, job: String) -> bool:
 	var row: Variant = quests.get(job, {})
@@ -123,6 +124,8 @@ static func entry(job: String, profile: Dictionary, job_label: String, bonds: Di
 		detail = Bounty.detail(bonds)
 	elif not recruited and job == Trial.JOB and status in ["met", "quest"] and not Trial.detail(bonds).is_empty():
 		detail = Trial.detail(bonds)
+	elif not recruited and job == Intel.JOB and status in ["met", "quest"] and not Intel.detail(bonds).is_empty():
+		detail = Intel.detail(bonds)
 	elif not recruited and status == "met":
 		detail = "Tìm lại nhân vật để tiếp tục câu chuyện."
 	elif not recruited and job == Rescue.JOB and mapped:
@@ -145,6 +148,8 @@ static func entry(job: String, profile: Dictionary, job_label: String, bonds: Di
 			detail += "\n" + Bounty.detail(bonds)
 		if job == Trial.JOB and not Trial.detail(bonds).is_empty():
 			detail += "\n" + Trial.detail(bonds)
+		if job == Intel.JOB and not Intel.detail(bonds).is_empty():
+			detail += "\n" + Intel.detail(bonds)
 	if not native_available:
 		detail += "\nNghề này chưa khả dụng trong client hiện tại. Dữ liệu tình bạn được giữ nguyên."
 	return {

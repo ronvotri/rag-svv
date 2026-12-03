@@ -293,8 +293,9 @@ func _arm() -> bool:
 	if phase != "martial" or Trial.objective(state) != "reaction" or not _scope_ready() or not _ring_valid("reaction") or not Trial.record(state)["pulse_id"].is_empty():
 		return false
 	var e := _ring_evidence()
-	if not Trial._scope(e,serial,stage,Trial.DRILL_TOKEN) or not Trial._ring(e) or float(e["player_distance"]) > Trial.START_RADIUS:
+	if not Trial._scope(e,serial,stage,Trial.DRILL_TOKEN) or not Trial._ring(e) or float(e["player_distance"]) > Trial.START_RADIUS or float(e["guest_distance"]) > 4.0:
 		return false
+	Guard.guide(guest,serial,stage,center,3.5,2.0)
 	if not reaction.bind(serial,int(e["attempt"]),ring.get_instance_id(),world.player.get_instance_id(),guest.get_instance_id(),center,world.player.global_position,guest.global_position):
 		return false
 	if not _settle("arm",Trial.DRILL_TOKEN,e):
@@ -416,7 +417,7 @@ func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> boo
 	center = w.player.global_position
 	return _build_objective()
 
-func _process(delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if phase in ["idle","ended"]:
 		return
 	if not _allowed(world):
@@ -424,7 +425,7 @@ func _process(delta: float) -> void:
 		if phase in ["waiting","martial","failed"] and Trial.active(state,serial,stage,false) and not suspended:
 			_settle("abandon")
 		phase = "ended"
-		set_process(false)
+		set_physics_process(false)
 		_clear_objects()
 		panel.hide()
 		return
@@ -457,13 +458,15 @@ func _process(delta: float) -> void:
 			_abort("ring_lost")
 			return
 		if world.player.global_position.distance_to(center) <= Trial.MENTOR_RADIUS or not row["pulse_id"].is_empty():
-			Guard.guide(guest,serial,stage,center,4.0,2.0)
+			Guard.guide(guest,serial,stage,center,3.5,2.0)
 		else:
 			clear_guard()
 		if row["pulse_id"].is_empty():
 			action.text = "Bắt đầu né đòn"
-			action.visible = world.player.global_position.distance_to(center) <= Trial.START_RADIUS and guest.global_position.distance_to(center) <= Trial.MENTOR_RADIUS
-			if feedback == "dodge_retry":
+			action.visible = world.player.global_position.distance_to(center) <= Trial.START_RADIUS and guest.global_position.distance_to(center) <= 4.0
+			if feedback == "pulse_retry":
+				prompt.text += "\nĐòn vừa bị gián đoạn. Hãy thử lại."
+			elif feedback == "dodge_retry":
 				prompt.text += "\nChưa né được! Thử lại nhé."
 			elif feedback == "dodge_pass":
 				prompt.text += "\nNé thành công!"
@@ -484,7 +487,16 @@ func _process(delta: float) -> void:
 			else:
 				_paint_ring(Color("78bbdf"),"◇ Tâm luyện tập")
 		elif not reaction.valid:
-			_abort("pulse_scope_or_clock_invalid")
+			var failure: String = reaction.invalid_reason
+			print("W45_NATIVE_QA HANEUL_PULSE_INTERRUPTED ",JSON.stringify({"cause":failure,"delta":delta,"elapsed":reaction.elapsed,"player_distance":world.player.global_position.distance_to(center),"guest_distance":guest.global_position.distance_to(center)}))
+			# The verified ring/hero is still present. No progress is
+			# granted for an invalid sample; retry rather than retire
+			# all training. Death/lost identity still fails closed.
+			var e := _evidence(Trial.DRILL_TOKEN,center)
+			e.merge({"ring_valid":true,"ring_instance":ring.get_instance_id(),"attempt":int(row["attempt"]),"interrupted":true,"cause":failure},true)
+			if _settle("cancel_pulse",Trial.DRILL_TOKEN,e):
+				reaction.clear()
+				_paint_ring(Color("78bbdf"),"◇ Tâm luyện tập")
 		else:
 			var left: float = maxf(0.0,Trial.WINDUP-reaction.elapsed)
 			_paint_ring(Color("ef6666"),"NÉ ĐÒN! %.1fs" % left)

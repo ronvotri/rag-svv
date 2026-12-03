@@ -24,7 +24,7 @@ const FRIEND_DATA := {
 	"thief": {"stage":"pyramid","rumor":"Có người đang tìm một bảo vật bị đánh rơi trong kim tự tháp.","encounter":"Giải mã bia đá và tìm bảo vật","quest_type":"relic_puzzle"},
 	"gunslinger": {"stage":"mjolnir","rumor":"Tiếng súng vang lên trong hầm mỏ; một thợ săn đang truy đuổi mục tiêu.","encounter":"Hỗ trợ hợp đồng săn thưởng","quest_type":"timed_bounty"},
 	"taekwon": {"stage":"turtle","rumor":"Một võ sư đến đảo để tìm đối thủ xứng tầm.","encounter":"Cùng vượt thử thách võ đạo","quest_type":"martial_trials"},
-	"ninja": {"stage":"niflheim","rumor":"Một bóng người thoắt ẩn thoắt hiện giữa miền sương mù.","encounter":"Giải mã sự kiện bí mật","quest_type":"secret_item_mvp"},
+	"ninja": {"stage":"niflheim","rumor":"Một bóng người thoắt ẩn thoắt hiện giữa miền sương mù.","encounter":"Thu thập mật thư và phá cuộc phục kích","quest_type":"secret_intelligence"},
 }
 
 # Keep authored friendship/portrait IDs stable. Native gameplay has the

@@ -17,6 +17,7 @@ const SPRITE_CANDIDATES := {
 	"novice": [],
 	"gunslinger": [],
 	"taekwon": [],
+	"ninja": [],
 }
 # Character profiles can be authored now, independently of physical placement.
 # JOBS above includes three experimental Prontera placements for visual QA.
@@ -27,6 +28,7 @@ const NPC_NAMES := {
 	"thief": "Riku",
 	"merchant": "Mino",
 	"novice": "Nao",
+	"ninja": "Kira",
 }
 # Stable individual appearances in Prontera: the previous implementation used
 # hair=2/hair_color=0 for all five jobs, making everyone look cloned.
@@ -47,6 +49,8 @@ const NPC_LOOK := {
 	"merchant": {"gender": "m", "hair": 5, "hair_color": 3, "cloth": 3, "headgear": "", "target_hair": "brown", "target_outfit": "brown cap and red scarf; cream shirt, satchel"},
 	# Provisional distinct native Nao look; portrait/manual visual QA pending.
 	"novice": {"gender": "m", "hair": 4, "hair_color": 0, "cloth": 0, "headgear": ""},
+	# Provisional native Kira look, no town placement.
+	"ninja": {"gender": "m", "hair": 11, "hair_color": 0, "cloth": 0, "headgear": ""},
 }
 
 const NPC_GREETINGS := {
@@ -278,7 +282,7 @@ func _spawn_in_town(parent: Node3D) -> void:
 # Resolve in a fixed order, independent of NPC spawn/retry order.
 func _resolved_look(job: String) -> Dictionary:
 	var used: Dictionary = {}
-	var roster := ["acolyte", "swordsman", "mage", "archer", "thief", "merchant", "gunslinger", "taekwon", "novice"]
+	var roster := ["acolyte", "swordsman", "mage", "archer", "thief", "merchant", "gunslinger", "taekwon", "novice", "ninja"]
 	for current in roster:
 		var style: Dictionary = NPC_LOOK[current]
 		var gender: String = str(style["gender"])
@@ -352,7 +356,7 @@ func _portrait_extras(job: String) -> Array:
 
 
 func _native_friend_body(job: String) -> String:
-	if not job in ["novice", "gunslinger", "taekwon"]:
+	if not job in ["novice", "gunslinger", "taekwon", "ninja"]:
 		return job
 	# Resolve these classes from the actual engine definition.
 	var native_id: String = "super_novice" if job == "novice" else job
@@ -361,7 +365,7 @@ func _native_friend_body(job: String) -> String:
 
 
 func _first_original_sprite(job: String) -> String:
-	if job in ["novice", "gunslinger", "taekwon"]:
+	if job in ["novice", "gunslinger", "taekwon", "ninja"]:
 		var body: String = _native_friend_body(job)
 		var look: Dictionary = _resolved_look(job)
 		if body.is_empty() or look.is_empty():

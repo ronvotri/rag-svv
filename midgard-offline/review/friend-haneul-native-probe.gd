@@ -37,7 +37,7 @@ func _arm(w: World, encounter) -> bool:
 	var deadline: int = Time.get_ticks_msec() + 20000
 	while Time.get_ticks_msec() < deadline and encounter.phase == "martial" and w.running and not w.player.downed:
 		if encounter._arm():
-			return encounter.reaction.valid and encounter.reaction.elapsed == 0.0 and not Trial.record(encounter.state).pulse_id.is_empty()
+			return encounter.reaction.valid and encounter.reaction.elapsed == 0.0 and not Trial.record(encounter.state).pulse_id.is_empty() and encounter.guest.global_position.distance_to(encounter.center) <= 4.0
 		await get_tree().process_frame
 	print("W45_NATIVE_QA REASON ",encounter.reason)
 	return false

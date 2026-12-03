@@ -12,6 +12,7 @@ var guest_id := 0
 var center := Vector3.ZERO
 var elapsed := 0.0
 var valid := false
+var invalid_reason := ""
 
 func clear() -> void:
 	serial = 0
@@ -22,6 +23,7 @@ func clear() -> void:
 	center = Vector3.ZERO
 	elapsed = 0.0
 	valid = false
+	invalid_reason = ""
 
 func bind(run_serial: int, number: int, ring: int, player: int, guest: int, point: Vector3, player_at: Vector3, guest_at: Vector3) -> bool:
 	clear()
@@ -41,12 +43,21 @@ func bind(run_serial: int, number: int, ring: int, player: int, guest: int, poin
 func sample(run_serial: int, number: int, stage: String, ring: int, player: int, guest: int, ordinary: bool, paused: bool, player_alive: bool, guest_alive: bool, delta: float, player_at: Vector3, guest_at: Vector3) -> Dictionary:
 	if not valid:
 		return {}
-	if serial != run_serial or attempt != number or stage != Trial.STAGE or ring_id != ring or player_id != player or guest_id != guest or not ordinary or not player_alive or not guest_alive or not player_at.is_finite() or not guest_at.is_finite() or guest_at.distance_to(center) > Trial.MENTOR_RADIUS:
+	if serial != run_serial or attempt != number or stage != Trial.STAGE or ring_id != ring or player_id != player or guest_id != guest or not ordinary:
+		invalid_reason = "identity_or_scope"
+	elif not player_alive or not guest_alive:
+		invalid_reason = "hero_downed"
+	elif not player_at.is_finite() or not guest_at.is_finite():
+		invalid_reason = "invalid_position"
+	elif guest_at.distance_to(center) > Trial.MENTOR_RADIUS:
+		invalid_reason = "mentor_outside"
+	if not invalid_reason.is_empty():
 		valid = false
 		return {}
 	if paused:
 		return {}
 	if not is_finite(delta) or delta < 0.0 or delta > MAX_STEP:
+		invalid_reason = "clock_discontinuity"
 		valid = false
 		return {}
 	elapsed += delta

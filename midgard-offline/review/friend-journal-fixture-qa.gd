@@ -18,6 +18,8 @@ const Bounty = preload("friend_cole_quest.gd")
 const BountyClock = preload("friend_cole_clock.gd")
 const Trial = preload("friend_haneul_quest.gd")
 const Reaction = preload("friend_haneul_reaction.gd")
+const Intel = preload("friend_kira_quest.gd")
+const IntelTracker = preload("friend_kira_intel_tracker.gd")
 var errors := 0
 var checks := 0
 var selected := ""
@@ -180,6 +182,7 @@ func _run() -> void:
 	_riku_schedule_rules(native,classes)
 	_cole_rules(native,classes)
 	_haneul_rules(native,classes)
+	_kira_rules(native,classes)
 	print("W45_JOURNAL_QA COMPLETE checks=", checks, " errors=", errors)
 	quit(0 if errors == 0 else 1)
 
@@ -2027,6 +2030,19 @@ func _haneul_rules(native: Dictionary, classes: Dictionary) -> void:
 		return
 	profile = receipt.profile
 	state = receipt.state
+	# Interruption is retryable only for a verified active ring and
+	# non-credit clock/leash cause. No grant or loss of completed drills.
+	var interrupted := _haneul_evidence(1,token,3)
+	interrupted.merge({"interrupted":true,"cause":"clock_discontinuity"},true)
+	var retry := Trial.plan(profile,state,"cancel_pulse",1,Trial.STAGE,true,stages,classes,monsters,token,interrupted)
+	_check(retry.get("ok",false) and retry.feedback == "pulse_retry" and Trial.record(retry.state).dodges == 1 and Trial.record(retry.state).pulse_id.is_empty() and Trial.active(retry.state,1,Trial.STAGE),"haneul_interruption_retry_keeps_run_and_drill")
+	_check(not Trial.plan(retry.profile,retry.state,"cancel_pulse",1,Trial.STAGE,true,stages,classes,monsters,token,interrupted).get("ok",false),"haneul_interrupted_pulse_no_replay")
+	var wrong_interrupt := interrupted.duplicate(true)
+	wrong_interrupt["ring_instance"] = 999
+	_check(not Trial.plan(profile,state,"cancel_pulse",1,Trial.STAGE,true,stages,classes,monsters,token,wrong_interrupt).get("ok",false),"haneul_wrong_ring_cannot_cancel")
+	wrong_interrupt = interrupted.duplicate(true)
+	wrong_interrupt["cause"] = "identity_or_scope"
+	_check(not Trial.plan(profile,state,"cancel_pulse",1,Trial.STAGE,true,stages,classes,monsters,token,wrong_interrupt).get("ok",false),"haneul_bad_identity_not_retryable")
 	var saved := {Trial.SNAPSHOT_KEY:{"schema":1,"serial":1,"stage":Trial.STAGE,"phase":"martial","martial":Trial.record(state),"hero":{"class":Trial.JOB,"offline_hp":100.0,"offline_downed":false,"offline_revive_t":0.0}}}
 	_check(Trial.snapshot_matches(state,saved,Trial.STAGE),"haneul_exact_active_pulse_snapshot")
 	var bad_snapshot := saved.duplicate(true)
@@ -2106,3 +2122,180 @@ func _haneul_rules(native: Dictionary, classes: Dictionary) -> void:
 	bad[Trial.KEY]["dodges"] = 2
 	_check(Trial.record(bad).is_empty(),"haneul_malformed_spar_record_rejected")
 	_check(not Trial.plan(_schedule_profile(Bonds.fresh(),[],{Trial.JOB:{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,Trial.STAGE,true,stages,classes,monsters).get("ok",false),"haneul_legacy_pending_preserved")
+
+
+func _kira_site(serial: int, token: String, kind: String = "cache") -> Dictionary:
+	return {"serial":serial,"stage":Intel.STAGE,"token":token,"verified_native":true,"ordinary":true,
+		"guest_job":Intel.JOB,"guest_instance":101,"player_instance":100,"player_alive":true,"guest_alive":true,
+		"player_distance":1.0,"guest_distance":2.0,"site_valid":true,"site_instance":102,"site_kind":kind,
+		"scan_verified":true,"threat_count":0,"threat_radius":5.0,"hold":3.0}
+
+func _kira_death(serial: int, token: String, instance: int) -> Dictionary:
+	var e := _kira_site(serial,token,"ambush")
+	e.merge({"quest_spawn":true,"combat_death":true,"monster":Intel.TARGETS[token],"enemy_instance":instance,"zone_valid":true},true)
+	return e
+
+func _kira_rules(native: Dictionary, classes: Dictionary) -> void:
+	var stages := native.duplicate(true)
+	stages[Intel.STAGE]["spawns"] = ["gibbet","hylozoist","loli_ruri","quve"]
+	var monsters := {"gibbet":{"hp":62},"hylozoist":{"hp":46},"loli_ruri":{"hp":52},"quve":{"hp":40}}
+	_check(Intel.native_contract(stages,classes,monsters),"kira_two_native_ordinary_species")
+	var bad := stages.duplicate(true)
+	bad[Intel.STAGE]["spawns"] = ["gibbet_fake","hylozoist"]
+	_check(not Intel.native_contract(bad,classes,monsters),"kira_exact_spawn_ids")
+	bad = monsters.duplicate(true)
+	bad["gibbet"]["mvp"] = true
+	_check(not Intel.native_contract(stages,classes,bad),"kira_mvp_rejected")
+	bad = classes.duplicate(true)
+	bad.erase(Intel.JOB)
+	_check(not Intel.native_contract(stages,bad,monsters),"kira_missing_class_rejected")
+	_check(Bonds.JOB_RARITY[Intel.JOB] == "Ultra Rare" and Bonds.BASE_CHANCE["Ultra Rare"] == 2,"kira_ultra_rare_two_percent")
+	var tracker := IntelTracker.new()
+	var token: String = Intel.CACHES[0]
+	var at := Vector3.ZERO
+	_check(not tracker.bind(1,token,102,100,100,at),"kira_distinct_hero_instances")
+	_check(tracker.bind(1,token,102,100,101,at),"kira_tracker_native_identity")
+	for tick in range(6):
+		tracker.sample(1,token,Intel.STAGE,102,100,101,true,false,true,true,0.25,at,at,true,0)
+	_check(is_equal_approx(tracker.hold,1.5),"kira_continuous_hold")
+	_check(tracker.sample(1,token,Intel.STAGE,102,100,101,true,false,true,true,0.25,at,at,true,1).is_empty() and tracker.hold == 0.0,"kira_hostile_interrupt_resets_hold")
+	tracker.sample(1,token,Intel.STAGE,102,100,101,true,false,true,true,0.25,at,at,true,0)
+	_check(tracker.sample(1,token,Intel.STAGE,102,100,101,true,true,true,true,0.25,at,at,true,0).is_empty() and tracker.hold == 0.0,"kira_pause_resets_hold")
+	_check(tracker.sample(1,token,Intel.STAGE,102,100,101,true,false,true,true,0.25,at,at,false,0).is_empty(),"kira_scan_must_be_verified")
+	_check(tracker.sample(1,token,Intel.STAGE,102,100,101,true,false,true,true,0.25,Vector3(3,0,0),at,true,0).is_empty(),"kira_distant_player_resets")
+	_check(tracker.sample(1,token,Intel.STAGE,102,100,101,true,false,true,true,0.25,at,Vector3(8,0,0),true,0).is_empty(),"kira_distant_guest_resets")
+	_check(tracker.sample(1,token,Intel.STAGE,103,100,101,true,false,true,true,0.25,at,at,true,0).is_empty() and not tracker.valid,"kira_wrong_marker_invalidates")
+	tracker.bind(1,token,102,100,101,at)
+	var witness: Dictionary = {}
+	for tick in range(12):
+		witness = tracker.sample(1,token,Intel.STAGE,102,100,101,true,false,true,true,0.25,at,at,true,0)
+	_check(witness.get("hold",0) == 3.0 and not tracker.valid,"kira_one_shot_three_second_witness")
+	_check(tracker.sample(1,token,Intel.STAGE,102,100,101,true,false,true,true,0.25,at,at,true,0).is_empty(),"kira_no_repeated_tracker_credit")
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	profile["materials"] = {"ordinary_intelligence":3}
+	profile["settings"]["svv_offline_party"] = ["mage"]
+	var original := profile.duplicate(true)
+	var ctx := _schedule_context(stages,classes,Intel.STAGE)
+	ctx["enabled_jobs"] = [Intel.JOB]
+	ctx["monsters"] = monsters
+	_check(not Scheduler.assignments(state,profile,ctx).has(Intel.JOB),"kira_scheduler_disabled_until_native_qa")
+	var receipt := Intel.plan(profile,state,"begin_fixture",1,Intel.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false),"kira_isolated_encounter"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var e := _kira_site(1,token)
+	_check(not Intel.plan(profile,state,"decode",1,Intel.STAGE,true,stages,classes,monsters,token,e).get("ok",false),"kira_no_decode_before_meet")
+	receipt = Intel.plan(profile,state,"meet",1,Intel.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false) and Bonds.hearts(receipt.state,Intel.JOB) == 1 and Intel.next_cache(receipt.state) == token,"kira_meet_not_recruit"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Intel.plan(profile,state,"decode",1,Intel.STAGE,true,stages,classes,monsters,Intel.CACHES[1],_kira_site(1,Intel.CACHES[1])).get("ok",false),"kira_sequential_caches_required")
+	bad = e.duplicate(true)
+	bad["hold"] = 2.99
+	_check(not Intel.interaction_ready(bad,"decode",1,Intel.STAGE,token),"kira_incomplete_hold_rejected")
+	bad = e.duplicate(true)
+	bad["threat_count"] = 1
+	_check(not Intel.interaction_ready(bad,"decode",1,Intel.STAGE,token),"kira_nearby_enemy_rejects_decode")
+	bad = e.duplicate(true)
+	bad["scan_verified"] = false
+	_check(not Intel.interaction_ready(bad,"decode",1,Intel.STAGE,token),"kira_no_fake_safe_scan")
+	bad = e.duplicate(true)
+	bad["threat_radius"] = 1.0
+	_check(not Intel.interaction_ready(bad,"decode",1,Intel.STAGE,token),"kira_exact_threat_radius")
+	bad = e.duplicate(true)
+	bad["player_instance"] = 101
+	_check(not Intel.interaction_ready(bad,"decode",1,Intel.STAGE,token),"kira_no_shared_hero_identity")
+	e.merge(witness,true)
+	var before := profile.duplicate(true)
+	receipt = Intel.plan(profile,state,"decode",1,Intel.STAGE,true,stages,classes,monsters,token,e)
+	if not _check(receipt.get("ok",false) and Intel.record(receipt.state).decoded == [token],"kira_first_real_witness"):
+		return
+	_check(Quest.same(before,profile),"kira_pure_transaction")
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Intel.plan(profile,state,"decode",1,Intel.STAGE,true,stages,classes,monsters,token,e).get("ok",false),"kira_cache_no_replay")
+	_check(not Intel.plan(profile,state,"ambush_start",1,Intel.STAGE,true,stages,classes,monsters,"kira_ambush_site",_kira_site(1,"kira_ambush_site","ambush")).get("ok",false),"kira_no_ambush_before_three_messages")
+	for key in Intel.CACHES.slice(1):
+		receipt = Intel.plan(profile,state,"decode",1,Intel.STAGE,true,stages,classes,monsters,key,_kira_site(1,key))
+		if not _check(receipt.get("ok",false),"kira_decode_" + key):
+			return
+		profile = receipt.profile
+		state = receipt.state
+	_check(Intel.objective(state) == "ambush_start" and Intel.remaining_targets(state).is_empty(),"kira_messages_do_not_spawn_credit")
+	receipt = Intel.plan(profile,state,"ambush_start",1,Intel.STAGE,true,stages,classes,monsters,"kira_ambush_site",_kira_site(1,"kira_ambush_site","ambush"))
+	if not _check(receipt.get("ok",false) and Intel.remaining_targets(receipt.state).size() == 2,"kira_ambush_open"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	token = "kira_ambush_gibbet"
+	e = _kira_death(1,token,103)
+	bad = e.duplicate(true)
+	bad["quest_spawn"] = false
+	_check(not Intel.interaction_ready(bad,"ambush",1,Intel.STAGE,token),"kira_ordinary_gibbet_no_credit")
+	bad = e.duplicate(true)
+	bad["combat_death"] = false
+	_check(not Intel.interaction_ready(bad,"ambush",1,Intel.STAGE,token),"kira_despawn_no_credit")
+	bad = e.duplicate(true)
+	bad["guest_distance"] = 12.01
+	_check(not Intel.interaction_ready(bad,"ambush",1,Intel.STAGE,token),"kira_ambush_guest_outside")
+	receipt = Intel.plan(profile,state,"ambush",1,Intel.STAGE,true,stages,classes,monsters,token,e)
+	if not _check(receipt.get("ok",false) and Intel.remaining_targets(receipt.state).size() == 1,"kira_first_ambush_target"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(not Intel.plan(profile,state,"ambush",1,Intel.STAGE,true,stages,classes,monsters,token,e).get("ok",false),"kira_ambush_death_no_replay")
+	var serialized: Variant = JSON.parse_string(JSON.stringify(state))
+	_check(serialized is Dictionary and Intel.remaining_targets(serialized).size() == 1,"kira_same_run_partial_ambush_roundtrip")
+	receipt = Intel.plan(profile,state,"abandon",1,Intel.STAGE,false,{},{},{})
+	if not _check(receipt.get("ok",false) and Intel.record(receipt.state).decoded.size() == 3 and Intel.record(receipt.state).defeated.is_empty() and Intel.objective(receipt.state) == "ambush_start" and receipt.state.misses.is_empty(),"kira_abandon_keeps_intel_resets_partial_ambush"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Intel.plan(profile,state,"begin_fixture",2,Intel.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false),"kira_reencounter"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Intel.plan(profile,state,"meet",2,Intel.STAGE,true,stages,classes,monsters)
+	if not _check(receipt.get("ok",false) and Intel.objective(receipt.state) == "ambush_start" and Bonds.hearts(receipt.state,Intel.JOB) == 1,"kira_remembers_messages"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Intel.plan(profile,state,"ambush_start",2,Intel.STAGE,true,stages,classes,monsters,"kira_ambush_site",_kira_site(2,"kira_ambush_site","ambush"))
+	if not _check(receipt.get("ok",false),"kira_reopen_ambush"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	var instance := 110
+	for key in Intel.TARGETS:
+		instance += 1
+		receipt = Intel.plan(profile,state,"ambush",2,Intel.STAGE,true,stages,classes,monsters,key,_kira_death(2,key,instance))
+		if not _check(receipt.get("ok",false),"kira_ambush_" + key):
+			return
+		profile = receipt.profile
+		state = receipt.state
+	_check(Intel.objective(state) == "report" and Bonds.hearts(state,Intel.JOB) == 1,"kira_ambush_not_recruit")
+	e = _kira_site(2,"kira_report","guest")
+	e["site_instance"] = 101
+	bad = e.duplicate(true)
+	bad["site_instance"] = 102
+	_check(not Intel.interaction_ready(bad,"report",2,Intel.STAGE,"kira_report"),"kira_report_to_exact_guest")
+	var stale := state.duplicate(true)
+	stale["last_run_serial"] = 0
+	_check(not Intel.plan(profile,stale,"report",2,Intel.STAGE,true,stages,classes,monsters,"kira_report",e).get("ok",false),"kira_stale_checkpoint_rejected")
+	receipt = Intel.plan(profile,state,"report",2,Intel.STAGE,true,stages,classes,monsters,"kira_report",e)
+	if not _check(receipt.get("ok",false) and Intel.objective(receipt.state) == "friend" and Bonds.hearts(receipt.state,Intel.JOB) == 2 and receipt.profile.settings[Quest.LEGACY_FRIENDS].count(Intel.JOB) == 1,"kira_report_recruits_once"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	_check(Quest.same(profile.materials,original.materials) and profile.settings.svv_offline_party == original.settings.svv_offline_party,"kira_no_inventory_or_roster_mutation")
+	var journal := Journal.entry(Intel.JOB,{"name":"Kira","rarity":"Ultra Rare","role":"Ninja"},"Ninja",state,Catalog.resolve(stages),[Intel.JOB],[],{},{},[])
+	_check(journal.action == "party" and journal.hearts == 2 and journal.detail.contains("Đã hoàn thành Bí mật trong màn sương"),"kira_completed_journal")
+	_check(not Intel.plan(profile,state,"report",2,Intel.STAGE,true,stages,classes,monsters,"kira_report",e).get("ok",false),"kira_final_report_no_replay")
+	bad = state.duplicate(true)
+	bad[Intel.KEY]["decoded"] = [Intel.CACHES[1]]
+	_check(Intel.record(bad).is_empty(),"kira_invalid_cache_prefix")
+	_check(not Intel.plan(_schedule_profile(Bonds.fresh(),[],{Intel.JOB:{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,Intel.STAGE,true,stages,classes,monsters).get("ok",false),"kira_legacy_pending_preserved")
