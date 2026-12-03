@@ -120,6 +120,20 @@ static func other():
         self.assertIn('failed_groups.add(group)', source)
         self.assertIn('if report["failed_phases"]:', source)
 
+        self.assertEqual(runner.phases_for(tuple(runner.QA_GROUPS)), list(runner.PHASES))
+        self.assertEqual(set(runner.QA_GROUPS), set(runner.REQUIRED_MARKERS))
+        self.assertTrue(all(runner.REQUIRED_MARKERS.values()))
+        self.assertEqual([phase for phase, _ in runner.phases_for(("kira",))],
+                         ["kira_suspend", "kira_resume"])
+        self.assertEqual([phase for phase, _ in runner.phases_for(("cole", "kira"))],
+                         ["cole_suspend", "cole_resume", "colemanaged_suspend", "colemanaged_resume",
+                          "kira_suspend", "kira_resume"])
+        markers = ["W45_NATIVE_QA PASS " + key for key in runner.REQUIRED_MARKERS["kira"]]
+        self.assertEqual(runner.missing_markers(("kira",), markers), [])
+        self.assertEqual(runner.missing_markers(("kira",), markers[:-1]),
+                         ["kira_native_completed_snapshot"])
+        self.assertIn("haneul_native_final_report", runner.missing_markers(("kira", "haneul"), markers))
+
     def test_native_harness_object_get_is_not_dictionary_get(self):
         import re
         source = (PATH.parents[1] / "review/friend-encounter-native-qa.gd").read_text(encoding="utf-8")

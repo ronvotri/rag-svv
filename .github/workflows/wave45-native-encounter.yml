@@ -1,7 +1,9 @@
 name: Wave 45 - native friend encounters
 on:
   push:
-    branches: [feature/wave45-map-friend-encounters]
+    branches:
+      - feature/wave45-map-friend-encounters
+      - 'qa/wave45-*'
     paths:
       - '.github/workflows/wave45-native-encounter.yml'
       - 'midgard-offline/original-addons/friend_encounter_native.gd'
@@ -58,7 +60,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   native-qa:
-    if: github.ref == 'refs/heads/feature/wave45-map-friend-encounters'
+    if: github.ref == 'refs/heads/feature/wave45-map-friend-encounters' || startsWith(github.ref, 'refs/heads/qa/wave45-')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -72,16 +74,38 @@ jobs:
           python-version: '3.12'
       - name: Check scoped native patch
         run: python -m unittest discover -s midgard-offline/review -p test_friend_native_patch.py
+      - name: Select native QA scope
+        id: scope
+        env:
+          QA_REF: ${{ github.ref_name }}
+        run: |
+          group=""
+          if [[ "$QA_REF" == qa/wave45-* ]]; then
+            group="${QA_REF#qa/wave45-}"
+            groups="$(python midgard-offline/review/run-friend-encounter-native-qa.py --list-groups)"
+            if ! grep -Fxq -- "$group" <<< "$groups"; then
+              echo "Unknown native QA group" >&2
+              exit 1
+            fi
+          fi
+          echo "group=$group" >> "$GITHUB_OUTPUT"
       - name: Retrieve hash-pinned original client from existing draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: python midgard-offline/tools/fetch-build-input.py
       - name: Run isolated native map and companion acceptance
-        run: python midgard-offline/review/run-friend-encounter-native-qa.py
+        env:
+          QA_GROUP: ${{ steps.scope.outputs.group }}
+        run: |
+          args=()
+          if [[ -n "$QA_GROUP" ]]; then
+            args+=(--group "$QA_GROUP")
+          fi
+          python midgard-offline/review/run-friend-encounter-native-qa.py "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: wave45-native-encounter-report
-          path: midgard-offline/work/wave45-native-qa.json
+          name: wave45-native-encounter-report-${{ steps.scope.outputs.group || 'full' }}
+          path: midgard-offline/work/wave45-native-qa*.json
           if-no-files-found: ignore
           retention-days: 7
