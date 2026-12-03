@@ -1,0 +1,45 @@
+name: Wave 46 - native defensive support
+on:
+  push:
+    branches: [feature/wave46-friendship-bonds]
+    paths:
+      - '.github/workflows/wave46-defense6.yml'
+      - 'midgard-offline/original-addons/friend_support6*.gd'
+      - 'midgard-offline/tools/patch-friend-support-wave46.py'
+      - 'midgard-offline/tools/patch-friend-defense-wave46.py'
+      - 'midgard-offline/review/friend-party-native-probe.gd'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wave46-defense6-native-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  defense6:
+    if: github.ref == 'refs/heads/feature/wave46-friendship-bonds'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate authored source patch
+        run: python -m unittest discover -s midgard-offline/review -p test_friend_defense_patch.py
+      - name: Retrieve hash-pinned original client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python midgard-offline/tools/fetch-build-input.py
+      - name: Run isolated defense6 native adapter acceptance
+        run: python midgard-offline/review/run-friend-encounter-native-qa.py --group defense6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave46-defense6-native-report
+          path: midgard-offline/work/wave45-native-qa-defense6.json
+          if-no-files-found: ignore
+          retention-days: 7

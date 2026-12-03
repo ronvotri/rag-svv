@@ -172,6 +172,7 @@ func _run() -> void:
 	await _test_bond_display(assignments, profiles)
 	_test_story4(native, assignments, profiles)
 	_test_support6(native, assignments, profiles)
+	_test_defense6(native, assignments, profiles)
 	_test_elowen()
 	_test_scheduler(native, classes)
 	_eira_rules(native, classes)
@@ -2436,3 +2437,32 @@ func _test_support6(native: Dictionary, assignments: Dictionary, profiles: Dicti
 	var malformed := loaded.duplicate(true)
 	malformed[Support6.KEY]["counts"]["acolyte"] = 3
 	_check(not Support6.available(malformed,1,"archer",["archer"],true),"w46_support_malformed_ledger")
+
+func _test_defense6(native: Dictionary, assignments: Dictionary, profiles: Dictionary) -> void:
+	_check(Support6.defensive_choice(30,100,35,["thief","swordsman","mage"],true) == "thief","w46_defense_critical_priority")
+	_check(Support6.defensive_choice(100,100,20,["thief","swordsman","mage"],true) == "swordsman","w46_defense_heavy_priority")
+	_check(Support6.defensive_choice(90,100,10,["thief","swordsman","mage"],true) == "mage","w46_defense_marked_weak_hit")
+	_check(Support6.defensive_choice(90,100,10,["mage"],false).is_empty() and Support6.defensive_choice(90,100,20,[],true).is_empty(),"w46_defense_unmarked_or_absent")
+	_check(Support6.defensive_choice(0,100,100,["thief"],true).is_empty() and Support6.defensive_choice(100,100,-1,["swordsman"],true).is_empty(),"w46_defense_invalid_damage")
+	_check(Support6.reduced_damage(100,"swordsman") == 65 and Support6.reduced_damage(100,"mage") == 75 and Support6.reduced_damage(100,"thief") == 30 and Support6.reduced_damage(1,"thief") == 1,"w46_defense_integer_math")
+	_check(is_equal_approx(Support6.reduced_damage(10.0,"swordsman"),6.5) and is_equal_approx(Support6.reduced_damage(10.0,"thief"),3.0),"w46_defense_float_math")
+	var jobs := ["swordsman","mage","thief"]
+	var s := Bonds.migrate({},jobs)
+	for job in jobs:
+		s["friends"][job]["points"] = 60
+	var p := {"settings":{"svv_offline_friends":jobs,Quest.KEY:s}}
+	var start := PartyBonds.plan_start(p,s,1,"prontera",jobs,native,true)
+	if not _check(start.get("ok",false),"w46_defense_start"):
+		return
+	for job in jobs:
+		_check(Support6.available(start["state"],1,job,jobs,true),"w46_defense_eligible_" + job)
+		var row := Journal.entry(job,profiles[job],job,start["state"],assignments,jobs,jobs,{},{},[])
+		_check(row["support6"]["ready"] and Journal.detail_text(row,[row]).contains(Support6.DATA[job]["title"]),"w46_defense_journal_" + job)
+		var done := Support6.plan_spend(start["profile"],start["state"],1,job,jobs)
+		if not _check(done.get("ok",false),"w46_defense_spend_" + job):
+			return
+		start = done
+	var disk: Dictionary = JSON.parse_string(JSON.stringify(start["profile"]))
+	var loaded := Bonds.migrate(disk["settings"][Quest.KEY],jobs)
+	for job in jobs:
+		_check(Support6.spent(loaded,1,job) == 1 and Bonds.hearts(loaded,job) == 6,"w46_defense_persist_" + job)

@@ -10,6 +10,9 @@ const COOLDOWN := 30.0
 const DATA := {
 	"acolyte":{"title":"Hồi phục khẩn cấp","description":"Khi đồng đội còn không quá 35% HP và ở gần, nâng lượng hồi của Mira từ 17% lên 30% HP tối đa."},
 	"archer":{"title":"Dấu ngắm đồng đội","description":"Elowen đánh dấu quái vừa bắn trúng; đòn tiếp theo của người chơi trong 8 giây được cộng 20% sát thương."},
+	"swordsman":{"title":"Che chắn","description":"Alden đứng gần đồng đội và giảm 35% sát thương của một đòn quái gây ít nhất 15% HP tối đa."},
+	"mage":{"title":"Ấn suy yếu","description":"Eira đánh dấu quái vừa trúng đòn của mình; đòn kế tiếp của quái lên đồng đội trong 6 giây giảm 25% sát thương."},
+	"thief":{"title":"Lách đòn nguy hiểm","description":"Riku ở gần đồng đội và giảm 70% sát thương khi đòn quái có nguy cơ hạ gục hoặc khiến HP còn không quá 20%."},
 }
 
 static func _record(state: Dictionary, serial: int) -> Dictionary:
@@ -66,6 +69,27 @@ static func marked_damage(base: Variant) -> Variant:
 	if not (base is float or base is int) or not is_finite(float(base)) or float(base) <= 0.0:
 		return base
 	return base + floori(float(base) * 0.20) if base is int else float(base) * 1.20
+
+# One support effect per incoming hit. Priority: critical Riku, heavy Alden,
+# then Eira's enemy-specific seal. No guaranteed survival or full immunity.
+static func defensive_choice(hp: float, maximum: float, damage: float, nearby_jobs: Array, weakened: bool) -> String:
+	if not is_finite(hp) or not is_finite(maximum) or not is_finite(damage) or hp <= 0.0 or maximum <= 0.0 or hp > maximum or damage <= 0.0:
+		return ""
+	if nearby_jobs.has("thief") and damage >= maximum * 0.05 and (damage >= hp or (hp <= maximum * 0.45 and hp - damage <= maximum * 0.20)):
+		return "thief"
+	if nearby_jobs.has("swordsman") and damage >= maximum * 0.15:
+		return "swordsman"
+	if nearby_jobs.has("mage") and weakened:
+		return "mage"
+	return ""
+
+static func reduced_damage(base: Variant, job: String) -> Variant:
+	if not (base is int or base is float) or not is_finite(float(base)) or float(base) <= 0.0:
+		return base
+	var reduction: float = float({"swordsman":0.35,"mage":0.25,"thief":0.70}.get(job,0.0))
+	if reduction <= 0.0:
+		return base
+	return mini(int(base), maxi(1, ceili(float(base) * (1.0 - reduction) - 0.000000001))) if base is int else minf(float(base), maxf(0.01, float(base) * (1.0 - reduction)))
 
 static func journal_hint(state: Dictionary, job: String, recruited: bool) -> Dictionary:
 	if not recruited or not DATA.has(job) or not Bonds._valid(state) or Party._record(state).is_empty() or Bonds.profile(state,job).get("status") != "friend":

@@ -10,10 +10,15 @@ var mark: WeakRef
 var mark_seconds := 0.0
 var label: Label3D
 var retired := false
+var weak_mark: WeakRef
+var weak_seconds := 0.0
+var weak_label: Label3D
+var last_defense := ""
 
 func arm(w: World, adapter: Node) -> void:
 	world = w
 	runtime = adapter
+	add_to_group("svv_w46_support6_adapter")
 	var state: Dictionary = runtime.call("_state")
 	var serial := _serial()
 	for job in Rules.DATA:
@@ -69,6 +74,18 @@ func _valid_enemy(enemy: Variant) -> bool:
 	return is_instance_valid(enemy) and enemy is Enemy and world.enemies.has(enemy) and not enemy.dead and enemy.hp > 0.0
 
 func mark_after_hit(enemy: Variant, source: Variant, before: float) -> void:
+	if OS.get_cmdline_user_args().has("--friend-defense6-qa") and _allowed() and _job(source) == "mage" and _valid_enemy(enemy) and is_finite(before) and before > enemy.hp and _available("mage"):
+		if weak_mark == null or weak_seconds <= 0.0 or not _valid_enemy(weak_mark.get_ref()):
+			_clear_weak()
+			weak_mark = weakref(enemy)
+			weak_seconds = 6.0
+			weak_label = Label3D.new()
+			weak_label.text = "Ấn suy yếu"
+			weak_label.modulate = Color("a6c9ff")
+			weak_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			weak_label.font_size = 24
+			weak_label.position = Vector3(0,3.1,0)
+			enemy.add_child(weak_label)
 	if not _allowed() or _job(source) != "archer" or not _valid_enemy(enemy) or not is_finite(before) or before <= enemy.hp or not _available("archer"):
 		return
 	if mark != null and mark_seconds > 0.0 and is_instance_valid(mark.get_ref()):
@@ -99,6 +116,46 @@ func bonus_damage(enemy: Variant, source: Variant, base: Variant) -> Variant:
 	_clear_mark()
 	return boosted
 
+# Called only at a verified native damage-debit anchor. This does not
+# restore HP after death, modify movement, replace native dodge RNG or stack.
+func incoming_damage(target: Variant, attacker: Variant, base: Variant) -> Variant:
+	last_defense = ""
+	if not OS.get_cmdline_user_args().has("--friend-defense6-qa") or not _allowed() or not _living(target) or not _valid_enemy(attacker) or not (base is int or base is float):
+		return base
+	var candidates: Array = []
+	for hero in world.heroes:
+		var job := _job(hero)
+		if job not in ["swordsman","thief","mage"] or hero == target or not _available(job):
+			continue
+		var radius := 5.0 if job == "swordsman" else 6.0
+		if job == "mage" or hero.global_position.distance_to(target.global_position) <= radius:
+			candidates.append(job)
+	var weakened := weak_mark != null and weak_seconds > 0.0 and weak_mark.get_ref() == attacker
+	# A failed save must not grant an effect. If a rounded result would be
+	# unchanged, try the next available non-stacking effect instead.
+	while not candidates.is_empty():
+		var job := Rules.defensive_choice(target.hp,target.max_hp,float(base),candidates,weakened)
+		if job.is_empty():
+			return base
+		var reduced: Variant = Rules.reduced_damage(base,job)
+		if reduced == base:
+			candidates.erase(job)
+			continue
+		if not _spend(job):
+			return base
+		last_defense = job
+		if job == "mage":
+			_clear_weak()
+		return reduced
+	return base
+
+func _clear_weak() -> void:
+	if is_instance_valid(weak_label):
+		weak_label.queue_free()
+	weak_label = null
+	weak_mark = null
+	weak_seconds = 0.0
+
 func _clear_mark() -> void:
 	if is_instance_valid(label):
 		label.queue_free()
@@ -115,8 +172,14 @@ func _process(delta: float) -> void:
 		mark_seconds -= delta
 		if mark_seconds <= 0.0 or not _valid_enemy(mark.get_ref()):
 			_clear_mark()
+	if weak_mark != null:
+		weak_seconds -= delta
+		if weak_seconds <= 0.0 or not _valid_enemy(weak_mark.get_ref()):
+			_clear_weak()
 
 func retire() -> void:
 	retired = true
 	_clear_mark()
+	_clear_weak()
+	remove_from_group("svv_w46_support6_adapter")
 	set_process(false)

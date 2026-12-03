@@ -46,6 +46,9 @@ func _run() -> void:
 	if not _check(Save._name == "profile_offline_test", "w46_disposable_profile"):
 		_finish()
 		return
+	if OS.get_cmdline_user_args().has("--friend-defense6-qa"):
+		await _defense_run()
+		return
 	if OS.get_cmdline_user_args().has("--friend-support6-qa"):
 		await _support_run()
 		return
@@ -278,4 +281,72 @@ func _support_run() -> void:
 	Save.flush()
 	Save.load_profile()
 	_check(Support6.spent(_state(),1,"acolyte") == 1 and Support6.spent(_state(),1,"archer") == 1,"w46_support_native_disk")
+	_finish()
+
+func _defense_run() -> void:
+	var jobs := ["swordsman","mage","thief"]
+	Save.set_setting("privacy_seen",true)
+	Save.set_setting("onboarded",true)
+	Save.set_setting(Quest.LEGACY_FRIENDS,jobs)
+	Save.set_setting("svv_offline_party",jobs)
+	var s := _state()
+	for job in jobs:
+		s["friends"][job]["points"] = 60
+	Save.set_setting(Quest.KEY,s)
+	Save.flush()
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await _wait(0.8)
+	w.enter_town("archer")
+	await _wait(0.5)
+	w.menus.auto_pick = true
+	w.coop_classes.assign(jobs)
+	w.training = false
+	w.festival_mode = false
+	w.set_stage("prontera")
+	w.start_run("archer")
+	var rt := await _runtime(w)
+	if not _check(is_instance_valid(rt) and rt.get("status") == "new" and is_instance_valid(rt.get("support6")), "w46_defense_native_runtime"):
+		_finish()
+		return
+	var support: Node = rt.get("support6")
+	var mage: Player
+	for hero in w.heroes:
+		hero.hp = hero.max_hp
+		if hero != w.player:
+			hero.global_position = w.player.global_position
+			if str(hero.get_meta("svv_bot_class","")) == "mage":
+				mage = hero
+	if not _check(is_instance_valid(mage),"w46_defense_native_identity"):
+		_finish()
+		return
+	var existing: Array = w.enemies.duplicate()
+	w.spawn_enemy("poring",w.player.global_position+Vector3(3,0,0),false)
+	var target: Enemy
+	for enemy in w.enemies:
+		if is_instance_valid(enemy) and not existing.has(enemy):
+			target = enemy
+			break
+	if not _check(is_instance_valid(target) and target.hp > 0,"w46_defense_native_enemy"):
+		_finish()
+		return
+	# Controlled hit evidence on a native enemy. Exercise the injected
+	# Player helper, not a fabricated native combat victory/dodge.
+	w.call("svv_w46_support_mark",target,mage,target.hp+1.0)
+	w.player.hp = w.player.max_hp * 0.30
+	var amount: float = w.player.max_hp * 0.35
+	var result: Variant = w.player.call("svv_w46_defend",target,amount)
+	_check(is_equal_approx(float(result),amount*0.30) and support.get("last_defense") == "thief","w46_defense_native_riku")
+	_check(Support6.spent(_state(),1,"thief") == 1 and Support6.spent(_state(),1,"swordsman") == 0 and Support6.spent(_state(),1,"mage") == 0,"w46_defense_native_no_stack")
+	w.player.hp = w.player.max_hp
+	amount = w.player.max_hp * 0.20
+	result = w.player.call("svv_w46_defend",target,amount)
+	_check(is_equal_approx(float(result),amount*0.65) and support.get("last_defense") == "swordsman","w46_defense_native_alden")
+	amount = w.player.max_hp * 0.10
+	result = w.player.call("svv_w46_defend",target,amount)
+	_check(is_equal_approx(float(result),amount*0.75) and support.get("last_defense") == "mage" and support.get("weak_mark") == null,"w46_defense_native_eira")
+	_check(w.player.call("svv_w46_defend",target,amount) == amount,"w46_defense_native_no_repeat")
+	Save.flush()
+	Save.load_profile()
+	_check(Support6.spent(_state(),1,"thief") == 1 and Support6.spent(_state(),1,"swordsman") == 1 and Support6.spent(_state(),1,"mage") == 1,"w46_defense_native_disk")
 	_finish()
