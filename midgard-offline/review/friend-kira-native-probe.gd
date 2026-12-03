@@ -120,6 +120,18 @@ func _decode(w: World, encounter: CanvasLayer, count: int) -> bool:
 	print("W45_NATIVE_QA KIRA_DECODE ", JSON.stringify(diagnostic))
 	return false
 
+func _clear_ambient_wave(w: World) -> void:
+	# The fresh native wave can fill the spawner while we stage the ambush.
+	# Dispose of ambient actors through the native removal path. The marked
+	# encounter targets are left entirely to native combat below.
+	for enemy in w.enemies.duplicate():
+		if not is_instance_valid(enemy) or not enemy is Enemy or enemy.dead or enemy.has_meta(Kira.ENEMY_META):
+			continue
+		w.enemies.erase(enemy)
+		w._grid_fresh = false
+		w._clear_marks(enemy)
+		enemy.die()
+
 func _await_targets(w: World, encounter: CanvasLayer, expected: Dictionary) -> bool:
 	var deadline := Time.get_ticks_msec() + 20000
 	while Time.get_ticks_msec() < deadline and w.running and not w.player.downed and encounter.get("phase") == "intel":
@@ -131,11 +143,14 @@ func _await_targets(w: World, encounter: CanvasLayer, expected: Dictionary) -> b
 		if not is_instance_valid(site):
 			break
 		w.player.global_position = site.global_position
-		# Maintain an ordinary fight while the native spawner frees capacity.
-		w.autopilot = true
+		w.autopilot = false
+		_clear_ambient_wave(w)
 		await get_tree().physics_frame
 	w.autopilot = false
-	print("W45_NATIVE_QA KIRA_SPAWN ", JSON.stringify({"attempts":encounter.get("spawn_attempt"), "enemies":w.enemies.size(), "targets":encounter.get("targets").keys()}))
+	var guest: Player = encounter.get("guest")
+	print("W45_NATIVE_QA KIRA_SPAWN ", JSON.stringify({"attempts":encounter.get("spawn_attempt"),
+		"enemies":w.enemies.size(), "targets":encounter.get("targets").keys(), "paused":get_tree().paused, "running":w.running,
+		"player_hp":w.player.hp, "player_downed":w.player.downed, "guest_hp":guest.hp, "guest_downed":guest.downed}))
 	return false
 
 func _fight(w: World, encounter: CanvasLayer, token: String) -> bool:
@@ -240,6 +255,7 @@ func _run() -> void:
 		if not _check(await _approach(w, encounter), "kira_native_ambush_approach"):
 			_finish(encounter)
 			return
+		_clear_ambient_wave(w)
 		encounter.interact()
 		if not _check(Intel.objective(encounter.state) == "ambush" and await _await_targets(w, encounter, Intel.TARGETS), "kira_native_two_exact_targets"):
 			_finish(encounter)
