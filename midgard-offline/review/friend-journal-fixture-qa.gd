@@ -1847,6 +1847,16 @@ func _cole_rules(native: Dictionary, classes: Dictionary) -> void:
 		return
 	profile = receipt.profile
 	state = receipt.state
+	var saved := {Bounty.SNAPSHOT_KEY:{"schema":1,"serial":1,"stage":Bounty.STAGE,"phase":"bounty","bounty":Bounty.record(state),"hero":{"class":Bounty.JOB,"offline_hp":100.0,"offline_downed":false,"offline_revive_t":0.0}}}
+	_check(Bounty.snapshot_matches(state,saved,Bounty.STAGE),"cole_exact_running_hunt_snapshot")
+	var tampered := saved.duplicate(true)
+	tampered[Bounty.SNAPSHOT_KEY]["bounty"]["enemy_id"] = "999"
+	_check(not Bounty.snapshot_matches(state,tampered,Bounty.STAGE),"cole_wrong_quarry_snapshot_rejected")
+	_check(not Bounty.plan(profile,state,"resume_cancel",1,Bounty.STAGE,true,stages,classes,monsters,"",{"snapshot":tampered}).get("ok",false),"cole_wrong_snapshot_cannot_cancel")
+	var cancel := Bounty.plan(profile,state,"resume_cancel",1,Bounty.STAGE,true,stages,classes,monsters,"",{"snapshot":saved})
+	_check(cancel.get("ok",false) and Bounty.record(cancel.state).phase == "idle" and Bounty.record(cancel.state).enemy_id.is_empty() and Bounty.record(cancel.state).attempt == 2 and Bounty.record(cancel.state).claimed == ["cole_argos"] and Bounty.active(cancel.state,1,Bounty.STAGE),"cole_resume_cancels_only_unconfirmed_attempt")
+	_check(not Bounty.plan(cancel.profile,cancel.state,"resume_cancel",1,Bounty.STAGE,true,stages,classes,monsters,"",{"snapshot":saved}).get("ok",false),"cole_old_hunt_snapshot_cannot_replay")
+
 	evidence = _cole_evidence(1,token,2,82)
 	evidence["elapsed"] = 45.25
 	receipt = Bounty.plan(profile,state,"expire",1,Bounty.STAGE,true,stages,classes,monsters,token,evidence)
