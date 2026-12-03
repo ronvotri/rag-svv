@@ -178,8 +178,11 @@ func _process(delta: float) -> void:
 			_clear_weak()
 
 func retire() -> void:
+	if retired:
+		return
 	retired = true
 	_clear_mark()
 	_clear_weak()
-	remove_from_group("svv_w46_support6_adapter")
+	if is_in_group("svv_w46_support6_adapter"):
+		remove_from_group("svv_w46_support6_adapter")
 	set_process(false)
