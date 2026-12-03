@@ -75,7 +75,7 @@ QA_GROUPS = {
 
 # These assertions are emitted by the selected group on the native client.
 REQUIRED_MARKERS = {
-    'partybond': ('w46_native_start', 'w46_native_party_identity', 'w46_no_early_award', 'w46_suspend_native', 'w46_snapshot_binds_serial', 'w46_regular_party_snapshot', 'w46_native_resume', 'w46_native_existing', 'w46_resume_same_roster', 'w46_no_early_award_resume', 'w46_native_victory_points', 'w46_native_closed_serial', 'w46_replay_and_disk_points', 'w46_keeps_saved_roster'),
+    'partybond': ('w46_native_start', 'w46_native_party_identity', 'w46_no_early_award', 'w46_suspend_native', 'w46_snapshot_binds_serial', 'w46_regular_party_snapshot', 'w46_native_resume', 'w46_native_existing', 'w46_resume_same_roster', 'w46_no_early_award_resume', 'w46_native_victory_points', 'w46_native_closed_serial', 'w46_replay_and_disk_points', 'w46_keeps_saved_roster', 'w46_native_journal_opens', 'w46_native_journal_saved_points', 'w46_native_journal_honest_perks', 'w46_native_journal_read_only'),
     'mira': (
         'native_kills_rescue_one_heart',
         'actual_midrun_guest_joins',

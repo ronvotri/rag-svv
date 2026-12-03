@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/wave46-party-native.yml'
       - 'midgard-offline/original-addons/friend_party_bond*.gd'
+      - 'midgard-offline/original-addons/friend_journal.gd'
+      - 'midgard-offline/tools/patch-friend-journal-wave45.py'
       - 'midgard-offline/review/friend-party-native-probe.gd'
       - 'midgard-offline/review/run-friend-encounter-native-qa.py'
       - 'midgard-offline/tools/patch-friend-party-wave46.py'

@@ -166,6 +166,7 @@ func _run() -> void:
 	panel.hide()
 	_check(Journal.controller_targets(panel, [button]).is_empty(), "controller_targets_hidden_modal_empty")
 	_check(Journal.grid_caption(rows, "payon") == "Bạn 0/2" and Journal.grid_caption(rows, "unknown").is_empty(), "compact_map_counter")
+	await _test_bond_display(assignments, profiles)
 	_test_elowen()
 	_test_scheduler(native, classes)
 	_eira_rules(native, classes)
@@ -2312,3 +2313,34 @@ func _kira_rules(native: Dictionary, classes: Dictionary) -> void:
 	bad[Intel.KEY]["decoded"] = [Intel.CACHES[1]]
 	_check(Intel.record(bad).is_empty(),"kira_invalid_cache_prefix")
 	_check(not Intel.plan(_schedule_profile(Bonds.fresh(),[],{Intel.JOB:{"kills_at_start":0}}),Bonds.fresh(),"begin_fixture",1,Intel.STAGE,true,stages,classes,monsters).get("ok",false),"kira_legacy_pending_preserved")
+
+func _test_bond_display(assignments: Dictionary, profiles: Dictionary) -> void:
+	var state := Bonds.migrate({}, ["acolyte"])
+	state["friends"]["acolyte"]["points"] = 27
+	var original := state.duplicate(true)
+	var row := Journal.entry("acolyte", profiles.acolyte, "Tu Sĩ", state, assignments, ["acolyte"], ["acolyte"], {}, {}, [])
+	var detail := Journal.detail_text(row, [row])
+	_check(row.bond.points == 27 and row.bond.current == 2 and row.bond.next == 4, "w46_journal_bond_27")
+	_check(row.bond.to_next_heart == 3 and row.bond.to_next_milestone == 13, "w46_journal_next_heart_and_milestone")
+	_check(detail.contains("27/100 điểm tình bạn") and detail.contains("Tim kế: còn 3 điểm") and detail.contains("Mốc 4 tim: còn 13 điểm"), "w46_journal_actual_progress_text")
+	_check(detail.contains("Quyền lợi dự kiến (chưa mở)") and detail.contains("10 tim: Phối hợp đặc trưng"), "w46_journal_perks_not_claimed")
+	_check(state == original and row.action_label == "Rời tổ đội", "w46_journal_read_only_party")
+	var panel := PanelContainer.new()
+	panel.size = Vector2(320, 250)
+	root.add_child(panel)
+	var card := Journal.make_row(row, null, false, _selected)
+	panel.add_child(card)
+	await process_frame
+	await process_frame
+	_check(card.find_child("Progress",true,false).text.contains("27/100 điểm") and card.size.x <= panel.size.x + 1.0, "w46_journal_narrow_actual_row")
+	panel.queue_free()
+	for points in [20,30,40,60,80,99,100]:
+		state["friends"]["acolyte"]["points"] = points
+		var model := Journal.friendship_progress(state, "acolyte", true)
+		var tier := mini(10, floori(float(points) / 20.0) * 2)
+		_check(model.current == tier and model.points == points, "w46_journal_tier_" + str(points))
+	var maxed := Journal.friendship_progress(state, "acolyte", true)
+	_check(maxed.next == 0 and maxed.to_next_heart == 0 and maxed.to_next_milestone == 0 and Journal.friendship_text(maxed).contains("Đã đạt tối đa 10 tim") and not Journal.friendship_text(maxed).contains("Mốc 0 tim"), "w46_journal_max_no_next")
+	_check(Journal.friendship_progress(state, "acolyte", false).is_empty() and Journal.friendship_progress(state, "old_job", true).is_empty(), "w46_journal_no_false_recruit_or_legacy_points")
+	state["party_bond_run_v1"] = {"version":99}
+	_check(Journal.friendship_progress(state, "acolyte", true).is_empty(), "w46_journal_bad_save_no_progress")

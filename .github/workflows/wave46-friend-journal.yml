@@ -1,0 +1,57 @@
+name: Wave 46 - friendship journal
+on:
+  push:
+    branches: [feature/wave46-friendship-bonds]
+    paths:
+      - '.github/workflows/wave46-friend-journal.yml'
+      - 'midgard-offline/original-addons/friend_journal.gd'
+      - 'midgard-offline/original-addons/friend_party_bonds.gd'
+      - 'midgard-offline/original-addons/friend_elowen_quest.gd'
+      - 'midgard-offline/original-addons/friend_eira_quest.gd'
+      - 'midgard-offline/original-addons/friend_lumi_quest.gd'
+      - 'midgard-offline/original-addons/friend_nao_quest.gd'
+      - 'midgard-offline/original-addons/friend_nao_escort_tracker.gd'
+      - 'midgard-offline/original-addons/friend_quest_guard.gd'
+      - 'midgard-offline/original-addons/friend_alden_quest.gd'
+      - 'midgard-offline/original-addons/friend_alden_defense_tracker.gd'
+      - 'midgard-offline/original-addons/friend_mino_quest.gd'
+      - 'midgard-offline/original-addons/friend_riku_quest.gd'
+      - 'midgard-offline/original-addons/friend_cole_quest.gd'
+      - 'midgard-offline/original-addons/friend_cole_clock.gd'
+      - 'midgard-offline/original-addons/friend_haneul_quest.gd'
+      - 'midgard-offline/original-addons/friend_haneul_reaction.gd'
+      - 'midgard-offline/original-addons/friend_kira_quest.gd'
+      - 'midgard-offline/original-addons/friend_kira_intel_tracker.gd'
+      - 'midgard-offline/original-addons/friend_encounter_scheduler.gd'
+      - 'midgard-offline/tools/patch-friend-journal-wave45.py'
+      - 'midgard-offline/review/*friend-journal*'
+      - 'midgard-offline/review/test_friend_journal_patch.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wave46-journal-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  journal:
+    if: github.ref == 'refs/heads/feature/wave46-friendship-bonds'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify original assistant integration anchors
+        run: python -m unittest discover -s midgard-offline/review -p test_friend_journal_patch.py
+      - name: Check read-only model and real Godot row controls
+        run: python midgard-offline/review/run-friend-journal-qa.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave46-journal-qa
+          path: midgard-offline/work/wave45-journal-qa.json
+          if-no-files-found: ignore
+          retention-days: 7

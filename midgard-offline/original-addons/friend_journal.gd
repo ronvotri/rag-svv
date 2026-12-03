@@ -2,6 +2,7 @@ extends RefCounted
 ## Read-only journal model and actual Godot row/detail presentation.
 ## Native recruitment/party actions remain in the assistant adapter.
 const Bonds = preload("friend_bonds.gd")
+const PartyBonds = preload("friend_party_bonds.gd")
 const Catalog = preload("friend_encounter_catalog.gd")
 const Quest = preload("friend_mira_quest.gd")
 const Hunt = preload("friend_elowen_quest.gd")
@@ -156,12 +157,42 @@ static func entry(job: String, profile: Dictionary, job_label: String, bonds: Di
 		"job": job, "name": "???" if hidden else str(profile.get("name", job_label)),
 		"job_label": job_label, "rarity": str(profile.get("rarity", "Normal")),
 		"status": status, "status_label": label, "hidden": hidden,
-		"hearts": hearts, "stage": str(hint.get("stage", "")), "location": str(hint.get("location", "")),
+		"hearts": hearts, "bond": friendship_progress(bonds, job, recruited), "stage": str(hint.get("stage", "")), "location": str(hint.get("location", "")),
 		"rumor": str(hint.get("rumor", "")), "active": active,
 		"recruited": recruited, "legacy_pending": old_pending, "detail": detail,
 		"action": action, "action_label": action_label,
 		"conflict": conflict, "native_available": native_available,
 	}
+
+
+# Read-only; the legacy roster remains the authority for actual recruitment.
+# A corrupt or unrecognized record must not display fabricated point progress.
+static func friendship_progress(bonds: Dictionary, job: String, recruited: bool) -> Dictionary:
+	if not recruited or not Bonds.JOB_RARITY.has(job) or not Bonds._valid(bonds) or PartyBonds._record(bonds).is_empty():
+		return {}
+	if Bonds.profile(bonds, job).get("status") != "friend":
+		return {}
+	var model := PartyBonds.milestone(bonds, job)
+	var points: int = int(model["points"])
+	var next_heart: int = mini(Bonds.MAX_POINTS, (floori(float(points) / float(Bonds.POINTS_PER_HEART)) + 1) * Bonds.POINTS_PER_HEART)
+	model["to_next_heart"] = maxi(0, next_heart - points)
+	model["to_next_milestone"] = maxi(0, int(model["next_points"]) - points)
+	return model
+
+
+static func friendship_text(bond: Dictionary) -> String:
+	if bond.is_empty():
+		return ""
+	var text := "[color=#b3f3d0][b]" + _safe(str(bond["title"])) + "[/b][/color] · %d/100 điểm tình bạn\n" % int(bond["points"])
+	if int(bond["next"]) == 0:
+		text += "Đã đạt tối đa 10 tim.\n"
+	else:
+		text += "Tim kế: còn %d điểm · Mốc %d tim: còn %d điểm.\n" % [int(bond["to_next_heart"]), int(bond["next"]), int(bond["to_next_milestone"])]
+	# These are development previews, NOT unlocked gameplay effects.
+	text += "[color=#f3d49e]Quyền lợi dự kiến (chưa mở):[/color]\n"
+	text += "4 tim: Sự kiện riêng · 6 tim: Hỗ trợ theo nghề\n"
+	text += "8 tim: Nhiệm vụ, kỷ vật · 10 tim: Phối hợp đặc trưng\n"
+	return text
 
 
 static func map_counts(entries: Array, stage: String) -> Dictionary:
@@ -234,6 +265,7 @@ static func detail_text(row: Dictionary, entries: Array) -> String:
 	var text := "[color=#ffdc89][b]" + _safe(str(row["name"])) + "[/b][/color] · " + _safe(str(row["job_label"])) + "\n"
 	text += rarity_label(str(row["rarity"])) + " · " + _safe(str(row["status_label"])) + "\n"
 	text += "[color=#ff9eac]" + hearts_text(int(row["hearts"])) + "[/color]  " + str(row["hearts"]) + "/10 tim\n"
+	text += friendship_text(row.get("bond", {}))
 	if not str(row["location"]).is_empty():
 		var count := map_counts(entries, str(row["stage"]))
 		text += "\n[color=#b3f3d0][b]Khu vực gặp:[/b][/color] " + _safe(str(row["location"])) + "\n"
@@ -327,6 +359,9 @@ static func make_row(row: Dictionary, portrait: Texture2D, selected: bool, choos
 	var progress := Label.new()
 	progress.name = "Progress"
 	progress.text = str(row["status_label"]) + " · " + str(row["hearts"]) + "/10 tim"
+	var bond: Dictionary = row.get("bond", {})
+	if not bond.is_empty():
+		progress.text += " · %d/100 điểm" % int(bond["points"])
 	if not row["active"] and not row["recruited"] and not row["legacy_pending"]:
 		progress.text += " · Chưa mở sự kiện"
 	progress.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
