@@ -1,0 +1,43 @@
+name: Wave 46 - native Party bond acceptance
+on:
+  push:
+    branches: [feature/wave46-friendship-bonds]
+    paths:
+      - '.github/workflows/wave46-party-native.yml'
+      - 'midgard-offline/original-addons/friend_party_bond*.gd'
+      - 'midgard-offline/review/friend-party-native-probe.gd'
+      - 'midgard-offline/review/run-friend-encounter-native-qa.py'
+      - 'midgard-offline/tools/patch-friend-party-wave46.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wave46-native-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  party-native:
+    if: github.ref == 'refs/heads/feature/wave46-friendship-bonds'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Retrieve hash-pinned original client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python midgard-offline/tools/fetch-build-input.py
+      - name: Native Party bond start, suspend, restart and controlled victory
+        run: python midgard-offline/review/run-friend-encounter-native-qa.py --group partybond
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave46-party-native-report
+          path: midgard-offline/work/wave45-native-qa-partybond.json
+          if-no-files-found: ignore
+          retention-days: 7
