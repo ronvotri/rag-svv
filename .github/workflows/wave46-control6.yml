@@ -1,0 +1,45 @@
+name: Wave 46 - native control support
+on:
+  push:
+    branches: [feature/wave46-friendship-bonds]
+    paths:
+      - '.github/workflows/wave46-control6.yml'
+      - 'midgard-offline/original-addons/friend_support6*.gd'
+      - 'midgard-offline/tools/patch-friend-control-wave46.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wave46-control6-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  control6:
+    if: github.ref == 'refs/heads/feature/wave46-friendship-bonds'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    # Required by GitHub for retrieval of the owner's private draft asset.
+    # The job only downloads and verifies the pinned input; no publish step.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check status contract parser
+        run: python -m unittest discover -s midgard-offline/review -p test_friend_control_patch.py
+      - name: Retrieve hash-pinned original client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python midgard-offline/tools/fetch-build-input.py
+      - name: Verify native control status readback
+        run: python midgard-offline/review/run-friend-encounter-native-qa.py --group control6
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave46-control6-report
+          path: midgard-offline/work/wave45-native-qa-control6.json
+          if-no-files-found: ignore
+          retention-days: 7

@@ -12,6 +12,8 @@ on:
       - 'midgard-offline/review/test_friend_support_patch.py'
       - 'midgard-offline/tools/patch-friend-defense-wave46.py'
       - 'midgard-offline/review/test_friend_defense_patch.py'
+      - 'midgard-offline/tools/patch-friend-control-wave46.py'
+      - 'midgard-offline/review/test_friend_control_patch.py'
       - 'midgard-offline/original-addons/friend_elowen_quest.gd'
       - 'midgard-offline/original-addons/friend_eira_quest.gd'
       - 'midgard-offline/original-addons/friend_lumi_quest.gd'
@@ -56,6 +58,8 @@ jobs:
         run: python -m unittest discover -s midgard-offline/review -p test_friend_support_patch.py
       - name: Check incoming damage patch fail-closed contract
         run: python -m unittest discover -s midgard-offline/review -p test_friend_defense_patch.py
+      - name: Check native status capability gate
+        run: python -m unittest discover -s midgard-offline/review -p test_friend_control_patch.py
       - name: Check read-only model and real Godot row controls
         run: python midgard-offline/review/run-friend-journal-qa.py
       - uses: actions/upload-artifact@v4

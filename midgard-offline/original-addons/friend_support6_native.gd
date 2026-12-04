@@ -18,11 +18,19 @@ var recovery_elapsed := 0.0
 var supply_hold := 0.0
 var observed_downed: Dictionary = {}
 var recovery_labels: Array[Label3D] = []
+var control_contract: Dictionary = {}
+var control_targets: Dictionary = {}
 
 func arm(w: World, adapter: Node) -> void:
 	world = w
 	runtime = adapter
 	add_to_group("svv_w46_support6_adapter")
+	if OS.get_cmdline_user_args().has("--friend-control6-qa"):
+		var path := "res://addons/svv_offline/control6_contract.json"
+		if FileAccess.file_exists(path):
+			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+			if parsed is Dictionary and parsed.get("schema") == 1 and parsed.get("keys") is Dictionary and parsed.get("state_fields") is Array:
+				control_contract = parsed
 	var state: Dictionary = runtime.call("_state")
 	var serial := _serial()
 	for job in Rules.DATA:
@@ -42,7 +50,7 @@ func _living(hero: Variant) -> bool:
 	return is_instance_valid(hero) and hero is Player and world.heroes.has(hero) and not hero.downed and hero.hp > 0.0 and hero.max_hp > 0.0 and not hero.has_meta("svv_w45_guest_job")
 
 func _job(hero: Variant) -> String:
-	if not hero is Player or not _living(hero) or hero == world.player or not hero.input is HeroInput.BotHero or not hero.has_meta("svv_bot_class"):
+	if not _living(hero) or hero == world.player or not hero.input is HeroInput.BotHero or not hero.has_meta("svv_bot_class"):
 		return ""
 	var native_job: String = str(hero.get_meta("svv_bot_class"))
 	return "novice" if native_job == "super_novice" else native_job
@@ -78,6 +86,8 @@ func _valid_enemy(enemy: Variant) -> bool:
 	return is_instance_valid(enemy) and enemy is Enemy and world.enemies.has(enemy) and not enemy.dead and enemy.hp > 0.0
 
 func mark_after_hit(enemy: Variant, source: Variant, before: float) -> void:
+	if OS.get_cmdline_user_args().has("--friend-control6-qa"):
+		_control_after_hit(enemy,source,before)
 	if OS.get_cmdline_user_args().has("--friend-defense6-qa") and _allowed() and _job(source) == "mage" and _valid_enemy(enemy) and is_finite(before) and before > enemy.hp and _available("mage"):
 		if weak_mark == null or weak_seconds <= 0.0 or not _valid_enemy(weak_mark.get_ref()):
 			_clear_weak()
@@ -104,6 +114,65 @@ func mark_after_hit(enemy: Variant, source: Variant, before: float) -> void:
 	label.font_size = 28
 	label.position = Vector3(0,2.4,0)
 	enemy.add_child(label)
+
+# The recovered native client supplies only an allowlisted contract.
+# No guessed status property, transform edit, forced target or stun flag.
+func _control_snapshot(enemy: Enemy) -> Dictionary:
+	var fields: Array = control_contract.get("state_fields",[])
+	var result: Dictionary = {}
+	for info in enemy.get_property_list():
+		var name: String = str(info.get("name",""))
+		if not fields.has(name):
+			continue
+		var value: Variant = enemy.get(name)
+		if value is bool or value is int or value is float or value is String:
+			result[name] = value
+		elif value is Dictionary or value is Array:
+			result[name] = value.duplicate(true)
+	return result
+
+func _regular_control_enemy(enemy: Variant) -> bool:
+	if not _valid_enemy(enemy) or not enemy.def is Dictionary:
+		return false
+	return str(enemy.def.get("boss","")).is_empty() and not bool(enemy.def.get("mvp",false)) and not bool(enemy.def.get("dummy",false))
+
+func _control_after_hit(enemy: Variant, source: Variant, before: float) -> bool:
+	if not _allowed() or not OS.get_cmdline_user_args().has("--friend-control6-qa") or not _regular_control_enemy(enemy) or not is_finite(before) or before <= enemy.hp:
+		return false
+	var job := _job(source)
+	if not Rules.CONTROL.has(job) or not _available(job):
+		return false
+	var cfg: Dictionary = Rules.CONTROL[job]
+	var kind: String = str(cfg["kind"])
+	var keys: Dictionary = control_contract.get("keys",{})
+	if keys.get(kind,false) != true:
+		return false
+	var id: int = enemy.get_instance_id()
+	if float(control_targets.get(id,0.0)) > 0.0:
+		return false
+	var qualifies := false
+	for ally in world.heroes:
+		if not _living(ally) or ally == source:
+			continue
+		var count := 0
+		for other in world.enemies:
+			if _valid_enemy(other) and other.global_position.distance_to(ally.global_position) <= 5.0:
+				count += 1
+		if Rules.control_ready(job,true,ally.hp/ally.max_hp,source.global_position.distance_to(enemy.global_position),ally.global_position.distance_to(enemy.global_position),count):
+			qualifies = true
+			break
+	if not qualifies:
+		return false
+	var old := _control_snapshot(enemy)
+	if old.is_empty() or not _spend(job):
+		return false
+	# Charge committed before invoking a native effect. If the native
+	# status is rejected or unchanged, report a failed QA, not a fake pass.
+	world.apply_status(enemy,kind,float(cfg["seconds"]))
+	control_targets[id] = float(cfg["seconds"])
+	var changed: bool = old != _control_snapshot(enemy)
+	print("W46_CONTROL_EFFECT ",job," changed=",changed)
+	return changed
 
 func bonus_damage(enemy: Variant, source: Variant, base: Variant) -> Variant:
 	if not _allowed() or source != world.player or not _living(source) or not _valid_enemy(enemy) or mark == null or mark_seconds <= 0.0 or mark.get_ref() != enemy:
@@ -258,6 +327,12 @@ func _process(delta: float) -> void:
 		return
 	for job in cooldowns:
 		cooldowns[job] = maxf(0.0,float(cooldowns[job])-delta)
+	for id in control_targets.keys():
+		var remaining: float = float(control_targets[id])-delta
+		if remaining <= 0.0:
+			control_targets.erase(id)
+		else:
+			control_targets[id] = remaining
 	recovery_elapsed += delta
 	if recovery_elapsed >= 0.20:
 		_sample_recovery(recovery_elapsed)
@@ -278,6 +353,8 @@ func retire() -> void:
 	_clear_mark()
 	_clear_weak()
 	observed_downed.clear()
+	control_targets.clear()
+	control_contract.clear()
 	supply_hold = 0.0
 	for tag in recovery_labels:
 		if is_instance_valid(tag):

@@ -46,6 +46,9 @@ func _run() -> void:
 	if not _check(Save._name == "profile_offline_test", "w46_disposable_profile"):
 		_finish()
 		return
+	if OS.get_cmdline_user_args().has("--friend-control6-qa"):
+		await _control_run()
+		return
 	if OS.get_cmdline_user_args().has("--friend-petguard6-qa"):
 		await _petguard_run()
 		return
@@ -466,4 +469,55 @@ func _petguard_run() -> void:
 	Save.set_active_pet(id)
 	Save.flush()
 	_check(Save.has_pet(id) and Save.active_pet() == id and Support6.spent(_state(),1,"doram") == 0,"w46_petguard_native_inventory")
+	_finish()
+
+func _control_run() -> void:
+	var jobs := ["gunslinger","taekwon","ninja"]
+	var w := await _recovery_world(jobs)
+	var rt := await _runtime(w)
+	if not _check(is_instance_valid(rt) and rt.get("status") == "new" and is_instance_valid(rt.get("support6")),"w46_control_native_runtime"):
+		_finish()
+		return
+	var support: Node = rt.get("support6")
+	support.set_process(false)
+	w.autopilot = false
+	for hero in w.heroes:
+		hero.hp = hero.max_hp
+		if hero != w.player:
+			hero.global_position = w.player.global_position + Vector3(15,0,0)
+	w.player.hp = w.player.max_hp*0.30
+	var targets: Array[Enemy] = []
+	for i in range(3):
+		var existing: Array = w.enemies.duplicate()
+		w.spawn_enemy("poring",w.player.global_position+Vector3(1.0,0,float(i)*0.5),false)
+		for enemy in w.enemies:
+			if is_instance_valid(enemy) and not existing.has(enemy):
+				targets.append(enemy)
+				break
+	if not _check(targets.size() == 3,"w46_control_native_targets"):
+		_finish()
+		return
+	var contract: Dictionary = support.get("control_contract")
+	print("W46_CONTROL_NATIVE_GATE ", JSON.stringify(contract))
+	for i in range(jobs.size()):
+		var job: String = jobs[i]
+		var actor: Player
+		for hero in w.heroes:
+			if hero != w.player and str(hero.get_meta("svv_bot_class","")) == job:
+				actor = hero
+				break
+		if not _check(is_instance_valid(actor),"w46_control_identity_" + job):
+			continue
+		var target: Enemy = targets[i]
+		actor.global_position = target.global_position + Vector3(4.0 if job == "gunslinger" else 1.0,0,0)
+		# Controlled post-hit evidence only. Native apply_status is real;
+		# natural attack attribution and effect semantics are separate gates.
+		var old: Dictionary = support.call("_control_snapshot",target)
+		var ok: bool = support.call("_control_after_hit",target,actor,target.hp+1.0)
+		_check(ok and not old.is_empty() and old != support.call("_control_snapshot",target) and Support6.spent(_state(),1,job) == 1,"w46_control_native_" + job)
+		_check(not bool(support.call("_control_after_hit",target,actor,target.hp+1.0)),"w46_control_native_no_repeat_" + job)
+		actor.global_position = w.player.global_position+Vector3(15,0,0)
+	Save.flush()
+	Save.load_profile()
+	_check(Support6.spent(_state(),1,"gunslinger") == 1 and Support6.spent(_state(),1,"taekwon") == 1 and Support6.spent(_state(),1,"ninja") == 1,"w46_control_native_disk")
 	_finish()

@@ -174,6 +174,7 @@ func _run() -> void:
 	_test_support6(native, assignments, profiles)
 	_test_defense6(native, assignments, profiles)
 	_test_recovery6(native, assignments, profiles)
+	_test_control6(native, assignments, profiles)
 	_test_elowen()
 	_test_scheduler(native, classes)
 	_eira_rules(native, classes)
@@ -2494,3 +2495,30 @@ func _test_recovery6(native: Dictionary, assignments: Dictionary, profiles: Dict
 	for job in jobs:
 		_check(Support6.spent(loaded,1,job) == 1 and Bonds.hearts(loaded,job) == 6,"w46_recovery_persist_" + job)
 	_check(disk["zeny"] == 45 and disk["fixture_pet_inventory"] == {"example":true} and disk["settings"]["svv_offline_party"] == jobs,"w46_recovery_no_inventory_mutation")
+
+func _test_control6(native: Dictionary, assignments: Dictionary, profiles: Dictionary) -> void:
+	_check(Support6.control_ready("gunslinger",true,0.50,3,5,1) and not Support6.control_ready("gunslinger",true,0.51,3,5,1) and not Support6.control_ready("gunslinger",true,0.50,2.99,5,1),"w46_control_cole_ranged_rescue")
+	_check(Support6.control_ready("taekwon",true,1.0,3,4,2) and not Support6.control_ready("taekwon",true,1.0,3,4,1) and not Support6.control_ready("taekwon",true,1.0,3.01,4,2),"w46_control_haneul_crowd")
+	_check(Support6.control_ready("ninja",true,0.40,5,4,3) and not Support6.control_ready("ninja",true,0.41,5,4,3) and not Support6.control_ready("ninja",true,0.40,5,4,2),"w46_control_kira_low_hp_crowd")
+	for job in Support6.CONTROL:
+		_check(not Support6.control_ready(job,false,0.20,4,3,3) and not Support6.control_ready(job,true,0.0,4,3,3),"w46_control_no_boss_or_downed_" + job)
+	var jobs := ["gunslinger","taekwon","ninja"]
+	var s := Bonds.migrate({},jobs)
+	for job in jobs:
+		s["friends"][job]["points"] = 60
+	var p := {"settings":{"svv_offline_friends":jobs,Quest.KEY:s}}
+	var receipt := PartyBonds.plan_start(p,s,1,"prontera",jobs,native,true)
+	if not _check(receipt.get("ok",false),"w46_control_run"):
+		return
+	for job in jobs:
+		_check(Support6.available(receipt["state"],1,job,jobs,true),"w46_control_available_" + job)
+		var row := Journal.entry(job,profiles[job],job,receipt["state"],assignments,jobs,jobs,{},{},[])
+		_check(row["support6"]["ready"] and row["support6"]["control_candidate"] and Journal.detail_text(row,[row]).contains("chỉ mở sau khi kiểm chứng"),"w46_control_honest_journal_" + job)
+		receipt = Support6.plan_spend(receipt["profile"],receipt["state"],1,job,jobs)
+		if not _check(receipt.get("ok",false),"w46_control_spend_" + job):
+			return
+	var disk: Dictionary = JSON.parse_string(JSON.stringify(receipt["profile"]))
+	var loaded := Bonds.migrate(disk["settings"][Quest.KEY],jobs)
+	for job in jobs:
+		_check(Support6.spent(loaded,1,job) == 1 and Bonds.hearts(loaded,job) == 6,"w46_control_saved_" + job)
+	_check(Support6.DATA.size() == 11 and Support6.CONTROL.size() == 3,"w46_control_all_eleven_authored")

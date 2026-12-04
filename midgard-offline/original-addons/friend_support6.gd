@@ -16,6 +16,16 @@ const DATA := {
 	"merchant":{"title":"Túi tiếp tế","description":"Sau 5 giây không có quái sống trong bán kính 8m, Mino ở gần hồi 15% HP tối đa cho người chơi đang còn không quá 60% HP. Không tiêu hao hay tạo vật phẩm."},
 	"novice":{"title":"Đứng dậy cùng nhau","description":"Khi một đồng đội ở gần Nao vừa hồi sinh bằng cơ chế gốc, Nao hồi thêm 15% HP tối đa. Không tự hồi sinh người đã gục."},
 	"doram":{"title":"Linh thú hộ vệ","description":"Lumi và Pet đang đồng hành ở gần người chơi: giảm 25% sát thương của đòn quái gây ít nhất 10% HP tối đa khi người chơi còn không quá 50% HP."},
+	"gunslinger":{"title":"Hỏa lực yểm trợ","description":"Cole bắn trúng quái thường đang ở gần đồng đội yếu máu: thử làm choáng 1,5 giây."},
+	"taekwon":{"title":"Mở đường","description":"Haneul đánh trúng quái thường khi đồng đội bị nhiều quái áp sát: thử làm chậm mục tiêu 2,5 giây."},
+	"ninja":{"title":"Nghi binh","description":"Kira đánh trúng quái thường trong lúc đồng đội yếu máu bị vây: thử gây mù 3 giây."},
+}
+# Pending native verification: a status name alone is not evidence of
+# gameplay behavior. These never affect a boss, dummy, or raid target.
+const CONTROL := {
+	"gunslinger":{"kind":"stun","seconds":1.5},
+	"taekwon":{"kind":"slow","seconds":2.5},
+	"ninja":{"kind":"blind","seconds":3.0},
 }
 
 static func _record(state: Dictionary, serial: int) -> Dictionary:
@@ -108,9 +118,22 @@ static func supply_ready(hp: float, maximum: float, safe_seconds: float, distanc
 static func recovery_ready(was_downed: bool, now_downed: bool, hp: float, maximum: float, distance: float) -> bool:
 	return was_downed and not now_downed and is_finite(distance) and distance >= 0.0 and distance <= 6.0 and recovery_amount(hp,maximum,0.15) > 0.0
 
+static func control_ready(job: String, regular_enemy: bool, hp_ratio: float, source_distance: float, ally_distance: float, nearby_enemies: int) -> bool:
+	if not regular_enemy or not CONTROL.has(job) or not is_finite(hp_ratio) or not is_finite(source_distance) or not is_finite(ally_distance) or hp_ratio <= 0.0 or hp_ratio > 1.0 or source_distance < 0.0 or ally_distance < 0.0 or nearby_enemies < 1:
+		return false
+	match job:
+		"gunslinger":
+			return hp_ratio <= 0.50 and source_distance >= 3.0 and source_distance <= 12.0 and ally_distance <= 5.0
+		"taekwon":
+			return source_distance <= 3.0 and ally_distance <= 4.0 and nearby_enemies >= 2
+		"ninja":
+			return hp_ratio <= 0.40 and source_distance <= 5.0 and ally_distance <= 4.0 and nearby_enemies >= 3
+	return false
+
 static func journal_hint(state: Dictionary, job: String, recruited: bool) -> Dictionary:
 	if not recruited or not DATA.has(job) or not Bonds._valid(state) or Party._record(state).is_empty() or Bonds.profile(state,job).get("status") != "friend":
 		return {}
 	var result: Dictionary = DATA[job].duplicate(true)
 	result["ready"] = Bonds.hearts(state,job) >= 6
+	result["control_candidate"] = CONTROL.has(job)
 	return result
