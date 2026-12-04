@@ -6,6 +6,9 @@ on:
       - '.github/workflows/wave46-support6.yml'
       - 'midgard-offline/tools/patch-friend-support-wave46.py'
       - 'midgard-offline/tools/audit-combat-contract-wave46.py'
+      - 'midgard-offline/review/test_friend_support_patch.py'
+      - 'midgard-offline/review/friend-party-native-probe.gd'
+      - 'midgard-offline/review/run-friend-encounter-native-qa.py'
   workflow_dispatch:
 permissions:
   contents: read

@@ -182,7 +182,7 @@ def outgoing_routes(source, api):
                  "arguments":arguments,
                  "typed_player_parameters":[i for i,(_,kind,_) in enumerate(params) if kind=="Player"],
                  "typed_enemy_parameters":[i for i,(_,kind,_) in enumerate(params) if kind=="Enemy"],
-                 "call_in_await_line":bool(re.search(r"\bawait\b",masked[masked.rfind("\n",start,call.start())+1:call.start()])),
+                 "call_in_await_line":bool(re.search(r"\bawait\b",masked[max(start,masked.rfind("\n",start,call.start())+1):call.start()])),
                  "source_forwarded":any(arg.get("shape")=="parameter" and arg.get("type")=="Player" for arg in arguments)}
             if row not in calls:
                 calls.append(row)

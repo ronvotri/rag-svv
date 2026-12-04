@@ -74,6 +74,36 @@ func _tick_dash(world: World):
             with self.assertRaises(ValueError):
                 mod.patch_explicit_project(main,wrong,skills)
 
+    def test_first_body_line_and_await_are_distinguished(self):
+        audit=mod._load_audit("audit-combat-contract-wave46")
+        api=mod._load_audit("audit-world-boss-maps")
+        for kind,source in (
+            ("main","func line_shot(p: Player, e: Enemy):\n\tdamage_enemy(e, 2.0)\n"),
+            ("player","class_name Player\nfunc _basic_attack(delta: float, world: World):\n\tworld.damage_enemy(target, 2.0)\n"),
+            ("skills","static func cast(world: World, p: Player):\n\tworld.damage_enemy(target, 2.0)\n"),
+        ):
+            forwarded, counts=mod._forward_verified_calls(source,kind,audit,api)
+            self.assertEqual(sum(counts.values()),1)
+            self.assertIn("svv_w46_damage_from(",forwarded)
+            deferred=source.replace("\tdamage_enemy(","\tawait damage_enemy(").replace("\tworld.damage_enemy(","\tawait world.damage_enemy(")
+            unchanged, counts=mod._forward_verified_calls(deferred,kind,audit,api)
+            self.assertEqual(counts,{})
+            self.assertEqual(unchanged,deferred)
+
+    def test_wrapper_name_in_forwarded_call_is_not_duplicate_declaration(self):
+        audit=mod._load_audit("audit-combat-contract-wave46")
+        api=mod._load_audit("audit-world-boss-maps")
+        source='''func damage_enemy(e: Enemy, base: float, push := Vector3.ZERO, element := "", tag := "", source := "") -> void:
+    e.hurt(base, push)
+func line_shot(p: Player, e: Enemy):
+    svv_w46_damage_from(p, e, 2.0)
+'''
+        result=mod._explicit_damage_entry(source,audit,api)
+        self.assertEqual(result.count("func svv_w46_damage_from("),1)
+        self.assertIn("svv_w46_damage_from(p, e, 2.0)",result)
+        with self.assertRaises(ValueError):
+            mod._explicit_damage_entry(result,audit,api)
+
     def test_explicit_void_entry_uses_native_call_without_return(self):
         audit=mod._load_audit("audit-combat-contract-wave46")
         api=mod._load_audit("audit-world-boss-maps")

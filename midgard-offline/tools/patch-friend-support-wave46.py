@@ -162,7 +162,9 @@ def _explicit_damage_entry(source, audit, api):
     method = function_match(source,"damage_enemy")
     rows = [(params,start,end) for name,params,start,end,_ in audit.outgoing_methods(source,api)
             if name=="damage_enemy"]
-    if method is None or len(rows)!=1 or "svv_w46_damage_from" in source:
+    # Call sites are forwarded before the wrapper is declared; the name
+    # appearing in a call is not evidence of an already installed entry.
+    if method is None or len(rows)!=1 or re.search(r"(?m)^func[ \t]+svv_w46_damage_from\s*\(",source):
         raise ValueError("Explicit outgoing entry contract drift")
     params,_,_ = rows[0]
     if len(params)!=6 or params[0][1:]!=("Enemy","required") or params[1][1:]!=("float","required") or any(p[2]=="required" for p in params[2:]) or any(not p[0] or p[1]=="Player" for p in params):
@@ -214,7 +216,10 @@ def _forward_verified_calls(source, kind, audit, api):
             spans,stop=parsed
             if stop>end or len(spans)<2 or len(spans)>6:
                 continue
-            line=masked[masked.rfind("\n",start,call.start())+1:call.start()]
+            # On the very first body line, rfind returns -1. Clamp to
+            # the body start instead of accidentally scanning the header.
+            line_start=max(start,masked.rfind("\n",start,call.start())+1)
+            line=masked[line_start:call.start()]
             if re.search(r"\b(?:await|func)\b",line):
                 continue
             prefix=(receiver+"." if receiver else "")+"svv_w46_damage_from("+actor+", "
@@ -232,10 +237,12 @@ def patch_explicit_project(main_source,player_source,skills_source):
     main, main_counts=_forward_verified_calls(main_source,"main",audit,api)
     player, player_counts=_forward_verified_calls(player_source,"player",audit,api)
     skills, skills_counts=_forward_verified_calls(skills_source,"skills",audit,api)
+    # Bounded authored route names/counts help diagnose a failed gate
+    # without ever exposing recovered source or argument expressions.
+    print("W46_EXPLICIT_OUTGOING "+json.dumps({"main":main_counts,"player":player_counts,"skills":skills_counts},sort_keys=True),flush=True)
     if not main_counts or player_counts.get("_basic_attack",0)<1 or not skills_counts:
         raise ValueError("Missing verified basic/skill outgoing routes")
     main=_explicit_damage_entry(main,audit,api)
-    print("W46_EXPLICIT_OUTGOING "+json.dumps({"main":main_counts,"player":player_counts,"skills":skills_counts},sort_keys=True),flush=True)
     return main,player,skills
 
 def install(project: Path, include_damage: bool = True):

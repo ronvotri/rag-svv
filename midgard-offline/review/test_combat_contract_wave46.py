@@ -70,6 +70,20 @@ func other():
         self.assertFalse(result["calls"][1]["source_forwarded"])
         self.assertNotIn("private",json.dumps(result))
 
+    def test_await_cue_is_local_to_current_body_line(self):
+        audit=load("audit-combat-contract-wave46")
+        api=load("audit-world-boss-maps")
+        source='''func previous():
+    await something()
+func attack(p: Player, e: Enemy):
+    damage_enemy(e, 2.0)
+    await damage_enemy(e, 3.0)
+'''
+        calls=audit.outgoing_routes(source,api)["calls"]
+        self.assertEqual(len(calls),2)
+        self.assertFalse(calls[0]["call_in_await_line"])
+        self.assertTrue(calls[1]["call_in_await_line"])
+
     def test_outgoing_ignores_comments_and_unbalanced_calls(self):
         audit=load("audit-combat-contract-wave46")
         api=load("audit-world-boss-maps")
