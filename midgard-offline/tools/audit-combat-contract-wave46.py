@@ -89,6 +89,8 @@ def inspect(source, wanted, api):
         body = blocks.get(name,"")
         params = [value.split(":")[0].strip() if not value.startswith("<") else ""
                   for value in signature["parameters"]]
+        # Keep raw bodies out of artifacts; only report presence of an
+        # allowlisted status key in recognized calls or comparisons.
         result[name] = {"signature":signature,
                         "body_header_matched":name in blocks,
                         "hp_debits":len(HP_DEBIT.findall(body)),
@@ -102,6 +104,12 @@ def inspect(source, wanted, api):
                             "target":r"\b(?:set_target|change_target|retarget)\s*\(",
                             "velocity_write":r"\bvelocity\s*(?:=|\+=|-=)",
                         }.items()}}
+    known_statuses = ("stun","slow","freeze","blind","silence","sleep","root","poison")
+    result["_status_key_evidence"] = {
+        key: {"literal_calls":len(re.findall(r'\b(?:apply_status|set_status)\s*\([^;\n]*?["\']' + key + r'["\']\s*,',source)),
+              "kind_comparisons":len(re.findall(r'\bkind\s*(?:==|!=)\s*["\']' + key + r'["\']',source))}
+        for key in known_statuses
+    }
     return result
 
 def main():

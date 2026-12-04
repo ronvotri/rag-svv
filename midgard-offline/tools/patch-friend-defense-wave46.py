@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import json
 
-HEADER = re.compile(r"(?ms)^func hurt\(([^\n]*)\)(?:\s*->\s*[\w.]+)?[ \t]*:\s*\n(.*?)(?=^func |^static func |\Z)")
+HEADER = re.compile(r"(?ms)^func _take_damage\(([^\n]*)\)(?:\s*->\s*[\w.]+)?[ \t]*:\s*\n(.*?)(?=^func |^static func |\Z)")
 DEBIT = re.compile(r"(?m)^(\t+)(?:self\.)?hp\s*-=\s*([A-Za-z_]\w*)[ \t]*$")
 CLAMPED = re.compile(r"(?m)^(\t+)(?:self\.)?hp\s*=\s*maxf?\(\s*0(?:\.0)?\s*,\s*(?:self\.)?hp\s*-\s*([A-Za-z_]\w*)\s*\)[ \t]*$")
 
@@ -17,6 +17,7 @@ def contract(source):
         return {"hurt_methods": len(methods), "enemy_parameters":0, "debit_matches":0, "other_hp_debits":0}
     args, body = methods[0].groups()
     typed = re.findall(r"\b([A-Za-z_]\w*)\s*:\s*Enemy\b",args)
+    # Pinned 0.2.13 audit 47239721539: _take_damage(amount: float, world: World, from: Enemy, ...) has one HP debit.
     # Only an explicit Enemy parameter may be used as attack attribution.
     matches = list(DEBIT.finditer(body)) + list(CLAMPED.finditer(body))
     potential = re.findall(r"(?m)^[ \t]+(?:self\.)?hp\s*(?:-=|=\s*(?:maxf?\s*\([^,\n]+,\s*)?(?:self\.)?hp\s*-)", body)
@@ -26,12 +27,14 @@ def patch_player(source):
     if "svv_w46_defend" in source:
         raise ValueError("W46 defense already installed")
     report = contract(source)
-    print("W46_DEFENSE_CONTRACT " + json.dumps(report,sort_keys=True), flush=True)
+    print("W46_DEFENSE_CONTRACT " + json.dumps({"method":"_take_damage",**report},sort_keys=True), flush=True)
     if report != {"hurt_methods":1,"enemy_parameters":1,"debit_matches":1,"other_hp_debits":0}:
         raise ValueError("W46 incoming damage contract not verified")
     method = HEADER.search(source)
     args, body = method.groups()
     enemy = re.findall(r"\b([A-Za-z_]\w*)\s*:\s*Enemy\b",args)[0]
+    if len(re.findall(r"\b[A-Za-z_]\w*\s*:\s*World\b",args)) != 1:
+        raise ValueError("W46 native World parameter contract not verified")
     m = (list(DEBIT.finditer(body)) + list(CLAMPED.finditer(body)))[0]
     amount = m.group(2)
     at = m.start(2)

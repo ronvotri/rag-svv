@@ -20,13 +20,23 @@ class SupportPatch(unittest.TestCase):
     def test_native_damage_fixture_preserves_call(self):
         source = 'func damage_enemy(e: Enemy, p: Player, dmg: float):\n\tvar killed = e.hurt(dmg, false)\n\treturn killed\nfunc other():\n\tpass\n'
         result = mod.patch_damage(source)
-        self.assertIn("e.hurt(svv_w46_support_damage(e, p, dmg), false)", result)
-        self.assertIn("svv_w46_support_mark(e, p, svv_w46_before)", result)
+        self.assertIn("e.hurt(svv_w46_support_damage(e, svv_w46_actor, dmg), false)", result)
+        self.assertIn("svv_w46_support_mark(e, svv_w46_actor, svv_w46_before)", result)
         self.assertEqual(result.count("e.hurt("), 1)
         self.assertIn("func other():\n\tpass", result)
+        self.assertIn("var svv_w46_actor: Variant = p", result)
         for bad in (source.replace("p: Player","p: Node"), source.replace("dmg, false","dmg * 2, false"), source.replace("var killed = e.hurt(dmg, false)","e.hurt(dmg, false)\n\te.hurt(dmg, false)"),result):
             with self.assertRaises(ValueError):
                 mod.patch_damage(bad)
+
+    def test_untyped_native_attribution_requires_typed_attack_context(self):
+        source = 'func damage_enemy(e: Enemy, base: float, tag := "", source := -1):\n\tvar final_damage = base\n\te.hurt(final_damage, Vector3.ZERO)\nfunc _hitscan_hit(p: Player, e: Enemy, dmg: float):\n\tdamage_enemy(e, dmg, "tag")\n'
+        result = mod.patch_damage(source)
+        self.assertIn("var svv_w46_actor: Variant = _svv_w46_hit_source(e)",result)
+        self.assertIn('\t_svv_w46_push_hit_source(e, p)\n\tdamage_enemy(e, dmg, "tag")\n\t_svv_w46_pop_hit_source()',result)
+        for invalid in (source.replace("_hitscan_hit","other"), source.replace("p: Player","p: Node"),source.replace("damage_enemy(e, dmg,","damage_enemy(other, dmg,"),source.replace("\tdamage_enemy(e, dmg,","\treturn damage_enemy(e, dmg,")):
+            with self.assertRaises(ValueError):
+                mod.patch_damage(invalid)
 
 if __name__ == "__main__":
     unittest.main()

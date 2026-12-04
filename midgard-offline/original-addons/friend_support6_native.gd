@@ -42,7 +42,7 @@ func _living(hero: Variant) -> bool:
 	return is_instance_valid(hero) and hero is Player and world.heroes.has(hero) and not hero.downed and hero.hp > 0.0 and hero.max_hp > 0.0 and not hero.has_meta("svv_w45_guest_job")
 
 func _job(hero: Variant) -> String:
-	if not _living(hero) or hero == world.player or not hero.input is HeroInput.BotHero or not hero.has_meta("svv_bot_class"):
+	if not hero is Player or not _living(hero) or hero == world.player or not hero.input is HeroInput.BotHero or not hero.has_meta("svv_bot_class"):
 		return ""
 	var native_job: String = str(hero.get_meta("svv_bot_class"))
 	return "novice" if native_job == "super_novice" else native_job
@@ -134,8 +134,8 @@ func incoming_damage(target: Variant, attacker: Variant, base: Variant) -> Varia
 		var radius := 5.0 if job == "swordsman" else 6.0
 		if job == "mage" or hero.global_position.distance_to(target.global_position) <= radius:
 			candidates.append(job)
-	var weakened := weak_mark != null and weak_seconds > 0.0 and weak_mark.get_ref() == attacker
-	var pet_guard := target == world.player and _pet_near()
+	var weakened: bool = weak_mark != null and weak_seconds > 0.0 and weak_mark.get_ref() == attacker
+	var pet_guard: bool = target == world.player and _pet_near()
 	# A failed save must not grant an effect. If a rounded result would be
 	# unchanged, try the next available non-stacking effect instead.
 	while not candidates.is_empty():
@@ -194,8 +194,8 @@ func _recovery_notice(target: Player, text: String) -> void:
 	var timer := get_tree().create_timer(1.5,false)
 	timer.timeout.connect(func():
 		if is_instance_valid(tag):
+			recovery_labels.erase(tag)
 			tag.queue_free()
-		recovery_labels.erase(tag)
 	)
 
 func _recover(job: String, target: Player, fraction: float) -> bool:

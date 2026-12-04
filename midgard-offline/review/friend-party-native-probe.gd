@@ -336,9 +336,9 @@ func _defense_run() -> void:
 	if not _check(is_instance_valid(target) and target.hp > 0,"w46_defense_native_enemy"):
 		_finish()
 		return
-	# Controlled hit evidence on a native enemy. Exercise the injected
-	# Player helper, not a fabricated native combat victory/dodge.
-	w.call("svv_w46_support_mark",target,mage,target.hp+1.0)
+	# Controlled hit evidence on a native enemy. Isolate the incoming
+	# Player adapter from the still-unverified outgoing attribution hook.
+	support.call("mark_after_hit",target,mage,target.hp+1.0)
 	w.player.hp = w.player.max_hp * 0.30
 	var amount: float = w.player.max_hp * 0.35
 	var result: Variant = w.player.call("svv_w46_defend",target,amount)

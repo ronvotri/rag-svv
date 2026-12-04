@@ -515,9 +515,9 @@ def main(argv=None):
                 load("patch-friend-party-wave46").install(project)
             if "defense6" in groups:
                 load("patch-friend-defense-wave46").install(project)
-            if "support6" in groups or "defense6" in groups:
+            if "support6" in groups:
                 load("patch-friend-support-wave46").install(project)
-            elif "recovery6" in groups:
+            elif "recovery6" in groups or "defense6" in groups:
                 load("patch-friend-support-wave46").install(project, include_damage=False)
             env = os.environ.copy()
             for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
