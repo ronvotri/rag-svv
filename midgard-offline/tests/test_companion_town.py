@@ -126,15 +126,20 @@ class NativeCompanionTownTests(unittest.TestCase):
     def test_wave_two_sprite_candidates_and_staged_prontera_npcs(self):
         self.assertIn('const JOBS := ["swordsman", "mage", "archer", "thief", "merchant"]', self.npcs)
         for candidate in ('"archer": ["archer_f"]', '"thief": ["thief", "thief_m"]',
-                          '"merchant": ["merchant", "merchant_m"]', '"novice": ["novice_f", "novice_m"]'):
+                          '"merchant": ["merchant", "merchant_m"]'):
             self.assertIn(candidate, self.npcs)
         self.assertIn('job + " original Ragnarok sprite renders for later town placement"', self.smoke)
         self.assertIn('OFFLINE_QA WAVE2_SPRITE ', self.smoke)
-        self.assertIn('"novice": ["novice_f", "novice_m"]', self.npcs)
-        self.assertNotIn('"super_novice_f"', self.npcs)
-        self.assertNotIn('"super_novice",', self.npcs)
-        self.assertIn("Nao never uses Super Novice substitute", self.smoke)
-        self.assertIn("OFFLINE_QA NAO_VISUAL basic Novice ", self.smoke)
+        # The pinned native class is super_novice. Resolve its own body
+        # and gender-specific sprite; never invent a basic novice asset.
+        self.assertIn('"novice": []', self.npcs)
+        self.assertIn('var native_id: String = "super_novice" if job == "novice" else job', self.npcs)
+        self.assertIn('GameData.CLASSES.get(native_id, {})', self.npcs)
+        self.assertIn('str(definition.get("body", ""))', self.npcs)
+        self.assertIn('return native_sprite if RoAssets.has_sprite(native_sprite) else ""', self.npcs)
+        self.assertNotIn('"novice": ["novice_f", "novice_m"]', self.npcs)
+        self.assertIn("Nao resolves the real native class body", self.smoke)
+        self.assertIn("OFFLINE_QA NAO_VISUAL native class ", self.smoke)
 
 
     def test_wave_six_spatial_and_mobile_visual_audits(self):

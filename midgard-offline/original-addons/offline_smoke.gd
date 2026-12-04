@@ -106,10 +106,15 @@ func _run() -> void:
 	for job in ["swordsman", "mage", "archer", "thief", "merchant", "novice"]:
 		var original_id: String = SVVCompanionTown._first_original_sprite(job)
 		if job == "novice":
-			# Missing basic Novice is an honest pending-art state, not a build failure.
-			# Super Novice is not interchangeable with the requested job.
-			check(not original_id.begins_with("super_novice"), "Nao never uses Super Novice substitute")
-			print("OFFLINE_QA NAO_VISUAL basic Novice ", "available=" if not original_id.is_empty() else "missing=", original_id)
+			# The pinned upstream profession is super_novice, not a guessed
+			# basic Novice body. Check actual class data and matching asset.
+			var definition: Dictionary = GameData.CLASSES.get("super_novice", {})
+			var body: String = str(definition.get("body", ""))
+			var look: Dictionary = SVVCompanionTown._resolved_look(job)
+			var sprite: String = body + ("_f" if look.get("gender") == "f" else "")
+			var available: bool = not body.is_empty() and not look.is_empty() and RoAssets.has_sprite(sprite)
+			check(original_id == (sprite if available else ""), "Nao resolves the real native class body")
+			print("OFFLINE_QA NAO_VISUAL native class ", "available=" if available else "missing=", original_id)
 		else:
 			check(not original_id.is_empty(), "original " + job + " job sprite available for companion NPC")
 

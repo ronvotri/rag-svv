@@ -179,6 +179,7 @@ func _run() -> void:
 	_test_story8(native, assignments, profiles)
 	_test_guard8(native, assignments, profiles)
 	_test_ultimate10(native, assignments, profiles)
+	_test_guest_party_rebase(native,classes)
 	_test_elowen()
 	_test_scheduler(native, classes)
 	_eira_rules(native, classes)
@@ -2652,3 +2653,51 @@ func _test_ultimate10(native: Dictionary, assignments: Dictionary, profiles: Dic
 	var spent := PartyBonds.plan_ultimate10(start["profile"],start["state"],1,"acolyte",jobs)
 	_check(spent.get("ok",false) and not PartyBonds.ultimate10_ready(spent["state"],1,"swordsman",jobs),"w46_ultimate_shared_charge")
 	_check(is_equal_approx(float(PartyBonds.ward10_damage(100.0,0.60)),40.0) and PartyBonds.ward10_damage(100,0.80) == 20 and PartyBonds.ward10_damage(1,0.80) == 1,"w46_ultimate_ward_math")
+
+func _test_guest_party_rebase(native: Dictionary, classes: Dictionary) -> void:
+	var jobs := ["swordsman","novice"]
+	var state := Bonds.migrate({},jobs)
+	state["friends"]["swordsman"]["points"] = 100
+	state["friends"]["novice"]["points"] = 40
+	var profile := _schedule_profile(state,jobs)
+	var ctx := _schedule_context(native,classes,"prontera")
+	var guest := Scheduler.plan_start(profile,state,1,ctx,99,0)
+	if not _check(guest.get("ok",false) and guest["decision"]["job"] == "acolyte","w46_rebase_guest_start"):
+		return
+	var expected: Dictionary = guest["state"].duplicate(true)
+	var party := PartyBonds.plan_start(guest["profile"],expected,1,"prontera",jobs,native,true)
+	if not _check(party.get("ok",false),"w46_rebase_party_start"):
+		return
+	var spent := PartyBonds.plan_ultimate10(party["profile"],party["state"],1,"swordsman",jobs)
+	if not _check(spent.get("ok",false),"w46_rebase_ultimate_spent"):
+		return
+	var support := Support6.plan_spend(spent["profile"],spent["state"],1,"swordsman",jobs)
+	if not _check(support.get("ok",false),"w46_rebase_support_spent"):
+		return
+	var story := Story4.plan_complete(support["profile"],support["state"],1,"prontera","novice",jobs,"a")
+	if not _check(story.get("ok",false),"w46_rebase_story_award"):
+		return
+	var proposed := expected.duplicate(true)
+	_check(Bonds.complete_rescue(proposed,1,"acolyte"),"w46_rebase_mira_rescue")
+	var latest: Dictionary = story["state"]
+	var checkpoint := Quest.persisted_guest_checkpoint(story["profile"],expected,proposed,"acolyte")
+	if not _check(not checkpoint.is_empty() and Quest.same(checkpoint["expected"],latest),"w46_rebase_disjoint_success"):
+		return
+	var applied := Quest.plan(story["profile"],checkpoint["expected"],checkpoint["proposed"],false,1)
+	_check(applied.get("ok",false) and Bonds.hearts(applied["state"],"acolyte") == 1 and Bonds.hearts(applied["state"],"novice") == 5 and PartyBonds.ultimate10_record(applied["state"],1).get("job") == "swordsman" and Support6.spent(applied["state"],1,"swordsman") == 1,"w46_rebase_preserve_all_receipts")
+	var bad := latest.duplicate(true)
+	bad["active_run"]["rescued"] = true
+	_check(Quest.rebase_guest_checkpoint(expected,proposed,bad,"acolyte").is_empty(),"w46_rebase_conflicting_encounter")
+	bad = latest.duplicate(true)
+	bad["friends"]["swordsman"]["relationship"] = "romance"
+	_check(Quest.rebase_guest_checkpoint(expected,proposed,bad,"acolyte").is_empty(),"w46_rebase_unknown_friend_change")
+	bad = latest.duplicate(true)
+	bad["friends"]["swordsman"]["points"] = 20
+	_check(Quest.rebase_guest_checkpoint(expected,proposed,bad,"acolyte").is_empty(),"w46_rebase_no_point_rollback")
+	bad = latest.duplicate(true)
+	bad["unexpected_quest"] = {"anything":true}
+	_check(Quest.rebase_guest_checkpoint(expected,proposed,bad,"acolyte").is_empty(),"w46_rebase_unrelated_quest_change")
+	bad = proposed.duplicate(true)
+	bad["ultimate10_v1"] = {}
+	_check(Quest.rebase_guest_checkpoint(expected,bad,latest,"acolyte").is_empty(),"w46_rebase_guest_cannot_write_party_ledger")
+	_check(Quest.same(expected,guest["state"]) and Quest.same(latest,story["state"]),"w46_rebase_inputs_unchanged")

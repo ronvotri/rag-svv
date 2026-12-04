@@ -1,0 +1,8 @@
+# W46-14 — Web preflight and concurrent guest / Party checkpoint
+## Verified
+W46-13 integrated #3 47275373379 PASS; journal #15 47275373495 1221/1221; Haneul managed #2 47275373365 PASS all 4 native processes including real Heater kill, recruitment, resume. All W46-12 regressions passed. Web #1 47275373491 failed before export: outdated static test requires fake basic-Novice sprite identifiers, opposite to pinned native super_novice class contract.
+## Corrections
+Replace obsolete assertion with native class body/asset validation, including the runtime offline smoke guard. No authored appearance/gameplay downgrade.
+Concurrent checkpoint: all 11 guest persistence adapters refresh cached expected state only across disjoint W46 Party ledger and permitted existing recruited teammate bond changes. Guest identity, active encounter, all unrelated quest/unknown fields must exactly match; no regression of points, arbitrary relationship changes, or stale guest write. Mira's proposed changes get the latest Party-only fields merged before original strict plan. All others call original plan with refreshed expected, preserving actual receipt and save atomicity. Tests exercise actual model receipts, stale conflicts and untouched inputs.
+Candidate native suite adds a separate actual Mira rescue with two permanent companions, Alden's 10-heart ward spent DURING the quest, real combat/death callbacks, guest join, separate snapshots, and persisted ultimate charge. No fixture roll or synthetic rescue credit. Full manual gameplay and natural attack attribution beyond audited call sites remain unverified.
+Private Web export retriggered, not deployed; no production saves or public URL changed.

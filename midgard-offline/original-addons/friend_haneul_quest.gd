@@ -229,7 +229,10 @@ static func settle(save: Node, expected: Dictionary, event: String, serial: int,
 	var previous: Dictionary = save.get("data").duplicate(true)
 	if managed and expected.get("active_run",{}).get("scheduler_version") != 1:
 		return Mira.reject("invalid_scheduled_choice")
-	var receipt := plan(previous, expected, event, serial, stage, eligible, stages, classes, monsters, token, evidence)
+	var checkpoint := Mira.persisted_guest_checkpoint(previous,expected,expected,JOB)
+	if checkpoint.is_empty():
+		return Mira.reject("stale_checkpoint")
+	var receipt := plan(previous, checkpoint["expected"], event, serial, stage, eligible, stages, classes, monsters, token, evidence)
 	if not receipt.get("ok", false):
 		return receipt
 	save.set("data", receipt["profile"])

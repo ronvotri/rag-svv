@@ -250,7 +250,10 @@ static func settle(save: Node, expected: Dictionary, event: String, serial: int,
 	if save.get("_dirty") == true or not save.get("data") is Dictionary:
 		return Mira.reject("save_not_ready")
 	var previous: Dictionary = save.get("data").duplicate(true)
-	var receipt := plan(previous, expected, event, serial, stage, eligible, token, evidence)
+	var checkpoint := Mira.persisted_guest_checkpoint(previous,expected,expected,JOB)
+	if checkpoint.is_empty():
+		return Mira.reject("stale_checkpoint")
+	var receipt := plan(previous, checkpoint["expected"], event, serial, stage, eligible, token, evidence)
 	if not receipt.get("ok", false):
 		return receipt
 	save.set("data", receipt["profile"])

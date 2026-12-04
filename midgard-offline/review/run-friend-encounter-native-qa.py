@@ -19,6 +19,7 @@ ULTIMATE_FLAGS = ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-u
 PHASES = tuple(('ult'+job+'_start', ULTIMATE_FLAGS+['--ultimate-job='+job]) for job in ULTIMATE_JOBS) + (
     ('ultacolyte_resume', ULTIMATE_FLAGS+['--ultimate-job=acolyte','--party-bond-resume-qa']),
     ('candidate_start', ['--wave46-playtest']),
+    ('candidateguest_start', ['--wave46-playtest','--wave46-guest-smoke']),
     ('ultheal_start', ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-ultimate10-qa', '--ultimate-heal-qa']),
     ('ultward_start', ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-ultimate10-qa', '--ultimate-ward-qa']),
     ('ultcontrol_start', ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-ultimate10-qa', '--ultimate-control-qa']),
@@ -77,7 +78,7 @@ PHASES = tuple(('ult'+job+'_start', ULTIMATE_FLAGS+['--ultimate-job='+job]) for 
 # Select related profiles together while keeping their saves isolated.
 QA_GROUPS = {
     'ultimate10': tuple('ult'+job for job in ULTIMATE_JOBS)+('ultheal','ultward','ultcontrol'),
-    'candidate': ('candidate',),
+    'candidate': ('candidate','candidateguest'),
     'friend8': ('friend8',),
     'guard8': ('guard8',),
     'control6': ('control6',),
@@ -104,7 +105,7 @@ QA_GROUPS = {
 
 # These assertions are emitted by the selected group on the native client.
 REQUIRED_MARKERS = {
-    'candidate': ('w46_candidate_party_started','w46_candidate_scheduler_started','w46_candidate_both_perks','w46_candidate_heal_and_save','w46_candidate_scheduler_preserved','w46_candidate_both_snapshots','w46_candidate_both_closed','w46_candidate_journal'),
+    'candidate': ('w46_candidate_party_started','w46_candidate_scheduler_started','w46_candidate_both_perks','w46_candidate_heal_and_save','w46_candidate_scheduler_preserved','w46_candidate_both_snapshots','w46_candidate_both_closed','w46_candidate_journal','w46_guest_mira_selected','w46_guest_ward_durable','w46_guest_rescue_after_party_write','w46_guest_not_permanent_party','w46_guest_preserve_party_ledger','w46_guest_separate_snapshot','w46_guest_disk'),
     'ultimate10': tuple('w46_ultimate_job_'+job for job in ULTIMATE_JOBS)+('w46_ultimate_native_heal', 'w46_ultimate_native_ward', 'w46_ultimate_native_control', 'w46_ultimate_native_disk', 'w46_ultimate_native_shared', 'w46_ultimate_resume_spent', 'w46_ultimate_resume_no_repeat'),
     'friend8': ('w46_story8_native_start', 'w46_story8_native_snapshot', 'w46_story8_native_suspend', 'w46_story8_native_resume', 'w46_story8_native_first_clear', 'w46_story8_native_second_start', 'w46_story8_native_keepsake', 'w46_story8_native_replay', 'w46_story8_native_journal'),
     'guard8': ('w46_guard8_native_runtime', 'w46_guard8_native_three', 'w46_guard8_native_downed', 'w46_guard8_native_active_no_stack', 'w46_guard8_native_hp_debit', 'w46_guard8_native_read_only'),
@@ -612,9 +613,9 @@ def main(argv=None):
                     scene = "friend_haneul_native_probe"
                 if phase.startswith(("kira_", "kiramanaged_")):
                     scene = "friend_kira_native_probe"
-                if phase.startswith(("partybond_", "friendstory_", "support6_", "defense6_", "recovery6_", "petguard6_", "control6_", "friend8_", "guard8_", "ult", "candidate_")):
+                if phase.startswith(("partybond_", "friendstory_", "support6_", "defense6_", "recovery6_", "petguard6_", "control6_", "friend8_", "guard8_", "ult", "candidate_", "candidateguest_")):
                     scene = "friend_party_native_probe"
-                flags = ["--offline-test","--no-native"] if phase.startswith("candidate_") else ["--offline-test","--friend-encounter-qa","--friend-journal-qa","--no-native"]
+                flags = ["--offline-test","--no-native"] if phase.startswith(("candidate_","candidateguest_")) else ["--offline-test","--friend-encounter-qa","--friend-journal-qa","--no-native"]
                 result = run(["res://addons/svv_offline/qa/" + scene + ".tscn", "--", *flags, *extra], 300)
                 combined = result.stdout + result.stderr
                 markers = [line for line in result.stdout.splitlines() if line.startswith("W45_NATIVE_QA ")]

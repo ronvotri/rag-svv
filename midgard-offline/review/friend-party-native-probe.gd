@@ -47,6 +47,9 @@ func _run() -> void:
 	if not _check(Save._name == "profile_offline_test", "w46_disposable_profile"):
 		_finish()
 		return
+	if OS.get_cmdline_user_args().has("--wave46-playtest") and OS.get_cmdline_user_args().has("--wave46-guest-smoke"):
+		await _candidate_guest_run()
+		return
 	if OS.get_cmdline_user_args().has("--wave46-playtest"):
 		await _candidate_run()
 		return
@@ -900,4 +903,69 @@ func _candidate_run() -> void:
 	SVVAssistant._select_friend("acolyte")
 	await _wait(0.2)
 	_check(SVVAssistant.panel.visible and SVVAssistant.friend_details.text.contains("10 tim"),"w46_candidate_journal")
+	_finish()
+
+func _candidate_guest_run() -> void:
+	var jobs := ["swordsman","novice"]
+	var w := await _recovery_world(jobs,100)
+	var rt := await _runtime(w)
+	if not _check(is_instance_valid(rt) and rt.get("status") == "new","w46_guest_party_started"):
+		_finish()
+		return
+	var scheduler: Node = w.get_node_or_null("SVVW45Runtime")
+	var deadline := Time.get_ticks_msec()+15000
+	while Time.get_ticks_msec()<deadline and (not is_instance_valid(scheduler) or str(scheduler.get("status")) == "armed"):
+		await get_tree().process_frame
+		scheduler = w.get_node_or_null("SVVW45Runtime")
+	if not _check(is_instance_valid(scheduler) and scheduler.get("decision").get("job") == "acolyte" and is_instance_valid(scheduler.get("adapter")),"w46_guest_mira_selected"):
+		_finish()
+		return
+	var encounter: CanvasLayer = scheduler.get("adapter")
+	var support: Node = rt.get("support6")
+	var story: CanvasLayer = rt.get("story_ui")
+	story.set_process(false)
+	story.call("_cancel")
+	support.set_process(false)
+	w.autopilot = false
+	w.player.global_position = encounter.get("encounter_pos")
+	encounter.call("interact")
+	if not _check(encounter.get("phase") == "defend","w46_guest_real_rescue_wave"):
+		_finish()
+		return
+	for hero in w.heroes:
+		if hero != w.player:
+			hero.global_position = w.player.global_position
+	var cached: Dictionary = encounter.get("saved_state")
+	_check(Party.ultimate10_record(cached,1).get("job","") == "","w46_guest_cached_before_ultimate")
+	support.call("_refresh_ultimate_ui")
+	support.get("ultimate_toggle").pressed.emit()
+	var buttons: Dictionary = support.get("ultimate_buttons")
+	if not _check(buttons.has("swordsman") and not buttons["swordsman"].disabled,"w46_guest_ward_available"):
+		_finish()
+		return
+	buttons["swordsman"].pressed.emit()
+	if not _check(Party.ultimate10_record(_state(),1).get("job") == "swordsman","w46_guest_ward_durable"):
+		_finish()
+		return
+	# Real native combat/death callbacks, never fabricate rescue evidence.
+	w.autopilot = true
+	Engine.time_scale = 2.0
+	deadline = Time.get_ticks_msec()+45000
+	while Time.get_ticks_msec()<deadline and encounter.get("phase") == "defend" and w.running and not w.player.downed:
+		await get_tree().process_frame
+	Engine.time_scale = 1.0
+	w.autopilot = false
+	if not _check(encounter.get("phase") == "rescued" and Bonds.hearts(_state(),"acolyte") == 1,"w46_guest_rescue_after_party_write"):
+		_finish()
+		return
+	w.player.global_position = encounter.get("encounter_pos")
+	encounter.call("interact")
+	_check(encounter.get("phase") == "guest" and w.heroes.size() == 4 and not Save.setting(Quest.LEGACY_FRIENDS,[]).has("acolyte"),"w46_guest_not_permanent_party")
+	_check(Party.ultimate10_record(_state(),1).get("job") == "swordsman" and Party._record(_state())["active"]["jobs"] == jobs,"w46_guest_preserve_party_ledger")
+	_check(RunSave.save(w),"w46_guest_snapshot_saved")
+	var disk := RunSave.info()
+	_check(disk.has("svv_w45_guest") and disk.get("offline_party",[]).size() == 2 and disk.has("svv_w46_party_bond"),"w46_guest_separate_snapshot")
+	Save.flush()
+	Save.load_profile()
+	_check(Bonds.hearts(_state(),"acolyte") == 1 and Party.ultimate10_record(_state(),1).get("job") == "swordsman","w46_guest_disk")
 	_finish()
