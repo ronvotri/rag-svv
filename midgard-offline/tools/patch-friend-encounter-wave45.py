@@ -225,7 +225,7 @@ def patch_schedule_snapshot(source):
 ''')
 
 
-def install(project):
+def install(project, reuse_death_observer=False):
     project = Path(project).resolve()
     if "work" not in project.parts or not (project / "project.godot").is_file():
         raise ValueError("Requires disposable project under work/")
@@ -241,9 +241,29 @@ def install(project):
     spec = importlib.util.spec_from_file_location("native_death_observer", ROOT / "tools/run-world-boss-map-qa.py")
     observer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(observer)
-    new_enemy = observer.instrument_native_death(enemy.read_text(encoding="utf-8"))
-    if new_enemy is None:
-        raise ValueError("Native Enemy.die observer contract changed")
+    enemy_source = enemy.read_text(encoding="utf-8")
+    if reuse_death_observer:
+        # The base Web preview already installed the same observer. Prove
+        # byte-identical round-trip to the existing helper, not marker alone.
+        match = re.search(r"(?m)^func die\(\s*\)(?:\s*->\s*void)?\s*:[ \t]*\n", enemy_source)
+        if match is None:
+            raise ValueError("Shared native death observer header drift")
+        at = match.end()
+        indent_match = re.match(r"([ \t]+)\S", enemy_source[at:])
+        if indent_match is None:
+            raise ValueError("Shared native death observer indent drift")
+        indent = indent_match.group(1)
+        header = "func die() -> void:\n"
+        tail = indent + "pass\n"
+        sample = observer.instrument_native_death(header + tail)
+        block = sample[len(header):-len(tail)] if sample else ""
+        if not block or enemy_source[at:at+len(block)] != block or observer.instrument_native_death(enemy_source[:at] + enemy_source[at+len(block):]) != enemy_source:
+            raise ValueError("Shared native death observer differs")
+        new_enemy = enemy_source
+    else:
+        new_enemy = observer.instrument_native_death(enemy_source)
+        if new_enemy is None:
+            raise ValueError("Native Enemy.die observer contract changed")
     # Only this disposable QA project gets these scoped source edits.
     for path, content in [(main, new_main), (player, new_player), (enemy, new_enemy), (run_save, new_run_save), (hero_input, new_hero_input)]:
         path.write_text(content, encoding="utf-8", newline="\n")

@@ -1,0 +1,70 @@
+name: Wave 46 - private Web playtest export
+on:
+  push:
+    branches: [feature/wave46-friendship-bonds]
+    paths:
+      - '.github/workflows/wave46-web-playtest.yml'
+      - 'midgard-offline/original-addons/friend_*.gd'
+      - 'midgard-offline/tools/patch-friend-*.py'
+      - 'midgard-offline/tools/enable-friend-playtest-wave46.py'
+      - 'midgard-offline/review/build-local-mvp-web-preview.py'
+      - 'midgard-offline/review/run-web-export-probe.py'
+      - 'midgard-offline/review/friend-party-native-probe.gd'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wave46-private-web-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/feature/wave46-friendship-bonds'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate authored patches
+        run: |
+          python -m py_compile midgard-offline/tools/*.py midgard-offline/review/*.py
+          python -m unittest discover -s midgard-offline/review -p 'test_friend_*.py'
+          python -m unittest discover -s midgard-offline/tests -p 'test_*.py'
+          node --test midgard-offline/tests/*.test.cjs
+      - name: Install virtual display
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb
+      - name: Obtain verified original input and export isolated candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SVV_PINNED_PCK: ${{ github.workspace }}/midgard-offline/work/pinned-input/source-0213.pck
+        run: |
+          python midgard-offline/tools/fetch-build-input.py
+          python midgard-offline/review/run-web-export-probe.py --upstream-candidate --wave46-playtest --retain-pages midgard-offline/work/cloud/w46-private-pages
+      - name: Install browser
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Boot and offline restart on isolated loopback only
+        run: |
+          python midgard-offline/review/run-live-web-qa.py --expected "$GITHUB_SHA" --browser --local-package midgard-offline/work/cloud/w46-private-pages/public --output midgard-offline/work/w46-private-browser.json
+      - name: Preserve reports only; no deployment or publisher assets
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wave46-private-web-reports
+          path: |
+            midgard-offline/work/world-boss-web-export-probe.json
+            midgard-offline/work/controller-ui-report.json
+            midgard-offline/work/w46-private-browser.json
+          if-no-files-found: ignore
+          retention-days: 7

@@ -97,10 +97,11 @@ def enable(project):
         path.write_text(content,encoding="utf-8",newline="\n")
     print("W46_PLAYTEST_SCOPE enabled isolated_user_dir=true",flush=True)
 
-def install(project):
+def install(project, reuse_death_observer=False):
     # The underlying installers are anchored and fail closed. Their probe
     # scenes are only retained for native QA, not the Web export.
-    for name in ("patch-friend-encounter-wave45","patch-friend-journal-wave45",
+    load("patch-friend-encounter-wave45").install(project, reuse_death_observer=reuse_death_observer)
+    for name in ("patch-friend-journal-wave45",
                  "patch-friend-party-wave46","patch-friend-control-wave46",
                  "patch-friend-defense-wave46","patch-friend-support-wave46"):
         load(name).install(project)

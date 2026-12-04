@@ -91,6 +91,9 @@ def build(args):
     cloud = load("cloud-build-original")
     pin = json.loads((ROOT / "review/upstream-0.2.11-pin.json").read_text(encoding="utf-8"))
     candidate = bool(getattr(args, "upstream_candidate", False))
+    friend_playtest = bool(getattr(args, "wave46_playtest", False))
+    if friend_playtest and not candidate:
+        raise ValueError("Wave46 requires the reviewed 0.2.13 candidate")
     if candidate:
         update = json.loads((ROOT / "review/upstream-0.2.13-update.json").read_text(encoding="utf-8"))
         pin = {"pck_size": update["observed_merged_pck"]["size"], "pck_sha256": update["observed_merged_pck"]["sha256"]}
@@ -307,6 +310,41 @@ def build(args):
                 review_script.unlink(missing_ok=True)
                 review_scene.unlink(missing_ok=True)
                 review_script.with_suffix(".gd.uid").unlink(missing_ok=True)
+        if friend_playtest:
+            # Only after all existing base gameplay and controller gates.
+            # The native friend smoke runs against this exact export project.
+            # Ordinary export and all production commands remain untouched.
+            print("W46_WEB_PLAYTEST_PREPARE", flush=True)
+            friendship = load("enable-friend-playtest-wave46")
+            friendship.install(project, reuse_death_observer=True)
+            env = dict(os.environ)
+            for variable in ("APPDATA","XDG_DATA_HOME","XDG_CONFIG_HOME","XDG_CACHE_HOME"):
+                directory = work / "friend-export-profile" / variable.lower()
+                directory.mkdir(parents=True, exist_ok=True)
+                env[variable] = str(directory)
+            imported = subprocess.run([str(godot),"--headless","--editor","--path",str(project),"--import","--quit"],
+                                      env=env,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=600)
+            if imported.returncode or "SCRIPT ERROR:" in imported.stdout+imported.stderr:
+                print(imported.stdout+imported.stderr,flush=True)
+                raise ValueError("Wave46 export-project import failed")
+            result = subprocess.run([str(godot),"--headless","--path",str(project),
+                "res://addons/svv_offline/qa/friend_party_native_probe.tscn","--",
+                "--offline-test","--no-native","--wave46-playtest"],env=env,
+                capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=180)
+            markers = [line for line in result.stdout.splitlines() if line.startswith("W45_NATIVE_QA ")]
+            for line in markers:
+                print(line,flush=True)
+            required = ("party_started","scheduler_started","both_perks","heal_and_save","scheduler_preserved","both_snapshots","both_closed","journal")
+            if result.returncode or "SCRIPT ERROR:" in result.stdout+result.stderr or "W45_NATIVE_QA COMPLETE errors=0" not in markers or any("W45_NATIVE_QA PASS w46_candidate_"+key not in markers for key in required):
+                print(result.stdout+result.stderr,flush=True)
+                raise ValueError("Wave46 export-project integration smoke failed")
+            friendship.strip_friend_probes(project)
+            qa = project / "addons/svv_offline/qa"
+            if any(qa.glob("friend_*")) or any(qa.glob("wave45_load_probe.*")):
+                raise ValueError("Wave46 friend QA scenes survived cleanup")
+            preset_text = preset.read_text(encoding="utf-8")
+            preset.write_text(replace_exact(preset_text,'custom_features="offline,svv_mvp_preview"','custom_features="offline,svv_mvp_preview,svv_wave46_playtest"'),encoding="utf-8")
+            print("W46_WEB_PLAYTEST_ACCEPTED isolated_save=true friend_probes_removed=true",flush=True)
         args.output.mkdir(parents=True, exist_ok=False)
         print("LOCAL_MVP_WEB_STAGE export", flush=True)
         run([godot, "--headless", "--path", project, "--export-release", "Web Offline", args.output / "index.html"])
@@ -356,6 +394,7 @@ def main():
     parser.add_argument("--town-visual-output", type=lambda p: Path(p).expanduser().resolve(), help="Optional isolated renderer screenshot review (Linux/Xvfb)")
     parser.add_argument("--auto-tools", action="store_true", help="Download verified build tools/fonts only on Linux/WSL")
     parser.add_argument("--upstream-candidate", action="store_true", help="Use the independently verified merged 0.2.13 PCK and native destinations; never apply a second patch")
+    parser.add_argument("--wave46-playtest", action="store_true", help="Opt in to isolated friendship candidate; never use for public deployment")
     parser.add_argument("--authorized-local-client", action="store_true",
                         help="Confirm permission to prepare and run the supplied client locally")
     args = parser.parse_args()

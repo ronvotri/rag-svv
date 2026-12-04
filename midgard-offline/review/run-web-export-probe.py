@@ -52,7 +52,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--retain-pages", type=Path, help="Retain locally staged Pages files for explicitly authorized manual release; never uploads")
     parser.add_argument("--upstream-candidate", action="store_true", help="Build isolated 0.2.13 candidate from direct 0.2.11 plus one verified patch")
+    parser.add_argument("--wave46-playtest", action="store_true", help="Isolated 0.2.13 friendship candidate, no deployment")
     args_cli = parser.parse_args()
+    if args_cli.wave46_playtest and not args_cli.upstream_candidate:
+        parser.error("Wave46 requires --upstream-candidate")
     destination = args_cli.retain_pages.resolve() if args_cli.retain_pages is not None else None
     if destination is not None and (destination.exists() or ROOT / "work" not in destination.parents):
         parser.error("Retained Pages output must be new and inside midgard-offline/work")
@@ -61,7 +64,7 @@ def main():
     report = {"scope": "ephemeral export compatibility only", "stage": "initial",
               "version": "0.2.11", "candidate_hash_matched": False,
               "export_passed": False, "browser_tested": False,
-              "uploaded_client": False, "deployed": False}
+              "uploaded_client": False, "deployed": False, "wave46_playtest": args_cli.wave46_playtest, "wave46_export_project_passed": False}
     try:
         with tempfile.TemporaryDirectory(prefix="mvp-web-export-") as folder:
             private = Path(folder)
@@ -120,6 +123,8 @@ def main():
                        "--authorized-local-client", "--town-visual-output", str(work / "friend-visual-review")]
             if args_cli.upstream_candidate:
                 command.append("--upstream-candidate")
+            if args_cli.wave46_playtest:
+                command.append("--wave46-playtest")
             with log_path.open("w", encoding="utf-8") as log:
                 result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=2400)
             stages = []
@@ -140,6 +145,8 @@ def main():
                                         "LOCAL_MVP_PREPARE_STEP localization", "LOCAL_MVP_PREPARE_STEP preview_config",
                                         "LOCAL_MVP_PREPARE_STEP export_presets"):
                         prepare_steps.append(line.strip().split()[-1])
+                    if line.strip() == "W46_WEB_PLAYTEST_ACCEPTED isolated_save=true friend_probes_removed=true":
+                        report["wave46_export_project_passed"] = True
                     if line.strip() == "SVV_NATIVE_BRANCH_FIXTURE_REMOVED":
                         branch_fixture_removed = True
                     if line.startswith("SVV_RAID_STATS_CONTRACT "):
@@ -215,6 +222,10 @@ def main():
                     "Candidate native gameplay/save acceptance failed; refusing export",
                     "Candidate controller/modal/toolbar acceptance failed; refusing export",
                     "Native quick-entry template generation failed; refusing export",
+                    "Wave46 export-project import failed",
+                    "Wave46 export-project integration smoke failed",
+                    "Shared native death observer differs",
+                    "Wave46 friend QA scenes survived cleanup",
                 )
                 report["known_failure_reasons"] = [reason for reason in allowed_reasons
                                                    if "ValueError: " + reason in private_log]
@@ -237,6 +248,8 @@ def main():
                 raise ValueError("Web export failed")
             if args_cli.upstream_candidate and not report["native_branch_pickup_acceptance"]["passed"]:
                 raise ValueError("Native branch pickup/reload acceptance missing")
+            if args_cli.wave46_playtest and not report["wave46_export_project_passed"]:
+                raise ValueError("Wave46 export-project acceptance missing")
             report["stage"] = "verify_export"
             files = {}
             for name in ("index.html", "index.js", "index.wasm", "index.pck"):
