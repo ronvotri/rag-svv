@@ -1,0 +1,8 @@
+# W46-15 — Verified integration; audit remaining outgoing source coverage
+## Confirmed W46-14 on 1ed53e07eb75e9a9144691311c008041c0ba3dac
+Seven gameplay workflows success: Journal #16 47301628554 (1235/1235 zero errors), Party native #15 47301628556, Haneul #3 47301628633, Party rules #5 47301628580, integrated #4 47301628669, Ultimate #5 47301629021, Bond8 #6 47301628611. The integrated Mira guest test passed actual rescue combat, Alden's durable ward use during rescue, guest joins separate from permanent roster, separate snapshot and disk reload. No full native guest resume after this concurrent interaction in that probe.
+Web #2 47301628603 has passed authored regression validation, virtual display setup, and is in the export step at checkpoint. Do not cancel or replace it with a new export until its result is known. Existing production URL unchanged.
+## Remaining six-heart combat coverage
+Controlled native support tests validate effect helpers; prior outgoing attribution patch was observed to wrap backstab_hit only. Do not claim all normal attacks trigger support. Add bounded contract audit for bare/qualified damage_enemy call shapes, inferred/default argument categories, typed actor forwarding and parameter checks. Tests use synthetic source only; no raw recovered files, expressions, defaults, or assets leave audit. This commit changes audit code and tests only, not gameplay or Web workflow paths, so existing Web #2 continues on its pinned commit. Use observed contract to decide next safe source-attribution change.
+## Release gate
+Export and loopback browser restart must pass; physical/manual gameplay and balance remain unverified. No public deploy, no merge, no production save changes, no romance.

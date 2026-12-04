@@ -45,5 +45,44 @@ func unrelated():
         self.assertEqual(result["parameter_player_checks"],[1])
         self.assertEqual(result["combat_calls"][0]["first_argument_shape"],"expression")
 
+    def test_outgoing_inferred_source_and_nested_arguments(self):
+        audit=load("audit-combat-contract-wave46")
+        api=load("audit-world-boss-maps")
+        source='''func damage_enemy(e: Enemy, base: float, extra: = null, tag := "private,label"):
+    if extra is Player:
+        e.hurt(base, Vector3.ZERO)
+func _hitscan_hit(p: Player, e: Enemy, dmg: float):
+    damage_enemy(e, maxf(dmg, 1.0), p, "private, value")
+func other():
+    world.damage_enemy(enemy, 12, null)
+    print("damage_enemy(fake, 8)")
+'''
+        result=audit.outgoing_routes(source,api)
+        self.assertEqual(result["distinct_call_shapes"],2)
+        self.assertEqual(result["damage_enemy_parameters"][2]["default"],"null")
+        self.assertTrue(result["damage_enemy_parameters"][2]["checked_player"])
+        direct=result["calls"][0]
+        self.assertEqual(direct["arguments"][0],{"shape":"parameter","index":1,"type":"Enemy"})
+        self.assertEqual(direct["arguments"][2],{"shape":"parameter","index":0,"type":"Player"})
+        self.assertTrue(direct["source_forwarded"])
+        self.assertEqual(direct["arguments"][3],{"shape":"string"})
+        self.assertEqual(result["calls"][1]["receiver"],"qualified")
+        self.assertFalse(result["calls"][1]["source_forwarded"])
+        self.assertNotIn("private",json.dumps(result))
+
+    def test_outgoing_ignores_comments_and_unbalanced_calls(self):
+        audit=load("audit-combat-contract-wave46")
+        api=load("audit-world-boss-maps")
+        source='''func attack(p: Player, e: Enemy):
+    # damage_enemy(e, 5, p)
+    damage_enemy(e, [1,2], p)
+func unfinished(p: Player):
+    damage_enemy(
+'''
+        result=audit.outgoing_routes(source,api)
+        self.assertEqual(result["distinct_call_shapes"],1)
+        self.assertEqual(len(result["calls"][0]["arguments"]),3)
+        self.assertTrue(result["calls"][0]["source_forwarded"])
+
 if __name__=="__main__":
     unittest.main()

@@ -74,6 +74,123 @@ def call_contracts(body,params):
                        "first_argument_shape":"identifier" if pieces and re.fullmatch(r"[A-Za-z_]\w*",pieces[0]) else "expression"})
     return result
 
+# Outgoing attribution audit: only parameter indices, fixed categories and
+# source method names. Never publish recovered argument expressions/defaults.
+OUTGOING_CALL = re.compile(r"(?<![\w.])(?:(?P<receiver>[A-Za-z_]\w*)\s*\.\s*)?damage_enemy\s*\(")
+TYPED = re.compile(r"^\s*([A-Za-z_]\w*)\s*(?::\s*([A-Za-z_]\w*)(?:\[[^\]]+\])?)?\s*(?::?\s*=\s*(.*))?\s*$", re.S)
+KNOWN_TYPES = {"Player","Enemy","World","Variant","Node","Node3D","Object","String","StringName","float","int","bool","Vector2","Vector3","Array","Dictionary"}
+
+def split_arguments(masked, start, limit=4000):
+    """Balanced argument spans; return None for malformed/truncated calls."""
+    stack = ["("]
+    spans, begin = [], start
+    pairs = {")":"(", "]":"[", "}":"{"}
+    for index in range(start, min(len(masked), start+limit)):
+        ch = masked[index]
+        if ch in "([{":
+            stack.append(ch)
+        elif ch in ")]}":
+            if not stack or stack[-1] != pairs[ch]:
+                return None
+            stack.pop()
+            if not stack:
+                if spans or masked[begin:index].strip() or index > begin:
+                    spans.append((begin,index))
+                return spans, index+1
+        elif ch == "," and len(stack)==1:
+            spans.append((begin,index))
+            begin=index+1
+    return None
+
+def outgoing_methods(source, api):
+    masked = api._masked_gd_code(source)
+    headers = list(HEADER.finditer(masked))
+    for i, header in enumerate(headers):
+        parsed = split_arguments(masked, header.end())
+        if parsed is None:
+            continue
+        spans, stop = parsed
+        end = headers[i+1].start() if i+1<len(headers) else len(masked)
+        colon = re.search(r"(?:\s*->\s*[\w.\[\], ]+)?[ \t]*:[ \t]*\n", masked[stop:min(stop+240,end)])
+        if not colon:
+            continue
+        params = []
+        for first,last in spans:
+            raw = source[first:last].strip()
+            if not raw:
+                continue
+            match = TYPED.fullmatch(raw)
+            if not match:
+                params.append(("", "unknown", "unknown"))
+                continue
+            name, declared, default = match.groups()
+            # Inferred/defaulted declarations retain names internally only.
+            kind = declared if declared in KNOWN_TYPES else ("other_type" if declared else "untyped")
+            default_kind = ("required" if default is None else
+                "null" if default.strip()=="null" else
+                "boolean" if default.strip() in ("true","false") else
+                "number" if re.fullmatch(r"-?\d+(?:\.\d+)?",default.strip()) else
+                "string" if default.lstrip().startswith(("'",'"')) else
+                "expression")
+            params.append((name,kind,default_kind))
+        yield header.group(1), params, stop+colon.end(), end, masked
+
+def classify_argument(raw, masked, params):
+    raw, masked = raw.strip(), masked.strip()
+    for i,(name,kind,_) in enumerate(params):
+        if name and masked==name:
+            return {"shape":"parameter","index":i,"type":kind}
+    if masked=="self":
+        return {"shape":"self"}
+    if masked=="null":
+        return {"shape":"null"}
+    if masked in ("true","false"):
+        return {"shape":"boolean"}
+    if re.fullmatch(r"-?\d+(?:\.\d+)?",masked):
+        return {"shape":"number"}
+    if not masked and raw.startswith(("'",'"')):
+        return {"shape":"string"}
+    if re.fullmatch(r"[A-Za-z_]\w*",masked):
+        return {"shape":"local_or_member"}
+    for i,(name,kind,_) in enumerate(params):
+        if name and re.match(r"^"+re.escape(name)+r"\s*\.",masked):
+            return {"shape":"parameter_member","index":i,"type":kind}
+    return {"shape":"expression"}
+
+def outgoing_routes(source, api):
+    calls, declaration = [], None
+    for name,params,start,end,masked in outgoing_methods(source,api):
+        if name=="damage_enemy":
+            # Source argument identity must be confirmed in the actual native
+            # call graph; a nullable parameter alone does not establish it.
+            body = masked[start:end]
+            declaration = [{"index":i,"type":kind,"default":default,
+                "checked_player":bool(p and re.search(r"\b"+re.escape(p)+r"\s+is\s+Player\b",body)),
+                "checked_enemy":bool(p and re.search(r"\b"+re.escape(p)+r"\s+is\s+Enemy\b",body)),
+                "references":len(re.findall(r"\b"+re.escape(p)+r"\b",body)) if p else 0}
+                for i,(p,kind,default) in enumerate(params)]
+        for call in OUTGOING_CALL.finditer(masked,start,end):
+            parsed=split_arguments(masked,call.end())
+            if parsed is None:
+                continue
+            spans, stop = parsed
+            if stop>end:
+                continue
+            arguments=[classify_argument(source[a:b],masked[a:b],params) for a,b in spans]
+            row={"caller":name,
+                 "receiver":"qualified" if call.group("receiver") else "direct",
+                 "arguments":arguments,
+                 "typed_player_parameters":[i for i,(_,kind,_) in enumerate(params) if kind=="Player"],
+                 "typed_enemy_parameters":[i for i,(_,kind,_) in enumerate(params) if kind=="Enemy"],
+                 "call_in_await_line":bool(re.search(r"\bawait\b",masked[masked.rfind("\n",start,call.start())+1:call.start()])),
+                 "source_forwarded":any(arg.get("shape")=="parameter" and arg.get("type")=="Player" for arg in arguments)}
+            if row not in calls:
+                calls.append(row)
+    return {"damage_enemy_parameters":declaration,
+            "distinct_call_shapes":len(calls),
+            "calls":calls[:80],
+            "truncated":len(calls)>80}
+
 def load(name):
     spec = importlib.util.spec_from_file_location(name.replace("-","_"), ROOT / "tools" / (name+".py"))
     mod = importlib.util.module_from_spec(spec)
@@ -133,6 +250,22 @@ def main():
         for path,wanted in METHODS.items():
             file = recovered/path
             report["files"][path] = inspect(file.read_text(encoding="utf-8"),wanted,api) if file.is_file() else {"missing":True}
+        report["outgoing_routes"] = {}
+        # Bounded audit of gameplay scripts only. Keep counts/signature
+        # metadata for routes with real damage_enemy calls, no source bodies.
+        for folder in ("scripts/core","scripts/skills"):
+            directory=recovered/folder
+            if not directory.is_dir():
+                continue
+            for path in sorted(directory.rglob("*.gd"))[:200]:
+                if path.stat().st_size > 4*1024*1024:
+                    continue
+                source=path.read_text(encoding="utf-8",errors="replace")
+                if "damage_enemy" not in source:
+                    continue
+                routes=outgoing_routes(source,api)
+                if routes["distinct_call_shapes"] or routes["damage_enemy_parameters"] is not None:
+                    report["outgoing_routes"][path.relative_to(recovered).as_posix()]=routes
         (ROOT/"work/wave46-combat-contract.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
         print("W46_COMBAT_CONTRACT "+json.dumps(report,ensure_ascii=True),flush=True)
 if __name__ == "__main__":
