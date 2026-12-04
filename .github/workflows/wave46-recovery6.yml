@@ -17,6 +17,10 @@ jobs:
     if: github.ref == 'refs/heads/feature/wave46-friendship-bonds'
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    # Required by GitHub for retrieval of the owner's private draft asset.
+    # The job only downloads and verifies the pinned input; no publish step.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:

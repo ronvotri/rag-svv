@@ -8,11 +8,70 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+# Only these combat-related scripts are inspected. Do not publish bodies,
+# recovered files, assets, credentials or arbitrary literal values.
 METHODS = {
     "scripts/core/main.gd": ("damage_enemy","damage_player","damage_hero","hurt_player","hurt_hero"),
     "scripts/core/player.gd": ("hurt","take_damage","damage","revive"),
     "scripts/core/enemy.gd": ("hurt","attack","_attack","take_damage"),
+    "scripts/core/boss_brain.gd": (),
+    "scripts/core/hero_input.gd": (),
 }
+RELEVANT_NAME = re.compile(r"hurt|damage|attack|hit|dodge|evade|stun|slow|knock|reviv|target|debuff|status|guard|cast|push|move|velocity",re.I)
+HEADER = re.compile(r"(?m)^[ \t]*(?:static[ \t]+)?func[ \t]+([A-Za-z_]\w*)[ \t]*\(")
+HP_DEBIT = re.compile(r"(?m)^[ \t]+(?:self\.)?hp\s*(?:-=|=\s*(?:maxf?\s*\([^,\n]+,\s*)?(?:self\.)?hp\s*-)")
+HP_WRITE = re.compile(r"(?m)^[ \t]+(?:self\.)?hp\s*(?:[-+*/]?=)(?!=)")
+HURT_CALL = re.compile(r"\b([A-Za-z_]\w*)\s*\.\s*(hurt|take_damage|damage|apply_damage|receive_damage|receive_hit|take_hit)\s*\(")
+
+def method_blocks(source, api):
+    # Godot recovery may output multiline/defaulted function declarations.
+    # Scan balanced declarations rather than assuming a single line.
+    masked = api._masked_gd_code(source)
+    matches = list(HEADER.finditer(masked))
+    for index, match in enumerate(matches):
+        depth = 1
+        stop = match.end()
+        while stop < min(len(masked),match.end()+2400) and depth:
+            ch = masked[stop]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            stop += 1
+        if depth:
+            continue
+        end = matches[index+1].start() if index+1<len(matches) else len(masked)
+        colon = re.search(r"(?:\s*->\s*[\w.\[\], ]+)?[ \t]*:[ \t]*\n",masked[stop:min(end,stop+240)])
+        if not colon:
+            continue
+        yield match.group(1), masked[stop+colon.end():end]
+
+def call_contracts(body,params):
+    result = []
+    for call in list(HURT_CALL.finditer(body))[:20]:
+        receiver, method = call.groups()
+        start = call.end()
+        current = start
+        depth = 1
+        pieces = []
+        while current < min(len(body),start+2400) and depth:
+            ch = body[current]
+            if ch in "([{":
+                depth += 1
+            elif ch in ")]}":
+                depth -= 1
+            if (ch == "," and depth == 1) or depth == 0:
+                pieces.append(body[start:current].strip())
+                start = current+1
+            current += 1
+        if depth:
+            continue
+        result.append({"method":method,
+                       "receiver_parameter_index":params.index(receiver) if receiver in params else -1,
+                       "argument_count":len(pieces) if pieces!=[""] else 0,
+                       "argument_parameter_indices":[params.index(p) if p in params else -1 for p in pieces],
+                       "first_argument_shape":"identifier" if pieces and re.fullmatch(r"[A-Za-z_]\w*",pieces[0]) else "expression"})
+    return result
 
 def load(name):
     spec = importlib.util.spec_from_file_location(name.replace("-","_"), ROOT / "tools" / (name+".py"))
@@ -21,21 +80,28 @@ def load(name):
     return mod
 
 def inspect(source, wanted, api):
+    blocks = dict(method_blocks(source,api))
+    names = list(dict.fromkeys([*wanted, *(name for name,body in blocks.items()
+             if RELEVANT_NAME.search(name) or HP_DEBIT.search(body) or HURT_CALL.search(body))]))[:80]
+    signatures = api.api_signatures(source, tuple(names))
     result = {}
-    signatures = api.api_signatures(source, wanted)
     for name, signature in signatures.items():
-        match = re.search(r"(?ms)^func " + re.escape(name) + r"\([^\n]*\)(?:\s*->\s*[\w.]+)?[ \t]*:\s*\n(.*?)(?=^func |^static func |\Z)",source)
-        body = match.group(1) if match else ""
-        params = [value.split(":")[0].strip() for value in signature["parameters"] if not value.startswith("<")]
-        calls = re.findall(r"\.hurt\(\s*([A-Za-z_]\w*)(?=\s*[,)\n])",body)
+        body = blocks.get(name,"")
+        params = [value.split(":")[0].strip() if not value.startswith("<") else ""
+                  for value in signature["parameters"]]
         result[name] = {"signature":signature,
-                        "body_header_matched":bool(match),
-                        "hurt_calls":len(re.findall(r"\.hurt\s*\(",body)),
-                        "bare_first_hurt_arguments":len(calls),
-                        "hurt_argument_parameter_indices":[params.index(arg) if arg in params else -1 for arg in calls],
-                        "hp_debits":len(re.findall(r"(?m)^[ \t]+(?:self\.)?hp\s*(?:-=|=\s*(?:maxf?\s*\([^,\n]+,\s*)?(?:self\.)?hp\s*-)",body)),
-                        "parameter_player_checks":[i for i,p in enumerate(params) if re.search(r"\b"+re.escape(p)+r"\s+is\s+Player\b",body)],
-                        "parameter_enemy_checks":[i for i,p in enumerate(params) if re.search(r"\b"+re.escape(p)+r"\s+is\s+Enemy\b",body)]}
+                        "body_header_matched":name in blocks,
+                        "hp_debits":len(HP_DEBIT.findall(body)),
+                        "hp_writes":len(HP_WRITE.findall(body)),
+                        "combat_calls":call_contracts(body,params),
+                        "parameter_player_checks":[i for i,p in enumerate(params) if p and re.search(r"\b"+re.escape(p)+r"\s+is\s+Player\b",body)],
+                        "parameter_enemy_checks":[i for i,p in enumerate(params) if p and re.search(r"\b"+re.escape(p)+r"\s+is\s+Enemy\b",body)],
+                        "control_calls":{label:len(re.findall(pattern,body)) for label,pattern in {
+                            "status":r"\b(?:apply_status|add_status|set_status)\s*\(",
+                            "knockback":r"\b(?:knockback|knock_back|apply_knockback)\s*\(",
+                            "target":r"\b(?:set_target|change_target|retarget)\s*\(",
+                            "velocity_write":r"\bvelocity\s*(?:=|\+=|-=)",
+                        }.items()}}
     return result
 
 def main():

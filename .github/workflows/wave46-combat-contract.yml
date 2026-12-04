@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/wave46-combat-contract.yml'
       - 'midgard-offline/tools/audit-combat-contract-wave46.py'
+      - 'midgard-offline/review/test_combat_contract_wave46.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,6 +14,10 @@ jobs:
     if: github.ref == 'refs/heads/feature/wave46-friendship-bonds'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Required by GitHub for retrieval of the owner's private draft asset.
+    # The job only downloads and verifies the pinned input; no publish step.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,6 +25,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Validate bounded audit parser
+        run: python -m unittest discover -s midgard-offline/review -p test_combat_contract_wave46.py
       - name: Retrieve hash-pinned original client
         env:
           GH_TOKEN: ${{ github.token }}

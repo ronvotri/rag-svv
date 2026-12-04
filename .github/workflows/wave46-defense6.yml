@@ -4,10 +4,8 @@ on:
     branches: [feature/wave46-friendship-bonds]
     paths:
       - '.github/workflows/wave46-defense6.yml'
-      - 'midgard-offline/original-addons/friend_support6*.gd'
       - 'midgard-offline/tools/patch-friend-support-wave46.py'
       - 'midgard-offline/tools/patch-friend-defense-wave46.py'
-      - 'midgard-offline/review/friend-party-native-probe.gd'
   workflow_dispatch:
 permissions:
   contents: read
