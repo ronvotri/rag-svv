@@ -8,6 +8,8 @@ on:
       - 'midgard-offline/original-addons/coop_activities.gd'
       - 'midgard-offline/tools/run-local-coop-qa.py'
       - 'midgard-offline/review/local-coop-runtime-qa.gd'
+      - 'midgard-offline/review/native-activity-gameplay-qa.gd'
+      - 'midgard-offline/tests/test_native_activity_gameplay_qa.py'
       - 'midgard-offline/tools/patch-friend-*.py'
       - 'midgard-offline/tools/audit-combat-contract-wave46.py'
       - 'midgard-offline/review/test_friend_support_patch.py'

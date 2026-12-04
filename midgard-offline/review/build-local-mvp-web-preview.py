@@ -250,7 +250,7 @@ def build(args):
                 result = subprocess.run([str(godot), "--headless", "--path", str(project),
                     "res://addons/svv_offline/qa/native_activity_gameplay_qa.tscn", "--", "--offline-test",
                     "--offline-native-destinations", "--native-activity-gameplay-qa", "--no-native"],
-                    env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+                    env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
             finally:
                 main_script.write_bytes(original_main)
             if main_script.read_bytes() != original_main or pickup_patch.QA_DROP_NAME.encode("utf-8") in main_script.read_bytes():
@@ -259,7 +259,7 @@ def build(args):
             for line in result.stdout.splitlines():
                 if line.startswith("NATIVE_ACTIVITY_GAMEPLAY_QA "):
                     print(line, flush=True)
-            if result.returncode or "SCRIPT ERROR:" in result.stdout + result.stderr or "NATIVE_ACTIVITY_GAMEPLAY_QA COMPLETE errors=0" not in result.stdout or "NATIVE_ACTIVITY_GAMEPLAY_QA PASS branch_native_pickup_survives_reload" not in result.stdout:
+            if result.returncode or "SCRIPT ERROR:" in result.stdout + result.stderr or "NATIVE_ACTIVITY_GAMEPLAY_QA COMPLETE errors=0" not in result.stdout or "NATIVE_ACTIVITY_GAMEPLAY_QA PASS branch_native_pickup_survives_reload" not in result.stdout or "NATIVE_ACTIVITY_GAMEPLAY_QA PASS raid_required_surviving_victory" not in result.stdout:
                 raise ValueError("Candidate native gameplay/save acceptance failed; refusing export")
         if candidate:
             result = subprocess.run([str(godot), "--headless", "--path", str(project),

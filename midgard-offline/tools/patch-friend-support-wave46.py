@@ -172,16 +172,29 @@ def _explicit_damage_entry(source, audit, api):
     names = [p[0] for p in params]
     if len(set(names))!=len(names):
         raise ValueError("Duplicate native damage arguments")
-    args=method.group(1)
-    suffix=source[method.end(1)+1:method.start(2)]
-    suffix_match=re.fullmatch(r"(?:(?:[ \t]*->[ \t]*)([A-Za-z_]\w*))?[ \t]*:[ \t]*\n",suffix)
-    if suffix_match is None:
+    # Recovered declarations can contain empty lines after the colon.
+    # The hurt matcher deliberately consumes them; do not confuse layout
+    # whitespace with a changed return contract. Find the exact balanced
+    # argument list and match only the header, independently of that body.
+    masked=api._masked_gd_code(source)
+    headers=list(re.finditer(r"(?m)^func[ \t]+damage_enemy[ \t]*\(",masked))
+    parsed=audit.split_arguments(masked,headers[0].end()) if len(headers)==1 else None
+    if parsed is None:
+        raise ValueError("Native damage balanced declaration drift")
+    _,closing=parsed
+    suffix_match=re.match(r"\s*(?:->\s*([A-Za-z_]\w*(?:\[[A-Za-z_0-9, \t]+\])?))?\s*:[ \t]*\r?\n",masked[closing:])
+    if suffix_match is None or method.end(1)!=closing-1:
         raise ValueError("Native damage return declaration drift")
-    # Do not introduce a push/pop context which a nested same-target hit
-    # could inherit. Source belongs to this invocation only.
-    source=source[:method.end(1)]+", svv_w46_source_actor: Player = null"+source[method.end(1):]
+    return_type=suffix_match.group(1)
+    args=source[headers[0].end():closing-1].rstrip()
+    if not args or args.endswith(","):
+        raise ValueError("Native damage argument declaration drift")
+    suffix=(" -> "+return_type if return_type else "")+":\n"
+    print("W46_DAMAGE_ENTRY_CONTRACT "+json.dumps({"parameters":len(params),"typed_return":return_type is not None,"void_return":return_type=="void","balanced_header":True}),flush=True)
+    # Source belongs to this invocation only, not a global hit context.
+    source=source[:closing-1]+", svv_w46_source_actor: Player = null"+source[closing-1:]
     source=patch_damage(source)
-    prefix="" if suffix_match.group(1)=="void" else "return "
+    prefix="" if return_type=="void" else "return "
     source += "\nfunc svv_w46_damage_from(svv_w46_source: Player, "+args+")"+suffix
     source += "\t"+prefix+"damage_enemy("+", ".join(names)+", svv_w46_source)\n"
     return source

@@ -58,6 +58,16 @@ class NativeGameplayAcceptance(unittest.TestCase):
         patch = (ROOT / 'tools/patch-local-activity-gameplay.py').read_text(encoding='utf-8')
         self.assertIn('and not SVVCoopActivities.is_current("world_boss")', patch)
 
+    def test_downed_team_victory_never_substitutes_for_paid_personal_victory(self):
+        source = (ROOT / 'review/native-activity-gameplay-qa.gd').read_text(encoding='utf-8')
+        self.assertIn('if victory and alive:',source)
+        self.assertIn('raid_downed_team_win_no_reward_or_replay',source)
+        self.assertIn('receipt.get("reason","") == "incomplete_native_result"',source)
+        self.assertIn('if raid_outcome == "downed" and errors.size() == raid_error_count:',source)
+        self.assertIn('_check(raid_outcome == "paid","raid_required_surviving_victory")',source)
+        self.assertEqual(source.count('await _raid_phase_playtest(world, "mage")'),2)
+        self.assertIn('raid_reward_replay_rejected',source)
+
     def test_acceptance_observes_combat_without_faking_enemy_damage_or_time(self):
         source = (ROOT / 'review/native-activity-gameplay-qa.gd').read_text(encoding='utf-8')
         for pattern in (r'\.hp\s*=', r'\.max_hp\s*=', r'\.left\s*=',

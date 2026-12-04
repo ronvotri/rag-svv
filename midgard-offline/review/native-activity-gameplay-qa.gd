@@ -328,7 +328,7 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 
 # Native acceptance is deliberately separate from the seeded admission/UI
 # fixtures. Observe a real fight, never alter HP, damage, timer or phase.
-func _raid_phase_playtest(world: World, cid: String) -> void:
+func _raid_phase_playtest(world: World, cid: String) -> String:
 	var all_rosters := true
 	for id in SVVCoopActivities.BOSSES:
 		var roster: Dictionary = SVVCoopActivities.RaidPhases.resolve(id)
@@ -339,7 +339,7 @@ func _raid_phase_playtest(world: World, cid: String) -> void:
 	# Continue collecting real phase evidence even if the earlier opening
 	# failed; earlier failures remain fatal to the entire candidate.
 	if not all_rosters or world.running:
-		return
+		return "failed"
 	var previous_party: Array[String] = []
 	previous_party.assign(world.coop_classes)
 	world.coop_classes.assign(["swordsman", "acolyte", "archer"])
@@ -357,7 +357,7 @@ func _raid_phase_playtest(world: World, cid: String) -> void:
 	_check(started, "raid_phase_native_entry")
 	if not started:
 		world.coop_classes.assign(previous_party)
-		return
+		return "failed"
 	var deadline: int = Time.get_ticks_msec() + 35000
 	while Time.get_ticks_msec() < deadline and (not world.running or not is_instance_valid(world.raid.boss) or world.raid.state != "fight" or SVVCoopActivities._raid_phases == null):
 		await get_tree().process_frame
@@ -366,7 +366,7 @@ func _raid_phase_playtest(world: World, cid: String) -> void:
 	_check(ready, "raid_phase_controller_attached_to_native_boss")
 	if not ready:
 		world.coop_classes.assign(previous_party)
-		return
+		return "failed"
 	var before_hp: float = world.raid.boss.hp
 	var min_hp: float = before_hp
 	var min_player_hp: float = world.player.hp
@@ -409,8 +409,11 @@ func _raid_phase_playtest(world: World, cid: String) -> void:
 	_check(encounter.total_spawned >= 7 and encounter.total_defeated >= 7 and encounter.rules.can_finish(), "raid_both_mandatory_waves_defeated")
 	var expected_progress: Dictionary = before_progress.duplicate(true)
 	var victory: bool = bool(final_result.get("victory", false))
+	var alive: bool = final_result.get("player_alive",false) == true
+	var outcome := "failed"
 	if victory:
 		_check(elapsed >= 45.0 and elapsed <= 245.0, "raid_victory_duration_within_initial_balance_gate")
+	if victory and alive:
 		_check(bool(receipt.get("ok", false)), "raid_native_victory_settled")
 		var planned: Dictionary = SVVCoopActivities.Rewards.plan(before_profile, "world_boss", SVVCoopActivities.token, final_result, SVVCoopActivities.Rewards.utc_day())
 		_check(bool(planned.get("ok", false)) and planned.get("reward", {}) == receipt.get("reward", {}), "raid_reward_matches_independent_prebattle_plan")
@@ -419,9 +422,22 @@ func _raid_phase_playtest(world: World, cid: String) -> void:
 				expected_progress[key] = planned.profile.get(key)
 		var duplicate_receipt: Dictionary = SVVCoopActivities.Rewards.plan(Save.data, "world_boss", SVVCoopActivities.token, final_result, SVVCoopActivities.Rewards.utc_day())
 		_check(str(duplicate_receipt.get("reason", "")) == "already_settled", "raid_reward_replay_rejected")
+		if bool(receipt.get("ok",false)) and bool(planned.get("ok",false)):
+			outcome = "paid"
+	elif victory and final_result.get("native_death") == true and final_result.get("player_alive") == false:
+		# A team win while our hero is downed is not a personal paid win.
+		# Prove rejection and unchanged progression instead of treating the
+		# correct no-reward rule as a save bug. Still require a separate real
+		# surviving victory below; this never substitutes for reward QA.
+		var denied: Dictionary = SVVCoopActivities.Rewards.plan(before_profile,"world_boss",SVVCoopActivities.token,final_result,SVVCoopActivities.Rewards.utc_day())
+		var repeat_denied: Dictionary = SVVCoopActivities.Rewards.plan(Save.data,"world_boss",SVVCoopActivities.token,final_result,SVVCoopActivities.Rewards.utc_day())
+		var rejected: bool = not receipt.get("ok",false) and receipt.get("reason","") == "incomplete_native_result" and not denied.get("ok",false) and denied.get("reason","") == "incomplete_native_result" and not repeat_denied.get("ok",false) and repeat_denied.get("reason","") == "incomplete_native_result"
+		_check(rejected,"raid_downed_team_win_no_reward_or_replay")
+		if rejected:
+			outcome = "downed"
 	else:
 		_check(not bool(receipt.get("ok", false)), "raid_defeat_no_reward")
-	print("NATIVE_ACTIVITY_GAMEPLAY_QA RAID_BALANCE ", JSON.stringify({"boss": "baphomet", "elapsed_seconds": elapsed, "min_boss_hp": min_hp, "initial_boss_hp": before_hp, "min_player_hp": min_player_hp, "party_hp_lost": party_hp_lost, "phase": encounter.rules.phase, "spawned": encounter.total_spawned, "defeated": encounter.total_defeated, "victory": victory, "receipt_ok": bool(receipt.get("ok", false))}))
+	print("NATIVE_ACTIVITY_GAMEPLAY_QA RAID_BALANCE ", JSON.stringify({"boss": "baphomet", "elapsed_seconds": elapsed, "min_boss_hp": min_hp, "initial_boss_hp": before_hp, "min_player_hp": min_player_hp, "party_hp_lost": party_hp_lost, "phase": encounter.rules.phase, "spawned": encounter.total_spawned, "defeated": encounter.total_defeated, "victory": victory, "player_alive": alive, "receipt_ok": bool(receipt.get("ok", false)), "receipt_reason": str(receipt.get("reason","")), "outcome":outcome}))
 	world.autopilot = previous_auto
 	if world.running and SVVCoopActivities.is_current("world_boss"):
 		world._end_run(false)
@@ -435,6 +451,7 @@ func _raid_phase_playtest(world: World, cid: String) -> void:
 	Save.load_profile()
 	_check(_stable_progress() == expected_progress, "raid_reward_survives_encrypted_reload")
 	_check(JSON.parse_string(JSON.stringify(Save.tower_builds())) == before_builds and Save.setting("svv_offline_party", []) == before_roster, "raid_saved_builds_and_roster_preserved")
+	return outcome
 
 
 
@@ -564,7 +581,15 @@ func _run() -> void:
 	for key in expected:
 		if expected[key] != after[key]:
 			print("NATIVE_ACTIVITY_GAMEPLAY_QA PROGRESS_DIFF ", JSON.stringify({"field": key, "expected": expected[key], "after": after[key]}))
-	await _raid_phase_playtest(world, "mage")
+	var raid_error_count: int = errors.size()
+	var raid_outcome: String = await _raid_phase_playtest(world, "mage")
+	if raid_outcome == "downed" and errors.size() == raid_error_count:
+		# One bounded fresh native battle in the isolated profile; no HP,
+		# damage, timer, phase, save receipt or reward override. The normal
+		# entry fixture supplies only the next test admission.
+		print("NATIVE_ACTIVITY_GAMEPLAY_QA RAID_RETRY valid_downed_win_requires_paid_victory")
+		raid_outcome = await _raid_phase_playtest(world, "mage")
+	_check(raid_outcome == "paid","raid_required_surviving_victory")
 	await _branch_native_pickup(world, "mage")
 	_check(world.net.mode == "" and world.net.eos() == null and not world.cloud._enabled() and not Leaderboard.enabled(), "all_activities_remain_offline")
 	print("NATIVE_ACTIVITY_GAMEPLAY_QA COMPLETE errors=", errors.size())

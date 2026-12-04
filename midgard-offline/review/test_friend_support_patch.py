@@ -148,6 +148,30 @@ func other():
         self.assertEqual(counts,{})
         self.assertEqual(unchanged,shadowed)
 
+    def test_recovered_declaration_blank_lines_and_nested_defaults(self):
+        audit=mod._load_audit("audit-combat-contract-wave46")
+        api=mod._load_audit("audit-world-boss-maps")
+        source='''func damage_enemy(
+    e: Enemy, base: float,
+    push := Vector3(0, 0, 0), elem := "neutral",
+    tag := "", owner := ""
+) -> float:
+
+    var dealt = base
+    e.hurt(dealt, push)
+    return dealt
+'''
+        result=mod._explicit_damage_entry(source,audit,api)
+        self.assertIn("var svv_w46_actor: Variant = svv_w46_source_actor",result)
+        self.assertIn("return damage_enemy(e, base, push, elem, tag, owner, svv_w46_source)",result)
+        self.assertEqual(result.count("e.hurt("),1)
+        self.assertIn("push := Vector3(0, 0, 0)",result)
+        self.assertIn('owner := ""',result)
+        self.assertIn(") -> float:\n",result)
+        no_type=source.replace(") -> float:","):")
+        result=mod._explicit_damage_entry(no_type,audit,api)
+        self.assertIn("return damage_enemy(e, base, push, elem, tag, owner, svv_w46_source)",result)
+
     def test_explicit_void_entry_uses_native_call_without_return(self):
         audit=mod._load_audit("audit-combat-contract-wave46")
         api=mod._load_audit("audit-world-boss-maps")
