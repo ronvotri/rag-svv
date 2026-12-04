@@ -7,6 +7,7 @@ on:
       - 'midgard-offline/original-addons/friend_journal.gd'
       - 'midgard-offline/original-addons/friend_party_bonds.gd'
       - 'midgard-offline/original-addons/friend_story4.gd'
+      - 'midgard-offline/original-addons/friend_story8.gd'
       - 'midgard-offline/original-addons/friend_support6.gd'
       - 'midgard-offline/tools/patch-friend-support-wave46.py'
       - 'midgard-offline/review/test_friend_support_patch.py'

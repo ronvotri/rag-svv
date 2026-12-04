@@ -5,6 +5,7 @@ const Quest = preload("friend_mira_quest.gd")
 const Journal = preload("friend_journal.gd")
 const PartyBonds = preload("friend_party_bonds.gd")
 const Story4 = preload("friend_story4.gd")
+const Story8 = preload("friend_story8.gd")
 const Support6 = preload("friend_support6.gd")
 const Hunt = preload("friend_elowen_quest.gd")
 const Scheduler = preload("friend_encounter_scheduler.gd")
@@ -175,6 +176,7 @@ func _run() -> void:
 	_test_defense6(native, assignments, profiles)
 	_test_recovery6(native, assignments, profiles)
 	_test_control6(native, assignments, profiles)
+	_test_story8(native, assignments, profiles)
 	_test_elowen()
 	_test_scheduler(native, classes)
 	_eira_rules(native, classes)
@@ -2522,3 +2524,56 @@ func _test_control6(native: Dictionary, assignments: Dictionary, profiles: Dicti
 	for job in jobs:
 		_check(Support6.spent(loaded,1,job) == 1 and Bonds.hearts(loaded,job) == 6,"w46_control_saved_" + job)
 	_check(Support6.DATA.size() == 11 and Support6.CONTROL.size() == 3,"w46_control_all_eleven_authored")
+
+func _test_story8(native: Dictionary, assignments: Dictionary, profiles: Dictionary) -> void:
+	_check(Story8.DATA.size() == 11,"w46_story8_all_eleven")
+	for job in Story8.DATA:
+		var data: Dictionary = Story8.DATA[job]
+		var jobs := [job]
+		var state := Bonds.migrate({},jobs)
+		state["friends"][job]["points"] = 79
+		_check(Story8.progress(state,job,true)["status"] == "locked","w46_story8_threshold_" + job)
+		state["friends"][job]["points"] = 80
+		_check(Story8.progress(state,job,true)["status"] == "need_story4","w46_story8_requires_story4_" + job)
+		state["friends"][job]["story_awards"] = {Story4.event_id(job):true}
+		var p := {"settings":{"svv_offline_friends":jobs,"svv_offline_party":jobs,Quest.KEY:state},"zeny":17}
+		var maps: Array = data["maps"]
+		_check(maps.size() == 2 and maps[0] != maps[1] and native.has(maps[0]) and native.has(maps[1]),"w46_story8_route_" + job)
+		var start := PartyBonds.plan_start(p,state,1,maps[1],jobs,native,true,true)
+		if not _check(start.get("ok",false),"w46_story8_wrong_start_" + job):
+			continue
+		var wrong := PartyBonds.plan_finish(start["profile"],start["state"],1,maps[1],jobs,true)
+		if not _check(wrong.get("ok",false) and Story8.progress(wrong["state"],job,true)["step"] == 0,"w46_story8_order_" + job):
+			continue
+		start = PartyBonds.plan_start(wrong["profile"],wrong["state"],2,maps[0],jobs,native,true,true)
+		if not _check(start.get("ok",false),"w46_story8_start_" + job):
+			continue
+		var abandoned := PartyBonds.plan_finish(start["profile"],start["state"],2,maps[0],jobs,false)
+		if not _check(abandoned.get("ok",false) and Story8.progress(abandoned["state"],job,true)["step"] == 0,"w46_story8_abort_" + job):
+			continue
+		start = PartyBonds.plan_start(abandoned["profile"],abandoned["state"],3,maps[0],jobs,native,true,true)
+		if not _check(start.get("ok",false),"w46_story8_restart_" + job):
+			continue
+		var clear := PartyBonds.plan_finish(start["profile"],start["state"],3,maps[0],jobs,true)
+		if not _check(clear.get("ok",false) and Story8.progress(clear["state"],job,true)["step"] == 1,"w46_story8_first_" + job):
+			continue
+		var disk: Dictionary = JSON.parse_string(JSON.stringify(clear["profile"]))
+		var saved := Bonds.migrate(disk["settings"][Quest.KEY],jobs)
+		_check(Story8.progress(saved,job,true)["stage"] == maps[1],"w46_story8_reload_" + job)
+		start = PartyBonds.plan_start(disk,saved,4,maps[1],jobs,native,true,true)
+		if not _check(start.get("ok",false),"w46_story8_second_start_" + job):
+			continue
+		var absent := PartyBonds.plan_finish(start["profile"],start["state"],4,maps[1],[],true)
+		if not _check(absent.get("ok",false) and Story8.progress(absent["state"],job,true)["step"] == 1,"w46_story8_absent_" + job):
+			continue
+		start = PartyBonds.plan_start(absent["profile"],absent["state"],5,maps[1],jobs,native,true,true)
+		if not _check(start.get("ok",false),"w46_story8_second_restart_" + job):
+			continue
+		var done := PartyBonds.plan_finish(start["profile"],start["state"],5,maps[1],jobs,true)
+		if not _check(done.get("ok",false),"w46_story8_complete_" + job):
+			continue
+		var model := Story8.progress(done["state"],job,true)
+		_check(model["status"] == "completed" and model["keepsake"] == data["keepsake"] and Bonds.hearts(done["state"],job) == 10,"w46_story8_keepsake_" + job)
+		_check(not PartyBonds.plan_finish(done["profile"],done["state"],5,maps[1],jobs,true).get("ok",false),"w46_story8_replay_" + job)
+		var row := Journal.entry(job,profiles[job],job,done["state"],assignments,jobs,jobs,{},{},[])
+		_check(Journal.detail_text(row,[row]).contains(data["keepsake"]) and done["profile"]["zeny"] == 17 and Bonds.profile(done["state"],job)["relationship"] == "platonic","w46_story8_journal_immutable_" + job)

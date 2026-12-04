@@ -82,7 +82,7 @@ def install(project):
     main_text = patch_main(main.read_text(encoding="utf-8"))
     save_text = patch_snapshot(save.read_text(encoding="utf-8"))
     addon = project / "addons/svv_offline"
-    for name in ("friend_party_bonds", "friend_party_bond_native", "friend_story4", "friend_story4_native", "friend_support6", "friend_support6_native"):
+    for name in ("friend_party_bonds", "friend_party_bond_native", "friend_story4", "friend_story8", "friend_story4_native", "friend_support6", "friend_support6_native"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     shutil.copyfile(ROOT / "review/friend-party-native-probe.gd", addon / "qa/friend_party_native_probe.gd")
     (addon / "qa/friend_party_native_probe.tscn").write_text(

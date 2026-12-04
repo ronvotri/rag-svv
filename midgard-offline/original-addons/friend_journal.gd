@@ -4,6 +4,7 @@ extends RefCounted
 const Bonds = preload("friend_bonds.gd")
 const PartyBonds = preload("friend_party_bonds.gd")
 const Story4 = preload("friend_story4.gd")
+const Story8 = preload("friend_story8.gd")
 const Support6 = preload("friend_support6.gd")
 const Catalog = preload("friend_encounter_catalog.gd")
 const Quest = preload("friend_mira_quest.gd")
@@ -159,7 +160,7 @@ static func entry(job: String, profile: Dictionary, job_label: String, bonds: Di
 		"job": job, "name": "???" if hidden else str(profile.get("name", job_label)),
 		"job_label": job_label, "rarity": str(profile.get("rarity", "Normal")),
 		"status": status, "status_label": label, "hidden": hidden,
-		"hearts": hearts, "bond": friendship_progress(bonds, job, recruited), "story4": Story4.journal_hint(bonds, job, recruited), "support6": Support6.journal_hint(bonds, job, recruited), "stage": str(hint.get("stage", "")), "location": str(hint.get("location", "")),
+		"hearts": hearts, "bond": friendship_progress(bonds, job, recruited), "story4": Story4.journal_hint(bonds, job, recruited), "story8": Story8.progress(bonds,job,recruited), "support6": Support6.journal_hint(bonds, job, recruited), "stage": str(hint.get("stage", "")), "location": str(hint.get("location", "")),
 		"rumor": str(hint.get("rumor", "")), "active": active,
 		"recruited": recruited, "legacy_pending": old_pending, "detail": detail,
 		"action": action, "action_label": action_label,
@@ -280,6 +281,13 @@ static func detail_text(row: Dictionary, entries: Array) -> String:
 	if not story.is_empty():
 		text += "\nSự kiện 4 tim (QA): " + _safe(str(story["title"])) + "\n"
 		text += "Đã hoàn thành.\n" if story["status"] == "completed" else "Mang NPC này đến " + _safe(str(story["location"])) + " và trò chuyện ở nơi an toàn (bản thử nghiệm).\n"
+	var journey: Dictionary = row.get("story8",{})
+	if not journey.is_empty() and journey["status"] != "locked":
+		text += "\nHành trình 8 tim (QA): " + _safe(str(journey["title"])) + " · %d/2 chặng\n" % int(journey["step"])
+		match str(journey["status"]):
+			"need_story4": text += "Hoàn thành sự kiện 4 tim trước.\n"
+			"ready": text += _safe(str(journey["objective"])) + "\n"
+			"completed": text += "Kỷ vật: " + _safe(str(journey["keepsake"])) + "\n" + _safe(str(journey["note"])) + "\n"
 	if not str(row["location"]).is_empty():
 		var count := map_counts(entries, str(row["stage"]))
 		text += "\n[color=#b3f3d0][b]Khu vực gặp:[/b][/color] " + _safe(str(row["location"])) + "\n"

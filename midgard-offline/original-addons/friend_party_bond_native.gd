@@ -139,7 +139,7 @@ func _process(_delta: float) -> void:
 			state = _state()
 			record = Party._record(state)
 		serial = int(record["last_serial"]) + 1
-	var receipt := Party.plan_start(Save.data, state, serial, stage, roster["jobs"], GameData.STAGES, true)
+	var receipt := Party.plan_start(Save.data, state, serial, stage, roster["jobs"], GameData.STAGES, true, OS.get_cmdline_user_args().has("--friend-story8-qa"))
 	if not _commit(receipt):
 		_stop("start_" + reason)
 		return

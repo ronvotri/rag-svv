@@ -5,6 +5,7 @@ extends RefCounted
 const Bonds = preload("friend_bonds.gd")
 const Catalog = preload("friend_encounter_catalog.gd")
 const Quest = preload("friend_mira_quest.gd")
+const Story8 = preload("friend_story8.gd")
 const KEY := "party_bond_run_v1"
 const CLEAR_POINTS := 2
 const FIRST_MAP_BONUS := 5
@@ -33,6 +34,12 @@ static func _record(state: Dictionary) -> Dictionary:
 	if not active.is_empty():
 		if not _serial(active.get("serial"), int(raw["last_serial"]) + 1) or not active.get("stage") is String or not Catalog.STAGE_DATA.has(active["stage"]) or not active.get("jobs") is Array or not _jobs(active["jobs"]):
 			return {}
+		if active.has("story8"):
+			if not active["story8"] is Dictionary:
+				return {}
+			for job in active["story8"]:
+				if not active["jobs"].has(job) or not _serial(active["story8"][job],0) or int(active["story8"][job]) > 1:
+					return {}
 	for job in raw["first_clears"]:
 		var maps: Variant = raw["first_clears"][job]
 		if not Bonds.JOB_RARITY.has(job) or not maps is Dictionary:
@@ -58,7 +65,7 @@ static func _receipt(profile: Dictionary, state: Dictionary, status: String, cha
 		next["settings"][Quest.KEY] = state
 	return {"ok":true, "profile":next, "state":state, "status":status, "changed":changed, "awards":awards}
 
-static func plan_start(profile: Dictionary, expected: Dictionary, serial: int, stage: String, jobs: Array, native_stages: Dictionary, ordinary: bool) -> Dictionary:
+static func plan_start(profile: Dictionary, expected: Dictionary, serial: int, stage: String, jobs: Array, native_stages: Dictionary, ordinary: bool, story8_enabled: bool = false) -> Dictionary:
 	var state := _state(profile, expected)
 	if state.is_empty():
 		return Quest.reject("stale_or_invalid_profile")
@@ -78,6 +85,8 @@ static func plan_start(profile: Dictionary, expected: Dictionary, serial: int, s
 		if Bonds.profile(state, job).get("status") == "friend":
 			eligible.append(job)
 	record["active"] = {"serial":serial, "stage":stage, "jobs":eligible}
+	if story8_enabled:
+		record["active"]["story8"] = Story8.capture(state,stage,eligible)
 	state[KEY] = record
 	return _receipt(profile, state, "new", true)
 
@@ -105,6 +114,13 @@ static func plan_finish(profile: Dictionary, expected: Dictionary, serial: int, 
 			record["first_clears"][job] = maps
 			state["friends"][job] = row
 			awards[job] = {"points":int(row["points"]) - before, "first_map":first, "hearts":Bonds.hearts(state, job)}
+			var journey: Dictionary = active.get("story8",{})
+			if journey.has(job):
+				var update := Story8.advance(state,job,stage,int(journey[job]))
+				if not update.is_empty():
+					awards[job]["story8"] = update
+					awards[job]["points"] = int(Bonds.profile(state,job)["points"]) - before
+					awards[job]["hearts"] = Bonds.hearts(state,job)
 	record["last_serial"] = serial
 	record["active"] = {}
 	state[KEY] = record

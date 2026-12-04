@@ -32,6 +32,7 @@ def main():
         shutil.copyfile(ROOT / "original-addons/friend_encounter_catalog.gd", fixture / "friend_encounter_catalog.gd")
         shutil.copyfile(ROOT / "original-addons/friend_mira_quest.gd", fixture / "friend_mira_quest.gd")
         shutil.copyfile(ROOT / "original-addons/friend_party_bonds.gd", fixture / "friend_party_bonds.gd")
+        shutil.copyfile(ROOT / "original-addons/friend_story8.gd", fixture / "friend_story8.gd")
         shutil.copyfile(ROOT / "review/friend-party-bonds-qa.gd", fixture / "qa.gd")
         proc = subprocess.run([str(godot), "--headless", "--path", str(fixture),
                                "--script", "res://qa.gd"], capture_output=True, text=True, timeout=90)
