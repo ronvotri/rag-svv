@@ -685,7 +685,47 @@ func _guard8_run() -> void:
 func _ultimate10_run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var job := "acolyte" if args.has("--ultimate-heal-qa") else ("swordsman" if args.has("--ultimate-ward-qa") else "mage")
-	var jobs := [job,"thief"] if job != "swordsman" else [job,"acolyte"]
+	for arg in args:
+		if arg.begins_with("--ultimate-job="):
+			job = arg.trim_prefix("--ultimate-job=")
+	if not _check(Party.ULT10_DATA.has(job),"w46_ultimate_native_known_job"):
+		_finish()
+		return
+	var jobs := [job,"thief"] if job != "thief" else [job,"acolyte"]
+	var cfg: Dictionary = Party.ULT10_DATA[job]
+	var resume := args.has("--party-bond-resume-qa")
+	if resume:
+		var resumed_world: World = load("res://scenes/main.tscn").instantiate() as World
+		get_tree().root.add_child(resumed_world)
+		await _wait(0.8)
+		resumed_world.menus.auto_pick = true
+		if not _check(RunSave.resume(resumed_world),"w46_ultimate_resume_native"):
+			_finish()
+			return
+		resumed_world.menus.close()
+		get_tree().paused = false
+		var restored := await _runtime(resumed_world)
+		if not _check(is_instance_valid(restored) and restored.get("status") == "existing" and is_instance_valid(restored.get("support6")),"w46_ultimate_resume_runtime"):
+			_finish()
+			return
+		var adapter: Node = restored.get("support6")
+		_check(Party.ultimate10_record(_state(),1).get("job") == job and not adapter.get("ultimate_panel").visible,"w46_ultimate_resume_spent")
+		_check(not bool(adapter.call("_activate_ultimate10",job)) and not bool(adapter.call("_activate_ultimate10",jobs[1])),"w46_ultimate_resume_no_repeat")
+		_finish()
+		return
+	if job == "doram":
+		var id := ""
+		for candidate in GameData.PETS:
+			if GameData.MONSTERS.has(candidate) and RoAssets.has_sprite(str(candidate)):
+				id = str(candidate)
+				break
+		if not _check(not id.is_empty(),"w46_ultimate_native_pet_catalog"):
+			_finish()
+			return
+		Save.add_pet(id)
+		Save.set_active_pet(id)
+		Save.set_pet_skin(id)
+		Save.flush()
 	var w := await _recovery_world(jobs,100)
 	var rt := await _runtime(w)
 	if not _check(is_instance_valid(rt) and rt.get("status") == "new" and is_instance_valid(rt.get("support6")),"w46_ultimate_native_runtime"):
@@ -694,10 +734,33 @@ func _ultimate10_run() -> void:
 	var support: Node = rt.get("support6")
 	support.set_process(false)
 	w.autopilot = false
+	if job == "doram":
+		var deadline := Time.get_ticks_msec()+10000
+		while Time.get_ticks_msec()<deadline and not bool(support.call("_pet_near")):
+			await get_tree().process_frame
+		if not _check(bool(support.call("_pet_near")),"w46_ultimate_native_pet_owned"):
+			_finish()
+			return
+	var actor: Player
+	var other: Player
 	for hero in w.heroes:
 		hero.hp = hero.max_hp*0.50
 		if hero != w.player:
 			hero.global_position = w.player.global_position
+			var native_job: String = str(hero.get_meta("svv_bot_class",""))
+			if (native_job == job or (job == "novice" and native_job == "super_novice")):
+				actor = hero
+			else:
+				other = hero
+	if not _check(is_instance_valid(actor) and is_instance_valid(other),"w46_ultimate_native_actor"):
+		_finish()
+		return
+	# Keep lowest-ratio target deterministic for Nao. Downed actors do not
+	# participate in heals or preflight.
+	if job == "novice":
+		w.player.hp = w.player.max_hp*0.20
+	actor.hp = actor.max_hp*0.60
+	other.hp = other.max_hp*0.70
 	var existing: Array = w.enemies.duplicate()
 	w.spawn_enemy("poring",w.player.global_position+Vector3(2,0,0),false)
 	var target: Enemy
@@ -714,21 +777,44 @@ func _ultimate10_run() -> void:
 		return
 	support.call("_refresh_ultimate_ui")
 	var button: Button = buttons[job]
-	if not _check(not button.disabled,"w46_ultimate_native_preflight"):
+	_check(not button.visible and support.get("ultimate_toggle").visible,"w46_ultimate_native_collapsed")
+	support.get("ultimate_toggle").pressed.emit()
+	if not _check(button.visible and not button.disabled,"w46_ultimate_native_preflight"):
 		_finish()
 		return
-	var before_hp: float = w.player.hp
+	# Move the selected actor away, ensure the visible button cannot spend.
+	var near := actor.global_position
+	actor.global_position = w.player.global_position+Vector3(20,0,0)
 	button.pressed.emit()
-	if job == "acolyte":
-		_check(is_equal_approx(w.player.hp-before_hp,minf(w.player.max_hp-before_hp,ceilf(w.player.max_hp*0.35))),"w46_ultimate_native_heal")
-	elif job == "swordsman":
-		var base: float = w.player.max_hp*0.10
-		_check(float(support.get("ward10_seconds")) == 8.0 and is_equal_approx(float(w.player.call("svv_w46_defend",target,base)),base*0.40),"w46_ultimate_native_ward")
-	else:
-		var status: Dictionary = support.call("_control_snapshot",target)
-		_check(status.get("status") == "freeze" and float(status.get("status_time",0.0)) > 0.0,"w46_ultimate_native_control")
-	_check(support.get("ultimate10_last") == job and not bool(support.call("_activate_ultimate10",jobs[1])),"w46_ultimate_native_shared")
+	_check(Party.ultimate10_record(_state(),1).get("job") == "","w46_ultimate_native_distance_gate")
+	actor.global_position = near
+	var before_hp: float = w.player.hp
+	var actor_hp: float = actor.hp
+	var other_hp: float = other.hp
+	button.pressed.emit()
+	var effect := false
+	match str(cfg["kind"]):
+		"heal":
+			effect = is_equal_approx(w.player.hp-before_hp,minf(w.player.max_hp-before_hp,ceilf(w.player.max_hp*float(cfg["fraction"]))))
+			if job == "merchant" or job == "novice":
+				effect = effect and is_equal_approx(actor.hp,actor_hp) and is_equal_approx(other.hp,other_hp)
+			else:
+				effect = effect and is_equal_approx(actor.hp-actor_hp,minf(actor.max_hp-actor_hp,ceilf(actor.max_hp*float(cfg["fraction"]))))
+			_check(effect,"w46_ultimate_native_heal")
+		"ward":
+			var base: float = w.player.max_hp*0.10
+			effect = is_equal_approx(float(support.get("ward10_seconds")),float(cfg["seconds"])) and is_equal_approx(float(w.player.call("svv_w46_defend",target,base)),base*(1.0-float(cfg["fraction"])))
+			_check(effect,"w46_ultimate_native_ward")
+		"control":
+			var status: Dictionary = support.call("_control_snapshot",target)
+			effect = status.get("status") == cfg["status"] and float(status.get("status_time",0.0)) > 0.0
+			_check(effect,"w46_ultimate_native_control")
+	_check(effect,"w46_ultimate_job_"+job)
+	_check(support.get("ultimate10_last") == job and not bool(support.call("_activate_ultimate10",jobs[1])) and not support.get("ultimate_panel").visible,"w46_ultimate_native_shared")
 	Save.flush()
 	Save.load_profile()
 	_check(Party.ultimate10_record(_state(),1).get("job") == job and not Party.ultimate10_ready(_state(),1,jobs[1],jobs),"w46_ultimate_native_disk")
+	if job == "acolyte" and args.has("--ultimate-job=acolyte"):
+		_check(RunSave.save(w),"w46_ultimate_native_suspend")
+		Save.flush()
 	_finish()

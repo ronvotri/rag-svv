@@ -293,7 +293,7 @@ static func detail_text(row: Dictionary, entries: Array) -> String:
 		text += "\nHành trình 8 tim (QA): " + _safe(str(journey["title"])) + " · %d/2 chặng\n" % int(journey["step"])
 		match str(journey["status"]):
 			"need_story4": text += "Hoàn thành sự kiện 4 tim trước.\n"
-			"ready": text += _safe(str(journey["objective"])) + "\n"
+			"ready": text += _safe(str(journey["objective"])) + "\nNếu bản đồ còn khóa, hãy mở theo tiến trình gốc trước.\n"
 			"completed": text += "Kỷ vật: " + _safe(str(journey["keepsake"])) + "\n" + _safe(str(journey["note"])) + "\n"
 	if not str(row["location"]).is_empty():
 		var count := map_counts(entries, str(row["stage"]))

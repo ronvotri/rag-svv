@@ -14,7 +14,10 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-PHASES = (
+ULTIMATE_JOBS = ["acolyte","swordsman","mage","archer","thief","merchant","novice","gunslinger","taekwon","ninja","doram"]
+ULTIMATE_FLAGS = ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-ultimate10-qa']
+PHASES = tuple(('ult'+job+'_start', ULTIMATE_FLAGS+['--ultimate-job='+job]) for job in ULTIMATE_JOBS) + (
+    ('ultacolyte_resume', ULTIMATE_FLAGS+['--ultimate-job=acolyte','--party-bond-resume-qa']),
     ('ultheal_start', ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-ultimate10-qa', '--ultimate-heal-qa']),
     ('ultward_start', ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-ultimate10-qa', '--ultimate-ward-qa']),
     ('ultcontrol_start', ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-ultimate10-qa', '--ultimate-control-qa']),
@@ -70,7 +73,7 @@ PHASES = (
 
 # Select related profiles together while keeping their saves isolated.
 QA_GROUPS = {
-    'ultimate10': ('ultheal','ultward','ultcontrol'),
+    'ultimate10': tuple('ult'+job for job in ULTIMATE_JOBS)+('ultheal','ultward','ultcontrol'),
     'friend8': ('friend8',),
     'guard8': ('guard8',),
     'control6': ('control6',),
@@ -97,7 +100,7 @@ QA_GROUPS = {
 
 # These assertions are emitted by the selected group on the native client.
 REQUIRED_MARKERS = {
-    'ultimate10': ('w46_ultimate_native_heal', 'w46_ultimate_native_ward', 'w46_ultimate_native_control', 'w46_ultimate_native_disk', 'w46_ultimate_native_shared'),
+    'ultimate10': tuple('w46_ultimate_job_'+job for job in ULTIMATE_JOBS)+('w46_ultimate_native_heal', 'w46_ultimate_native_ward', 'w46_ultimate_native_control', 'w46_ultimate_native_disk', 'w46_ultimate_native_shared', 'w46_ultimate_resume_spent', 'w46_ultimate_resume_no_repeat'),
     'friend8': ('w46_story8_native_start', 'w46_story8_native_snapshot', 'w46_story8_native_suspend', 'w46_story8_native_resume', 'w46_story8_native_first_clear', 'w46_story8_native_second_start', 'w46_story8_native_keepsake', 'w46_story8_native_replay', 'w46_story8_native_journal'),
     'guard8': ('w46_guard8_native_runtime', 'w46_guard8_native_three', 'w46_guard8_native_downed', 'w46_guard8_native_active_no_stack', 'w46_guard8_native_hp_debit', 'w46_guard8_native_read_only'),
     'control6': ('w46_control_native_runtime', 'w46_control_native_gunslinger', 'w46_control_native_taekwon', 'w46_control_native_ninja', 'w46_control_native_disk'),
@@ -596,7 +599,7 @@ def main(argv=None):
                     scene = "friend_haneul_native_probe"
                 if phase.startswith(("kira_", "kiramanaged_")):
                     scene = "friend_kira_native_probe"
-                if phase.startswith(("partybond_", "friendstory_", "support6_", "defense6_", "recovery6_", "petguard6_", "control6_", "friend8_", "guard8_", "ultheal_", "ultward_", "ultcontrol_")):
+                if phase.startswith(("partybond_", "friendstory_", "support6_", "defense6_", "recovery6_", "petguard6_", "control6_", "friend8_", "guard8_", "ult")):
                     scene = "friend_party_native_probe"
                 result = run(["res://addons/svv_offline/qa/" + scene + ".tscn", "--",
                               "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)

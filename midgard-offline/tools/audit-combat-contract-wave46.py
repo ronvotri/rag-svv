@@ -16,8 +16,9 @@ METHODS = {
     "scripts/core/enemy.gd": ("hurt","attack","_attack","take_damage"),
     "scripts/core/boss_brain.gd": (),
     "scripts/core/hero_input.gd": (),
+    "scripts/autoload/save.gd": ("stage_unlocked","stage_cleared","clear_stage","record_clear"),
 }
-RELEVANT_NAME = re.compile(r"hurt|damage|attack|hit|dodge|evade|stun|slow|knock|reviv|target|debuff|status|guard|cast|push|move|velocity",re.I)
+RELEVANT_NAME = re.compile(r"hurt|damage|attack|hit|dodge|evade|stun|slow|knock|reviv|target|debuff|status|guard|cast|push|move|velocity|stage.*(?:unlock|clear)|(?:unlock|clear).*stage",re.I)
 HEADER = re.compile(r"(?m)^[ \t]*(?:static[ \t]+)?func[ \t]+([A-Za-z_]\w*)[ \t]*\(")
 HP_DEBIT = re.compile(r"(?m)^[ \t]+(?:self\.)?hp\s*(?:-=|=\s*(?:maxf?\s*\([^,\n]+,\s*)?(?:self\.)?hp\s*-)")
 HP_WRITE = re.compile(r"(?m)^[ \t]+(?:self\.)?hp\s*(?:[-+*/]?=)(?!=)")
@@ -105,6 +106,7 @@ def inspect(source, wanted, api):
                             "velocity_write":r"\bvelocity\s*(?:=|\+=|-=)",
                         }.items()}}
     known_statuses = ("stun","slow","freeze","blind","silence","sleep","root","poison")
+    result["_stage_progress_calls"] = {name: sorted(set(re.findall(r"\bSave\.([A-Za-z_]\w*)\s*\(", blocks.get(name,"")))) for name in ("is_stage_unlocked","_end_run","start_run") if name in blocks}
     result["_status_key_evidence"] = {
         key: {"literal_calls":len(re.findall(r'\b(?:apply_status|set_status)\s*\([^;\n]*?["\']' + key + r'["\']\s*,',source)),
               "kind_comparisons":len(re.findall(r'\bkind\s*(?:==|!=)\s*["\']' + key + r'["\']',source))}

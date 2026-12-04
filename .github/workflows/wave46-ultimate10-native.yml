@@ -23,7 +23,7 @@ jobs:
   ultimate10-native:
     if: github.ref == 'refs/heads/feature/wave46-friendship-bonds'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     permissions:
       contents: write
     steps:
@@ -37,7 +37,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python midgard-offline/tools/fetch-build-input.py
-      - name: Native 10-heart Party button, heal, ward and status readback
+      - name: All 11 native ultimate buttons, effect and restart acceptance
         run: python midgard-offline/review/run-friend-encounter-native-qa.py --group ultimate10
       - uses: actions/upload-artifact@v4
         if: always()

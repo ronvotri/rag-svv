@@ -28,6 +28,8 @@ var ultimate_panel: PanelContainer
 var ultimate_body: VBoxContainer
 var ultimate_layer: CanvasLayer
 var ultimate_buttons: Dictionary = {}
+var ultimate_toggle: Button
+var ultimate_expanded := false
 var ultimate_ui_elapsed := 0.0
 var ward10_seconds := 0.0
 var ward10_fraction := 0.0
@@ -370,6 +372,7 @@ func _process(delta: float) -> void:
 	if not _allowed():
 		if is_instance_valid(ultimate_panel):
 			ultimate_panel.hide()
+			ultimate_expanded = false
 		return
 	ward10_seconds = maxf(0.0,ward10_seconds-delta)
 	if is_instance_valid(ultimate_panel):
@@ -432,9 +435,11 @@ func _create_ultimate_ui() -> void:
 	ultimate_panel.offset_top = 60
 	ultimate_body = VBoxContainer.new()
 	ultimate_panel.add_child(ultimate_body)
-	var title := Label.new()
-	title.text = "Phối hợp 10 tim · 1 lượt / trận"
-	ultimate_body.add_child(title)
+	ultimate_toggle = Button.new()
+	ultimate_toggle.text = "Phối hợp · 1 lượt"
+	ultimate_toggle.custom_minimum_size = Vector2(160,40)
+	ultimate_body.add_child(ultimate_toggle)
+	ultimate_toggle.pressed.connect(_toggle_ultimate_ui)
 	var decision: Dictionary = runtime.get("decision")
 	var state: Dictionary = runtime.call("_state")
 	for job in decision.get("jobs",[]):
@@ -446,6 +451,7 @@ func _create_ultimate_ui() -> void:
 			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			button.custom_minimum_size.y = 40
 			ultimate_body.add_child(button)
+			button.hide()
 			button.pressed.connect(_activate_ultimate10.bind(job))
 			ultimate_buttons[job] = button
 	ultimate_panel.hide()
@@ -506,20 +512,32 @@ func _ultimate_plan(job: String) -> Dictionary:
 		return {}
 	return {"cfg":cfg,"targets":targets.slice(0,int(cfg.get("limit",1))),"nearby":nearby}
 
+func _toggle_ultimate_ui() -> void:
+	if not _allowed():
+		return
+	ultimate_expanded = not ultimate_expanded
+	_refresh_ultimate_ui()
+
 func _refresh_ultimate_ui() -> void:
 	if not is_instance_valid(ultimate_panel):
 		return
-	var width := minf(360.0,maxf(220.0,get_viewport().get_visible_rect().size.x-24.0))
+	var width := minf(360.0,maxf(160.0,get_viewport().get_visible_rect().size.x-24.0)) if ultimate_expanded else 172.0
 	ultimate_panel.offset_left = -width/2.0
 	ultimate_panel.offset_right = width/2.0
-	var show_panel := false
 	var record := Party.ultimate10_record(runtime.call("_state"),_serial())
-	if _allowed() and not record.is_empty() and record["job"] == "":
-		for job in ultimate_buttons:
-			var button: Button = ultimate_buttons[job]
-			button.disabled = _ultimate_plan(job).is_empty()
-			show_panel = true
-	ultimate_panel.visible = show_panel
+	var available: bool = _allowed() and not record.is_empty() and record["job"] == "" and not ultimate_buttons.is_empty() and _living(world.player)
+	# Never cover an open personal conversation; do not steal its focus.
+	var story: Variant = runtime.get("story_ui")
+	if is_instance_valid(story) and is_instance_valid(story.get("panel")) and story.get("panel").visible:
+		available = false
+	if not available:
+		ultimate_expanded = false
+	ultimate_toggle.text = "Đóng phối hợp" if ultimate_expanded else "Phối hợp · 1 lượt"
+	for job in ultimate_buttons:
+		var button: Button = ultimate_buttons[job]
+		button.visible = available and ultimate_expanded
+		button.disabled = not button.visible or _ultimate_plan(job).is_empty()
+	ultimate_panel.visible = available
 
 func _activate_ultimate10(job: String) -> bool:
 	var plan := _ultimate_plan(job)
@@ -552,6 +570,7 @@ func _activate_ultimate10(job: String) -> bool:
 				if str(actual.get("status","")) == str(cfg["status"]) and float(actual.get("status_time",0.0)) > 0.0:
 					effects += 1
 	ultimate10_last = job
+	ultimate_expanded = false
 	print("W46_ULTIMATE10_EFFECT ",job," targets=",effects)
 	_refresh_ultimate_ui()
 	return effects > 0
