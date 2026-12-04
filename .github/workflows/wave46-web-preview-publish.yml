@@ -1,0 +1,210 @@
+name: Wave 46 - authorized isolated Web preview
+on:
+  push:
+    branches: [feature/wave46-friendship-bonds]
+    paths:
+      - '.github/workflows/wave46-web-preview-publish.yml'
+  workflow_dispatch:
+    inputs:
+      redistribution_rights_confirmed:
+        type: boolean
+        required: true
+        default: false
+        description: 'I have permission to host this isolated preview of the original game assets.'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ragnarok-wave46-preview-96ade4a
+  cancel-in-progress: false
+jobs:
+  preview:
+    # Preserve the existing opt-in and protected environment.
+    if: ${{ github.ref == 'refs/heads/feature/wave46-friendship-bonds' && ((github.event_name == 'push' && vars.RAGNAROK_AUTO_DEPLOY_WEB == 'true') || (github.event_name == 'workflow_dispatch' && inputs.redistribution_rights_confirmed == true)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: web-production
+    env:
+      CANDIDATE_SHA: '96ade4af63ab6ba57cba1c2ceb41d41dd2058c6c'
+      ACCEPTED_RUN: '47398729208'
+      PREVIEW_BRANCH: 'wave46-playtest-96ade4a'
+      PAGES_PROJECT: 'rag-svv-web'
+    steps:
+      - name: Verify prior successful candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ACCEPTED_RUN" > "$RUNNER_TEMP/w46-accepted-run.json"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          r = json.loads((Path(os.environ["RUNNER_TEMP"]) / "w46-accepted-run.json").read_text())
+          assert r["head_sha"] == os.environ["CANDIDATE_SHA"]
+          assert r["status"] == "completed" and r["conclusion"] == "success"
+          assert r["path"].split("@")[0] == ".github/workflows/wave46-web-playtest.yml"
+          assert r["head_branch"] == "feature/wave46-friendship-bonds"
+          print("ACCEPTED_CANDIDATE_RUN_VERIFIED",r["id"],r["head_sha"])
+          PY
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check authorization and nonproduction target
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          base="https://api.cloudflare.com/client/v4/accounts/"+os.environ["CLOUDFLARE_ACCOUNT_ID"]+"/pages/projects/"+os.environ["PAGES_PROJECT"]
+          with urlopen(Request(base,headers={"Authorization":"Bearer "+os.environ["CLOUDFLARE_API_TOKEN"]}),timeout=30) as r:
+              body=json.load(r)
+          assert body["success"]
+          p=body["result"]
+          assert p["name"]=="rag-svv-web" and p["production_branch"] != os.environ["PREVIEW_BRANCH"]
+          assert p["canonical_deployment"]["id"]
+          (Path(os.environ["RUNNER_TEMP"])/"w46-production-before.json").write_text(json.dumps({"branch":p["production_branch"],"id":p["canonical_deployment"]["id"]}))
+          print("PREVIEW_TARGET_VERIFIED")
+          PY
+      - name: Validate exact source and install virtual display
+        run: |
+          python -m py_compile midgard-offline/tools/*.py midgard-offline/review/*.py
+          python -m unittest discover -s midgard-offline/review -p 'test_friend_*.py'
+          python -m unittest discover -s midgard-offline/tests -p 'test_*.py'
+          node --test midgard-offline/tests/*.test.cjs
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb
+      - name: Rebuild accepted playtest variant
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SVV_PINNED_PCK: ${{ github.workspace }}/midgard-offline/work/pinned-input/source-0213.pck
+        run: |
+          python midgard-offline/tools/fetch-build-input.py
+          python midgard-offline/review/run-web-export-probe.py --upstream-candidate --wave46-playtest --retain-pages midgard-offline/work/cloud/w46-private-pages
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          base=Path("midgard-offline/work/cloud/w46-private-pages")
+          manifest=json.loads((base/"manifest.json").read_text())
+          report=json.loads(Path("midgard-offline/work/world-boss-web-export-probe.json").read_text())
+          assert manifest["version"]==os.environ["CANDIDATE_SHA"]
+          assert all(report.get(k) is True for k in ["candidate_hash_matched","export_passed","wave46_playtest","wave46_export_project_passed","pages_manifest_verified","pages_package_passed"])
+          assert any("PASS raid_required_surviving_victory" in x for x in report["raid_phase_acceptance_markers"])
+          files=[p for p in (base/"public").rglob("*") if p.is_file()]
+          assert 0<len(files)<=20000 and all(p.stat().st_size<=25*1024*1024 for p in files)
+          assert manifest["large_assets"] and not (base/"r2").exists() and not (base/"functions").exists()
+          print("VERIFIED_W46_PREVIEW_PACKAGE",manifest["version"])
+          PY
+      - name: Verify rebuilt package in isolated browser
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          python midgard-offline/review/run-live-web-qa.py --expected "$CANDIDATE_SHA" --browser --local-package midgard-offline/work/cloud/w46-private-pages/public --output midgard-offline/work/w46-preview-local-browser.json
+      - name: Deploy only isolated preview branch
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          base="https://api.cloudflare.com/client/v4/accounts/"+os.environ["CLOUDFLARE_ACCOUNT_ID"]+"/pages/projects/"+os.environ["PAGES_PROJECT"]
+          with urlopen(Request(base,headers={"Authorization":"Bearer "+os.environ["CLOUDFLARE_API_TOKEN"]}),timeout=30) as r:
+              body=json.load(r)
+          prior=json.loads((Path(os.environ["RUNNER_TEMP"])/"w46-production-before.json").read_text())
+          assert body["success"] and body["result"]["production_branch"]==prior["branch"]
+          assert body["result"]["canonical_deployment"]["id"]==prior["id"]
+          assert prior["branch"]!=os.environ["PREVIEW_BRANCH"]
+          PY
+          npx --yes wrangler@4 pages deploy midgard-offline/work/cloud/w46-private-pages/public --project-name "$PAGES_PROJECT" --branch "$PREVIEW_BRANCH" --commit-hash "$CANDIDATE_SHA" --commit-dirty=false
+      - name: Verify actual preview deployment and unchanged production
+        id: preview
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          python - <<'PY'
+          import json,os,re,time
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          base="https://api.cloudflare.com/client/v4/accounts/"+os.environ["CLOUDFLARE_ACCOUNT_ID"]+"/pages/projects/"+os.environ["PAGES_PROJECT"]
+          headers={"Authorization":"Bearer "+os.environ["CLOUDFLARE_API_TOKEN"]}
+          def fetch(suffix=""):
+              with urlopen(Request(base+suffix,headers=headers),timeout=30) as r:
+                  data=json.load(r)
+              assert data["success"]
+              return data["result"]
+          prior=json.loads((Path(os.environ["RUNNER_TEMP"])/"w46-production-before.json").read_text())
+          chosen=None
+          for attempt in range(20):
+              for d in fetch("/deployments?env=preview&per_page=25"):
+                  meta=d.get("deployment_trigger",{}).get("metadata",{})
+                  if d.get("environment")=="preview" and meta.get("branch")==os.environ["PREVIEW_BRANCH"] and meta.get("commit_hash")==os.environ["CANDIDATE_SHA"] and d.get("latest_stage",{}).get("status")=="success":
+                      chosen=d
+                      break
+              if chosen:
+                  break
+              time.sleep(3)
+          assert chosen is not None,"No matching successful preview"
+          project=fetch()
+          assert project["production_branch"]==prior["branch"] and project["canonical_deployment"]["id"]==prior["id"],"Production changed"
+          url=chosen["url"]
+          assert re.fullmatch(r"https://[a-z0-9-]+[.]rag-svv-web[.]pages[.]dev",url)
+          report={"preview_url":url,"candidate_sha":os.environ["CANDIDATE_SHA"],"preview_environment_verified":True,"production_unchanged":True,"deployment_id":chosen["id"]}
+          Path("midgard-offline/work/w46-preview-deployment.json").write_text(json.dumps(report,indent=2)+"\n")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              f.write("url="+url+"\n")
+          print("W46_PREVIEW_DEPLOYED "+json.dumps(report))
+          PY
+      - name: Verify actual preview in fresh browser
+        env:
+          VERIFIED_PREVIEW_URL: ${{ steps.preview.outputs.url }}
+        run: |
+          python - <<'PY'
+          import importlib.util,os,re,sys
+          url=os.environ["VERIFIED_PREVIEW_URL"]
+          assert re.fullmatch(r"https://[a-z0-9-]+[.]rag-svv-web[.]pages[.]dev",url)
+          spec=importlib.util.spec_from_file_location("live_web_qa","midgard-offline/review/run-live-web-qa.py")
+          mod=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          mod.ORIGIN=url
+          sys.argv=["run-live-web-qa.py","--expected",os.environ["CANDIDATE_SHA"],"--browser","--output","midgard-offline/work/w46-preview-live-browser.json"]
+          mod.main()
+          PY
+      - name: Verified playtest link
+        if: success()
+        env:
+          VERIFIED_PREVIEW_URL: ${{ steps.preview.outputs.url }}
+        run: |
+          echo "W46_PREVIEW_READY $VERIFIED_PREVIEW_URL"
+          {
+            echo "## W46 verified preview"
+            echo "Playtest: $VERIFIED_PREVIEW_URL"
+            echo "Candidate: $CANDIDATE_SHA"
+            echo "Production unchanged. Separate browser save origin."
+            echo "Manual gameplay and physical device testing still required."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain reports only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: w46-preview-publish-reports
+          path: |
+            midgard-offline/work/world-boss-web-export-probe.json
+            midgard-offline/work/w46-preview-local-browser.json
+            midgard-offline/work/w46-preview-deployment.json
+            midgard-offline/work/w46-preview-live-browser.json
+          if-no-files-found: ignore
+          retention-days: 7
