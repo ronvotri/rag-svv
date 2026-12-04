@@ -178,6 +178,7 @@ func _run() -> void:
 	_test_control6(native, assignments, profiles)
 	_test_story8(native, assignments, profiles)
 	_test_guard8(native, assignments, profiles)
+	_test_ultimate10(native, assignments, profiles)
 	_test_elowen()
 	_test_scheduler(native, classes)
 	_eira_rules(native, classes)
@@ -2601,3 +2602,40 @@ func _test_guard8(native: Dictionary, assignments: Dictionary, profiles: Diction
 	_check(row["bond"]["guard8_ready"] and Journal.detail_text(row,[row]).contains("Bảo hộ Tri kỷ (QA)"),"w46_guard8_journal")
 	state["friends"]["swordsman"]["points"] = 80
 	_check(PartyBonds.guard8_count(state,1,jobs) == 3,"w46_guard8_three")
+
+func _test_ultimate10(native: Dictionary, assignments: Dictionary, profiles: Dictionary) -> void:
+	_check(PartyBonds.ULT10_DATA.size() == 11,"w46_ultimate_all_eleven")
+	for job in PartyBonds.ULT10_DATA:
+		var jobs := [job]
+		var state := Bonds.migrate({},jobs)
+		state["friends"][job]["points"] = 99
+		var p := {"settings":{"svv_offline_friends":jobs,Quest.KEY:state},"zeny":17}
+		var start := PartyBonds.plan_start(p,state,1,"prontera",jobs,native,true)
+		if not _check(start.get("ok",false),"w46_ultimate_start_" + job):
+			continue
+		_check(not PartyBonds.ultimate10_ready(start["state"],1,job,jobs),"w46_ultimate_threshold_" + job)
+		state = start["state"]
+		state["friends"][job]["points"] = 100
+		start["profile"]["settings"][Quest.KEY] = state
+		_check(PartyBonds.ultimate10_ready(state,1,job,jobs) and not PartyBonds.ultimate10_ready(state,1,job,[]),"w46_ultimate_presence_" + job)
+		var receipt := PartyBonds.plan_ultimate10(start["profile"],state,1,job,jobs)
+		if not _check(receipt.get("ok",false),"w46_ultimate_spent_" + job):
+			continue
+		_check(not PartyBonds.plan_ultimate10(receipt["profile"],receipt["state"],1,job,jobs).get("ok",false),"w46_ultimate_replay_" + job)
+		var disk: Dictionary = JSON.parse_string(JSON.stringify(receipt["profile"]))
+		var saved := Bonds.migrate(disk["settings"][Quest.KEY],jobs)
+		_check(PartyBonds.ultimate10_record(saved,1)["job"] == job and not PartyBonds.ultimate10_ready(saved,1,job,jobs),"w46_ultimate_disk_" + job)
+		var row := Journal.entry(job,profiles[job],job,saved,assignments,jobs,jobs,{},{},[])
+		_check(Journal.detail_text(row,[row]).contains(PartyBonds.ULT10_DATA[job]["title"]) and disk["zeny"] == 17,"w46_ultimate_journal_" + job)
+		var finish := PartyBonds.plan_finish(disk,saved,1,"prontera",jobs,false)
+		var next := PartyBonds.plan_start(finish["profile"],finish["state"],2,"prontera",jobs,native,true)
+		_check(next.get("ok",false) and PartyBonds.ultimate10_ready(next["state"],2,job,jobs),"w46_ultimate_new_run_" + job)
+	var jobs := ["acolyte","swordsman"]
+	var s := Bonds.migrate({},jobs)
+	for job in jobs:
+		s["friends"][job]["points"] = 100
+	var p := {"settings":{"svv_offline_friends":jobs,Quest.KEY:s}}
+	var start := PartyBonds.plan_start(p,s,1,"prontera",jobs,native,true)
+	var spent := PartyBonds.plan_ultimate10(start["profile"],start["state"],1,"acolyte",jobs)
+	_check(spent.get("ok",false) and not PartyBonds.ultimate10_ready(spent["state"],1,"swordsman",jobs),"w46_ultimate_shared_charge")
+	_check(is_equal_approx(float(PartyBonds.ward10_damage(100.0,0.60)),40.0) and PartyBonds.ward10_damage(100,0.80) == 20 and PartyBonds.ward10_damage(1,0.80) == 1,"w46_ultimate_ward_math")

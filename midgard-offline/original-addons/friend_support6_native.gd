@@ -24,12 +24,20 @@ var observed_downed: Dictionary = {}
 var recovery_labels: Array[Label3D] = []
 var control_contract: Dictionary = {}
 var control_targets: Dictionary = {}
+var ultimate_panel: PanelContainer
+var ultimate_body: VBoxContainer
+var ultimate_layer: CanvasLayer
+var ultimate_buttons: Dictionary = {}
+var ultimate_ui_elapsed := 0.0
+var ward10_seconds := 0.0
+var ward10_fraction := 0.0
+var ultimate10_last := ""
 
 func arm(w: World, adapter: Node) -> void:
 	world = w
 	runtime = adapter
 	add_to_group("svv_w46_support6_adapter")
-	if OS.get_cmdline_user_args().has("--friend-control6-qa"):
+	if OS.get_cmdline_user_args().has("--friend-control6-qa") or OS.get_cmdline_user_args().has("--friend-ultimate10-qa"):
 		var path := "res://addons/svv_offline/control6_contract.json"
 		if FileAccess.file_exists(path):
 			var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -40,6 +48,8 @@ func arm(w: World, adapter: Node) -> void:
 	for job in Rules.DATA:
 		# Charges persist; conservatively restart cooldown after reload.
 		cooldowns[job] = Rules.COOLDOWN if Rules.spent(state,serial,job) > 0 else 0.0
+	if OS.get_cmdline_user_args().has("--friend-ultimate10-qa"):
+		_create_ultimate_ui()
 
 func _serial() -> int:
 	if not is_instance_valid(runtime):
@@ -223,6 +233,10 @@ func incoming_damage(target: Variant, attacker: Variant, base: Variant) -> Varia
 	last_debit_base = float(base)
 	last_guard8 = _guard8_count(target)
 	var passive: Variant = Party.guard8_damage(base,last_guard8)
+	if OS.get_cmdline_user_args().has("--friend-ultimate10-qa") and target == world.player and ward10_seconds > 0.0:
+		var ward: Variant = Party.ward10_damage(base,ward10_fraction)
+		if float(ward) < float(passive):
+			passive = ward
 	if not OS.get_cmdline_user_args().has("--friend-defense6-qa"):
 		return _debit_result(passive)
 	var candidates: Array = []
@@ -354,7 +368,15 @@ func _clear_mark() -> void:
 
 func _process(delta: float) -> void:
 	if not _allowed():
+		if is_instance_valid(ultimate_panel):
+			ultimate_panel.hide()
 		return
+	ward10_seconds = maxf(0.0,ward10_seconds-delta)
+	if is_instance_valid(ultimate_panel):
+		ultimate_ui_elapsed += delta
+		if ultimate_ui_elapsed >= 0.20:
+			ultimate_ui_elapsed = 0.0
+			_refresh_ultimate_ui()
 	for job in cooldowns:
 		cooldowns[job] = maxf(0.0,float(cooldowns[job])-delta)
 	for id in control_targets.keys():
@@ -380,6 +402,10 @@ func retire() -> void:
 	if retired:
 		return
 	retired = true
+	ward10_seconds = 0.0
+	ward10_fraction = 0.0
+	if is_instance_valid(ultimate_layer):
+		ultimate_layer.queue_free()
 	_clear_mark()
 	_clear_weak()
 	observed_downed.clear()
@@ -393,3 +419,139 @@ func retire() -> void:
 	if is_in_group("svv_w46_support6_adapter"):
 		remove_from_group("svv_w46_support6_adapter")
 	set_process(false)
+
+# Real Party buttons, with activation preflight performed again at press.
+# QA-only; layout/input device acceptance still required.
+func _create_ultimate_ui() -> void:
+	ultimate_layer = CanvasLayer.new()
+	ultimate_layer.layer = 8
+	add_child(ultimate_layer)
+	ultimate_panel = PanelContainer.new()
+	ultimate_layer.add_child(ultimate_panel)
+	ultimate_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	ultimate_panel.offset_top = 60
+	ultimate_body = VBoxContainer.new()
+	ultimate_panel.add_child(ultimate_body)
+	var title := Label.new()
+	title.text = "Phối hợp 10 tim · 1 lượt / trận"
+	ultimate_body.add_child(title)
+	var decision: Dictionary = runtime.get("decision")
+	var state: Dictionary = runtime.call("_state")
+	for job in decision.get("jobs",[]):
+		if Party.ultimate10_hint(state,job,true).get("ready",false):
+			var button := Button.new()
+			var cfg: Dictionary = Party.ULT10_DATA[job]
+			button.text = str(cfg["name"]) + " · " + str(cfg["title"])
+			button.tooltip_text = str(cfg["description"])
+			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			button.custom_minimum_size.y = 40
+			ultimate_body.add_child(button)
+			button.pressed.connect(_activate_ultimate10.bind(job))
+			ultimate_buttons[job] = button
+	ultimate_panel.hide()
+	_refresh_ultimate_ui()
+
+func _ultimate_nearby() -> Array:
+	if not _allowed() or not OS.get_cmdline_user_args().has("--friend-ultimate10-qa") or not _living(world.player):
+		return []
+	var roster: Dictionary = runtime.call("_roster")
+	if roster.is_empty():
+		return []
+	var jobs: Array = []
+	for hero in world.heroes:
+		var job := _job(hero)
+		if not job.is_empty() and roster["jobs"].has(job) and hero.global_position.distance_to(world.player.global_position) <= 8.0:
+			jobs.append(job)
+	return jobs
+
+func _ultimate_plan(job: String) -> Dictionary:
+	var nearby := _ultimate_nearby()
+	var state: Dictionary = runtime.call("_state")
+	if not Party.ultimate10_ready(state,_serial(),job,nearby):
+		return {}
+	var cfg: Dictionary = Party.ULT10_DATA[job]
+	var targets: Array = []
+	match str(cfg["kind"]):
+		"heal":
+			if bool(cfg.get("pet",false)) and not _pet_near():
+				return {}
+			for hero in world.heroes:
+				if not _living(hero) or hero.global_position.distance_to(world.player.global_position) > float(cfg["radius"]) or hero.hp >= hero.max_hp:
+					continue
+				if bool(cfg.get("player_only",false)) and hero != world.player:
+					continue
+				targets.append(hero)
+			targets.sort_custom(func(x,y): return float(x.hp)/float(x.max_hp) < float(y.hp)/float(y.max_hp))
+		"control":
+			var keys: Dictionary = control_contract.get("keys",{})
+			if keys.get(cfg["status"],false) != true:
+				return {}
+			for enemy in world.enemies:
+				if not _regular_control_enemy(enemy) or enemy.global_position.distance_to(world.player.global_position) > float(cfg["radius"]):
+					continue
+				var status := _control_snapshot(enemy)
+				if not status.has("status") or not status.has("status_time") or float(status["status_time"]) > 0.0:
+					continue
+				targets.append(enemy)
+			targets.sort_custom(func(x,y): return x.global_position.distance_squared_to(world.player.global_position) < y.global_position.distance_squared_to(world.player.global_position))
+		"ward":
+			# Don't spend the only charge in an empty battlefield.
+			for enemy in world.enemies:
+				if _valid_enemy(enemy) and enemy.global_position.distance_to(world.player.global_position) <= 12.0:
+					return {"cfg":cfg,"targets":[world.player],"nearby":nearby}
+			return {}
+		_:
+			return {}
+	if targets.is_empty():
+		return {}
+	return {"cfg":cfg,"targets":targets.slice(0,int(cfg.get("limit",1))),"nearby":nearby}
+
+func _refresh_ultimate_ui() -> void:
+	if not is_instance_valid(ultimate_panel):
+		return
+	var width := minf(360.0,maxf(220.0,get_viewport().get_visible_rect().size.x-24.0))
+	ultimate_panel.offset_left = -width/2.0
+	ultimate_panel.offset_right = width/2.0
+	var show_panel := false
+	var record := Party.ultimate10_record(runtime.call("_state"),_serial())
+	if _allowed() and not record.is_empty() and record["job"] == "":
+		for job in ultimate_buttons:
+			var button: Button = ultimate_buttons[job]
+			button.disabled = _ultimate_plan(job).is_empty()
+			show_panel = true
+	ultimate_panel.visible = show_panel
+
+func _activate_ultimate10(job: String) -> bool:
+	var plan := _ultimate_plan(job)
+	if plan.is_empty() or not bool(runtime.call("_ready_save")):
+		return false
+	var receipt := Party.plan_ultimate10(Save.data,runtime.call("_state"),_serial(),job,plan["nearby"])
+	if not bool(runtime.call("_commit",receipt)):
+		return false
+	var cfg: Dictionary = plan["cfg"]
+	var effects := 0
+	match str(cfg["kind"]):
+		"heal":
+			for hero in plan["targets"]:
+				if not _living(hero):
+					continue
+				var amount := Rules.recovery_amount(hero.hp,hero.max_hp,float(cfg["fraction"]))
+				if amount > 0.0:
+					hero.hp = minf(hero.max_hp,hero.hp+amount)
+					effects += 1
+		"ward":
+			ward10_fraction = float(cfg["fraction"])
+			ward10_seconds = float(cfg["seconds"])
+			effects = 1
+		"control":
+			for enemy in plan["targets"]:
+				if not _regular_control_enemy(enemy):
+					continue
+				world.apply_status(enemy,str(cfg["status"]),float(cfg["seconds"]))
+				var actual := _control_snapshot(enemy)
+				if str(actual.get("status","")) == str(cfg["status"]) and float(actual.get("status_time",0.0)) > 0.0:
+					effects += 1
+	ultimate10_last = job
+	print("W46_ULTIMATE10_EFFECT ",job," targets=",effects)
+	_refresh_ultimate_ui()
+	return effects > 0

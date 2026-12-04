@@ -47,6 +47,9 @@ func _run() -> void:
 	if not _check(Save._name == "profile_offline_test", "w46_disposable_profile"):
 		_finish()
 		return
+	if OS.get_cmdline_user_args().has("--friend-ultimate10-qa"):
+		await _ultimate10_run()
+		return
 	if OS.get_cmdline_user_args().has("--friend-story8-qa"):
 		await _story8_run()
 		return
@@ -566,7 +569,7 @@ func _story8_run() -> void:
 		_finish()
 		return
 	var decision: Dictionary = rt.get("decision")
-	_check(decision.get("story8",{}) == {"acolyte":0} and Quest.same(rt.call("snapshot_decision"),decision),"w46_story8_native_snapshot")
+	_check(Quest.same(decision.get("story8",{}),{"acolyte":0}) and Quest.same(rt.call("snapshot_decision"),decision),"w46_story8_native_snapshot")
 	_check(Story8.progress(_state(),"acolyte",true).get("step") == 0,"w46_story8_native_no_early")
 	if not resume:
 		_check(RunSave.save(w) and Quest.same(RunSave.info().get("svv_w46_party_bond",{}),decision),"w46_story8_native_suspend")
@@ -583,13 +586,22 @@ func _story8_run() -> void:
 	w.coop_classes.assign(jobs)
 	w.training = false
 	w.festival_mode = false
-	if not _check(w.is_stage_unlocked("pay_cave"),"w46_story8_native_second_map_unlocked"):
+	if not w.is_stage_unlocked("pay_cave"):
+		Save.flush()
+		Save.load_profile()
+		_check(Story8.progress(_state(),"acolyte",true).get("step") == 1,"w46_story8_native_locked_progress_saved")
+		w.menus.show_friends()
+		await _wait(0.3)
+		SVVAssistant._select_friend("acolyte")
+		await _wait(0.2)
+		_check(SVVAssistant.friend_details.text.contains("1/2 chặng"),"w46_story8_native_locked_journal")
+		_check(false,"w46_story8_native_second_map_unlocked")
 		_finish()
 		return
 	w.set_stage("pay_cave")
 	w.start_run("mage")
 	rt = await _runtime(w)
-	if not _check(is_instance_valid(rt) and rt.get("status") == "new" and int(rt.get("decision").get("serial",0)) == 2 and rt.get("decision").get("story8",{}) == {"acolyte":1},"w46_story8_native_second_start"):
+	if not _check(is_instance_valid(rt) and rt.get("status") == "new" and int(rt.get("decision").get("serial",0)) == 2 and Quest.same(rt.get("decision").get("story8",{}),{"acolyte":1}),"w46_story8_native_second_start"):
 		_finish()
 		return
 	w.call("_end_run",true)
@@ -668,4 +680,55 @@ func _guard8_run() -> void:
 			matched = true
 			break
 	_check(matched,"w46_guard8_native_hp_debit")
+	_finish()
+
+func _ultimate10_run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var job := "acolyte" if args.has("--ultimate-heal-qa") else ("swordsman" if args.has("--ultimate-ward-qa") else "mage")
+	var jobs := [job,"thief"] if job != "swordsman" else [job,"acolyte"]
+	var w := await _recovery_world(jobs,100)
+	var rt := await _runtime(w)
+	if not _check(is_instance_valid(rt) and rt.get("status") == "new" and is_instance_valid(rt.get("support6")),"w46_ultimate_native_runtime"):
+		_finish()
+		return
+	var support: Node = rt.get("support6")
+	support.set_process(false)
+	w.autopilot = false
+	for hero in w.heroes:
+		hero.hp = hero.max_hp*0.50
+		if hero != w.player:
+			hero.global_position = w.player.global_position
+	var existing: Array = w.enemies.duplicate()
+	w.spawn_enemy("poring",w.player.global_position+Vector3(2,0,0),false)
+	var target: Enemy
+	for enemy in w.enemies:
+		if is_instance_valid(enemy) and not existing.has(enemy):
+			target = enemy
+			break
+	if not _check(is_instance_valid(target),"w46_ultimate_native_target"):
+		_finish()
+		return
+	var buttons: Dictionary = support.get("ultimate_buttons")
+	if not _check(buttons.has(job) and is_instance_valid(buttons[job]),"w46_ultimate_native_button"):
+		_finish()
+		return
+	support.call("_refresh_ultimate_ui")
+	var button: Button = buttons[job]
+	if not _check(not button.disabled,"w46_ultimate_native_preflight"):
+		_finish()
+		return
+	var before_hp: float = w.player.hp
+	button.pressed.emit()
+	if job == "acolyte":
+		_check(is_equal_approx(w.player.hp-before_hp,minf(w.player.max_hp-before_hp,ceilf(w.player.max_hp*0.35))),"w46_ultimate_native_heal")
+	elif job == "swordsman":
+		var base: float = w.player.max_hp*0.10
+		_check(float(support.get("ward10_seconds")) == 8.0 and is_equal_approx(float(w.player.call("svv_w46_defend",target,base)),base*0.40),"w46_ultimate_native_ward")
+	else:
+		var status: Dictionary = support.call("_control_snapshot",target)
+		_check(status.get("status") == "freeze" and float(status.get("status_time",0.0)) > 0.0,"w46_ultimate_native_control")
+	_check(support.get("ultimate10_last") == job and not bool(support.call("_activate_ultimate10",jobs[1])),"w46_ultimate_native_shared")
+	Save.flush()
+	Save.load_profile()
+	_check(Party.ultimate10_record(_state(),1).get("job") == job and not Party.ultimate10_ready(_state(),1,jobs[1],jobs),"w46_ultimate_native_disk")
 	_finish()

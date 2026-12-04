@@ -160,7 +160,7 @@ static func entry(job: String, profile: Dictionary, job_label: String, bonds: Di
 		"job": job, "name": "???" if hidden else str(profile.get("name", job_label)),
 		"job_label": job_label, "rarity": str(profile.get("rarity", "Normal")),
 		"status": status, "status_label": label, "hidden": hidden,
-		"hearts": hearts, "bond": friendship_progress(bonds, job, recruited), "story4": Story4.journal_hint(bonds, job, recruited), "story8": Story8.progress(bonds,job,recruited), "support6": Support6.journal_hint(bonds, job, recruited), "stage": str(hint.get("stage", "")), "location": str(hint.get("location", "")),
+		"hearts": hearts, "bond": friendship_progress(bonds, job, recruited), "story4": Story4.journal_hint(bonds, job, recruited), "story8": Story8.progress(bonds,job,recruited), "ultimate10": PartyBonds.ultimate10_hint(bonds,job,recruited), "support6": Support6.journal_hint(bonds, job, recruited), "stage": str(hint.get("stage", "")), "location": str(hint.get("location", "")),
 		"rumor": str(hint.get("rumor", "")), "active": active,
 		"recruited": recruited, "legacy_pending": old_pending, "detail": detail,
 		"action": action, "action_label": action_label,
@@ -284,6 +284,10 @@ static func detail_text(row: Dictionary, entries: Array) -> String:
 	if not story.is_empty():
 		text += "\nSự kiện 4 tim (QA): " + _safe(str(story["title"])) + "\n"
 		text += "Đã hoàn thành.\n" if story["status"] == "completed" else "Mang NPC này đến " + _safe(str(story["location"])) + " và trò chuyện ở nơi an toàn (bản thử nghiệm).\n"
+	var ultimate: Dictionary = row.get("ultimate10",{})
+	if not ultimate.is_empty():
+		text += "\n10 tim (QA): " + _safe(str(ultimate["title"])) + (" · đủ tim\n" if ultimate["ready"] else " · chưa đủ tim\n")
+		text += _safe(str(ultimate["description"])) + "\nCả tổ đội dùng chung 1 lượt mỗi chuyến phiêu lưu.\n"
 	var journey: Dictionary = row.get("story8",{})
 	if not journey.is_empty() and journey["status"] != "locked":
 		text += "\nHành trình 8 tim (QA): " + _safe(str(journey["title"])) + " · %d/2 chặng\n" % int(journey["step"])
