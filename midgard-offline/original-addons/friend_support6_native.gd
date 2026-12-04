@@ -164,13 +164,14 @@ func _control_after_hit(enemy: Variant, source: Variant, before: float) -> bool:
 	if not qualifies:
 		return false
 	var old := _control_snapshot(enemy)
-	if old.is_empty() or not _spend(job):
+	if old.is_empty() or float(old.get("status_time",0.0)) > 0.0 or not _spend(job):
 		return false
 	# Charge committed before invoking a native effect. If the native
 	# status is rejected or unchanged, report a failed QA, not a fake pass.
 	world.apply_status(enemy,kind,float(cfg["seconds"]))
 	control_targets[id] = float(cfg["seconds"])
-	var changed: bool = old != _control_snapshot(enemy)
+	var actual := _control_snapshot(enemy)
+	var changed: bool = old != actual and str(actual.get("status","")) == kind and float(actual.get("status_time",0.0)) > 0.0
 	print("W46_CONTROL_EFFECT ",job," changed=",changed)
 	return changed
 

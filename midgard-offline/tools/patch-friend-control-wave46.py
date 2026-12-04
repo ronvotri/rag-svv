@@ -7,7 +7,7 @@ from pathlib import Path
 import json
 import re
 
-KEYS = ("stun","slow","blind")
+KEYS = ("stun","freeze")
 IDENTIFIER = r"[A-Za-z_]\w*"
 
 def method(source,name):

@@ -17,15 +17,15 @@ const DATA := {
 	"novice":{"title":"Đứng dậy cùng nhau","description":"Khi một đồng đội ở gần Nao vừa hồi sinh bằng cơ chế gốc, Nao hồi thêm 15% HP tối đa. Không tự hồi sinh người đã gục."},
 	"doram":{"title":"Linh thú hộ vệ","description":"Lumi và Pet đang đồng hành ở gần người chơi: giảm 25% sát thương của đòn quái gây ít nhất 10% HP tối đa khi người chơi còn không quá 50% HP."},
 	"gunslinger":{"title":"Hỏa lực yểm trợ","description":"Cole bắn trúng quái thường đang ở gần đồng đội yếu máu: thử làm choáng 1,5 giây."},
-	"taekwon":{"title":"Mở đường","description":"Haneul đánh trúng quái thường khi đồng đội bị nhiều quái áp sát: thử làm chậm mục tiêu 2,5 giây."},
-	"ninja":{"title":"Nghi binh","description":"Kira đánh trúng quái thường trong lúc đồng đội yếu máu bị vây: thử gây mù 3 giây."},
+	"taekwon":{"title":"Mở đường","description":"Haneul đánh trúng quái thường khi đồng đội bị nhiều quái áp sát: thử làm choáng mục tiêu 2 giây."},
+	"ninja":{"title":"Nghi binh","description":"Kira đánh trúng quái thường trong lúc đồng đội yếu máu bị vây: thử đóng băng mục tiêu 1,5 giây."},
 }
 # Pending native verification: a status name alone is not evidence of
 # gameplay behavior. These never affect a boss, dummy, or raid target.
 const CONTROL := {
 	"gunslinger":{"kind":"stun","seconds":1.5},
-	"taekwon":{"kind":"slow","seconds":2.5},
-	"ninja":{"kind":"blind","seconds":3.0},
+	"taekwon":{"kind":"stun","seconds":2.0},
+	"ninja":{"kind":"freeze","seconds":1.5},
 }
 
 static func _record(state: Dictionary, serial: int) -> Dictionary:

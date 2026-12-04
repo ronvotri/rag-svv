@@ -12,7 +12,7 @@ class ControlContract(unittest.TestCase):
         main='func apply_status(e: Enemy, kind: String, duration: float):\n\te.set_status(kind,duration)\n'
         enemy='var status_kind = ""\nvar status_t = 0.0\nfunc set_status(kind: String, duration: float):\n\tstatus_kind = kind\n\tstatus_t = duration\nfunc tick():\n\tif status_kind == "stun":\n\t\tpass\n'
         report=mod.inspect(main,enemy)
-        self.assertEqual(report["keys"],{"stun":True,"slow":False,"blind":False})
+        self.assertEqual(report["keys"],{"stun":True,"freeze":False})
         self.assertEqual(report["state_fields"],["status_kind","status_t"])
         self.assertEqual(mod.inspect(main.replace("Enemy","Node"),enemy)["state_fields"],[])
         self.assertEqual(mod.inspect(main.replace("e.set_status","e.other"),enemy)["state_fields"],[])
