@@ -1980,7 +1980,20 @@ func _haneul_rules(native: Dictionary, classes: Dictionary) -> void:
 	var ctx := _schedule_context(stages,classes,Trial.STAGE)
 	ctx["enabled_jobs"] = [Trial.JOB]
 	ctx["monsters"] = monsters
-	_check(not Scheduler.assignments(state,profile,ctx).has(Trial.JOB),"haneul_scheduler_disabled_until_native")
+	_check(Scheduler.assignments(state,profile,ctx).get(Trial.JOB) == Trial.STAGE,"haneul_scheduler_eligible")
+	var selected := Scheduler.plan_start(profile,state,1,ctx,7,0)
+	_check(selected.get("ok",false) and selected.get("decision",{}).get("job") == Trial.JOB and selected["state"].has(Trial.KEY),"haneul_scheduler_eighth_roll_hits")
+	var missed := Scheduler.plan_start(profile,state,1,ctx,8,0)
+	_check(missed.get("ok",false) and missed.get("decision",{}).get("job") == "","haneul_scheduler_ninth_roll_misses")
+	var locked := ctx.duplicate(true)
+	locked["unlocked"] = false
+	_check(Scheduler.assignments(state,profile,locked).is_empty(),"haneul_scheduler_map_locked")
+	if selected.get("ok",false):
+		var resumed := Scheduler.plan_start(selected["profile"],selected["state"],1,ctx,99,0)
+		_check(resumed.get("status") == "existing" and Quest.same(resumed["decision"],selected["decision"]),"haneul_scheduler_resume_stable")
+		var finished := Scheduler.plan_finish(selected["profile"],selected["state"],1,Trial.STAGE,false)
+		_check(finished.get("ok",false) and finished["state"]["active_run"].is_empty(),"haneul_scheduler_abandon_closes")
+	_check(Quest.same(profile,original),"haneul_scheduler_read_only_input")
 	var token: String = Trial.DRILL_TOKEN
 	var receipt := Trial.plan(profile,state,"begin_fixture",1,Trial.STAGE,true,stages,classes,monsters)
 	if not _check(receipt.get("ok",false),"haneul_isolated_encounter"):

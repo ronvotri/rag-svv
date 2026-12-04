@@ -66,6 +66,8 @@ PHASES = tuple(('ult'+job+'_start', ULTIMATE_FLAGS+['--ultimate-job='+job]) for 
     ('colemanaged_resume', ['--cole-native-qa', '--friend-schedule-qa', '--cole-managed-fixture', '--cole-resume-qa']),
     ('haneul_suspend', ['--haneul-native-qa', '--haneul-direct-map-fixture']),
     ('haneul_resume', ['--haneul-native-qa', '--haneul-direct-map-fixture', '--haneul-resume-qa']),
+    ('haneulmanaged_suspend', ['--haneul-native-qa', '--friend-schedule-qa', '--haneul-managed-fixture']),
+    ('haneulmanaged_resume', ['--haneul-native-qa', '--friend-schedule-qa', '--haneul-managed-fixture', '--haneul-resume-qa']),
     ('kira_suspend', ['--kira-native-qa', '--kira-direct-map-fixture']),
     ('kira_resume', ['--kira-native-qa', '--kira-direct-map-fixture', '--kira-resume-qa']),
     ('kiramanaged_suspend', ['--kira-native-qa', '--friend-schedule-qa', '--kira-managed-fixture']),
@@ -96,7 +98,7 @@ QA_GROUPS = {
     'orc-gate': ('orclocked',),
     'riku': ('riku', 'rikumanaged'),
     'cole': ('cole', 'colemanaged'),
-    'haneul': ('haneul',),
+    'haneul': ('haneul','haneulmanaged'),
     'kira': ('kira', 'kiramanaged'),
 }
 
@@ -373,6 +375,10 @@ REQUIRED_MARKERS = {
         'haneul_native_final_report',
         'haneul_native_completion_persistent',
         'haneul_native_completed_snapshot',
+        'haneul_managed_native_selection',
+        'haneul_managed_save_bound_choice',
+        'haneul_managed_same_decision_resume',
+        'haneul_managed_completed_snapshot',
     ),
     'kira': (
         'kira_native_composed_sprite',
@@ -602,7 +608,7 @@ def main(argv=None):
                     scene = "friend_riku_native_probe"
                 if phase.startswith(("cole_", "colemanaged_")):
                     scene = "friend_cole_native_probe"
-                if phase.startswith("haneul_"):
+                if phase.startswith(("haneul_", "haneulmanaged_")):
                     scene = "friend_haneul_native_probe"
                 if phase.startswith(("kira_", "kiramanaged_")):
                     scene = "friend_kira_native_probe"

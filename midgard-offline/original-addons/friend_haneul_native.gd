@@ -32,6 +32,7 @@ var panel: PanelContainer
 var prompt: Label
 var action: Button
 var direct_fixture := false
+var managed_schedule := false
 var resumed_cancelled := false
 
 func _ready() -> void:
@@ -56,14 +57,18 @@ func _ready() -> void:
 	add_child(panel)
 	panel.hide()
 
+func _scheduler_scope() -> bool:
+	var args := OS.get_cmdline_user_args()
+	return args.has("--friend-encounter-qa") and args.has("--friend-schedule-qa")
+
 func _isolated() -> bool:
 	var args := OS.get_cmdline_user_args()
-	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--friend-encounter-qa") and args.has("--haneul-native-qa") and args.has("--haneul-direct-map-fixture") and not args.has("--friend-schedule-qa")
+	return Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--friend-encounter-qa") and (_scheduler_scope() or (args.has("--haneul-native-qa") and args.has("--haneul-direct-map-fixture")))
 
 func _allowed(w: World) -> bool:
 	if not _isolated() or not is_instance_valid(w) or not w.running or w.training or w.festival_mode or w.showcase or w.tower_start != 0 or w.raid.active() or w.morroc.active() or w.net.mode != "" or w.net.eos() != null or w.cloud._enabled() or w.map == null or not is_instance_valid(w.player):
 		return false
-	return stage == Trial.STAGE and str(w.stage_id) == stage and str(w.map.map_name) == str(GameData.STAGES[stage].map) and w.is_stage_exported(stage) and (w.is_stage_unlocked(stage) or direct_fixture)
+	return stage == Trial.STAGE and str(w.stage_id) == stage and str(w.map.map_name) == str(GameData.STAGES[stage].map) and w.is_stage_exported(stage) and (w.is_stage_unlocked(stage) or (direct_fixture and not managed_schedule and OS.get_cmdline_user_args().has("--haneul-direct-map-fixture")))
 
 func clear_guard() -> void:
 	if is_instance_valid(guest):
@@ -140,9 +145,12 @@ func _abort(message: String) -> bool:
 		return false
 	return _fail(message)
 
-func begin(w: World, run_serial: int, fixture: bool = false) -> bool:
+func begin(w: World, run_serial: int, fixture: bool = false, scheduled: bool = false) -> bool:
 	if phase != "idle" or not _isolated() or not is_instance_valid(w) or not Trial.native_contract(GameData.STAGES,GameData.CLASSES,GameData.MONSTERS):
 		return false
+	if scheduled != _scheduler_scope() or (scheduled and fixture):
+		return false
+	managed_schedule = scheduled
 	world = w
 	direct_fixture = fixture
 	stage = str(w.stage_id)
@@ -176,7 +184,12 @@ func begin(w: World, run_serial: int, fixture: bool = false) -> bool:
 	label.position = Vector3(0, 1.5, 0)
 	npc.add_child(label)
 	roster = w.coop_classes.duplicate()
-	if not _settle("begin_fixture"):
+	if managed_schedule:
+		var active: Dictionary = state.get("active_run",{})
+		if not Trial.active(state,serial,stage,false) or active.get("scheduler_version") != 1 or active.get("rescued") == true:
+			npc.queue_free()
+			return _fail("invalid_scheduled_choice")
+	elif not _settle("begin_fixture"):
 		npc.queue_free()
 		return false
 	phase = "waiting"
@@ -382,7 +395,10 @@ func _spawn_guest(hero_record: Dictionary) -> bool:
 	return true
 
 func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> bool:
-	if phase != "idle" or not _isolated() or not is_instance_valid(w) or snapshot.has("svv_w45_schedule") or not Trial.native_contract(GameData.STAGES,GameData.CLASSES,GameData.MONSTERS):
+	if phase != "idle" or not _isolated() or not is_instance_valid(w) or not Trial.native_contract(GameData.STAGES,GameData.CLASSES,GameData.MONSTERS):
+		return false
+	managed_schedule = _scheduler_scope()
+	if managed_schedule != snapshot.has("svv_w45_schedule") or (managed_schedule and fixture):
 		return false
 	world = w
 	direct_fixture = fixture

@@ -28,6 +28,7 @@ ADDON_FILES = (
     "friend_nao_native", "friend_nao_quest", "friend_alden_native", "friend_alden_quest",
     "friend_mino_native", "friend_mino_quest", "friend_riku_native", "friend_riku_quest",
     "friend_cole_native", "friend_cole_quest", "friend_kira_native", "friend_kira_quest",
+    "friend_haneul_native", "friend_haneul_quest",
     "friend_party_bond_native", "friend_story4_native", "friend_support6_native",
 )
 CORE_FILES = ("scripts/core/main.gd", "scripts/core/player.gd",

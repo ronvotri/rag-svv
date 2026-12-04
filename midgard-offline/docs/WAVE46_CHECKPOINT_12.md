@@ -1,0 +1,7 @@
+# W46-12 — Managed Haneul recruitment
+## Verified W46-11
+Integrated native playtest #1 47270843901 PASS: encounter and Party decision lifecycles, shared save snapshots, ultimate heal, controlled victory and journal; full party means no actual guest in this smoke. Story8 #4 47270843686 PASS, including locked progress, native prerequisite seeded only in disposable profile, both legs, keepsake, disk and replay. Guard8 real HP debit PASS. Journal #13 1215/1215; Party #13 and ultimate #3 PASS.
+## Haneul
+Integrate existing martial trial into managed scheduler: Rare base 8%, usual map/rarity pity, turtle stage unlocked/exported, native class, ordinary Heater and sprite checks. Reuse three timed dodges, marked Heater combat, mentor report and 2-heart recruitment. Durable decision and guest snapshot restored without reroll, unfinished pulse cancelled on resume; scheduler clears pulse on abort. Journal advertises encounter only with native contract.
+QA adds isolated managed selection and prerequisite stage fixture, direct path regression, actual ring and Heater combat, both snapshots and report after process restart. Deterministic rolls only named fixture flags. New playtest scope includes Haneul.
+Remaining: native managed QA, concurrent active guest + Party receipt state synchronization, natural outgoing source attribution, Web export integration/device acceptance. No release, production save changes, romance or new quest design.

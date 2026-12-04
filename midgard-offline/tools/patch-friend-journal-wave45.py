@@ -29,7 +29,8 @@ def transform(source):
                           'const JournalCargo = preload("res://addons/svv_offline/friend_mino_quest.gd")\n'
                           'const JournalRelic = preload("res://addons/svv_offline/friend_riku_quest.gd")\n'
                           'const JournalBounty = preload("res://addons/svv_offline/friend_cole_quest.gd")\n'
-                          'const JournalIntel = preload("res://addons/svv_offline/friend_kira_quest.gd")\n')
+                          'const JournalIntel = preload("res://addons/svv_offline/friend_kira_quest.gd")\n'
+                          'const JournalTrial = preload("res://addons/svv_offline/friend_haneul_quest.gd")\n')
     source = replace_once(source, 'title.text = "Bằng hữu Midgard"', 'title.text = "Sổ tay Bạn bè"')
     source = replace_once(source, 'roster_heading.text = "Cư dân Midgard · chọn NPC để xem nhiệm vụ"',
                           'roster_heading.text = "Cư dân Midgard · nơi gặp và tình bạn"')
@@ -169,6 +170,8 @@ func _journal_rows() -> Array[Dictionary]:
 			enabled.append("gunslinger")
 		if JournalIntel.native_contract(GameData.STAGES,GameData.CLASSES,GameData.MONSTERS) and not SVVCompanionTown._first_original_sprite("ninja").is_empty():
 			enabled.append("ninja")
+		if JournalTrial.native_contract(GameData.STAGES,GameData.CLASSES,GameData.MONSTERS) and not SVVCompanionTown._first_original_sprite("taekwon").is_empty():
+			enabled.append("taekwon")
 	var rows: Array[Dictionary] = []
 	available_ids = Journal.roster_ids(GameData.CLASSES, FRIEND_PROFILES, unlocked, quests)
 	for job in available_ids:

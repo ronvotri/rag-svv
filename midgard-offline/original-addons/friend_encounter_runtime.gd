@@ -26,6 +26,8 @@ const Bounty = preload("friend_cole_quest.gd")
 const ColeNative = preload("friend_cole_native.gd")
 const Intel = preload("friend_kira_quest.gd")
 const KiraNative = preload("friend_kira_native.gd")
+const Trial = preload("friend_haneul_quest.gd")
+const HaneulNative = preload("friend_haneul_native.gd")
 const SNAPSHOT_KEY := "svv_w45_schedule"
 var world: World
 var armed := false
@@ -74,6 +76,8 @@ func _context(serial: int) -> Dictionary:
 		enabled.append(Bounty.JOB)
 	if Intel.native_contract(GameData.STAGES, GameData.CLASSES, GameData.MONSTERS) and not SVVCompanionTown._first_original_sprite(Intel.JOB).is_empty():
 		enabled.append(Intel.JOB)
+	if Trial.native_contract(GameData.STAGES,GameData.CLASSES,GameData.MONSTERS) and not SVVCompanionTown._first_original_sprite(Trial.JOB).is_empty():
+		enabled.append(Trial.JOB)
 	return {"stage":str(world.stage_id), "ordinary":_ordinary(), "online":false, "unlocked":world.is_stage_unlocked(str(world.stage_id)), "exported":world.is_stage_exported(str(world.stage_id)), "hero_count":world.heroes.size(), "companion_jobs":companions, "stages":GameData.STAGES, "classes":GameData.CLASSES, "monsters":GameData.MONSTERS, "enabled_jobs":enabled, "run_serial":serial, "pet_evidence":LumiPet.evidence(world, serial)}
 
 func _state() -> Dictionary:
@@ -134,7 +138,7 @@ func _start_decision() -> void:
 	world.set_meta("svv_w45_run_serial", serial)
 	if resumed:
 		var guest_count := 0
-		var owners := {MiraNative.SNAPSHOT_KEY:"acolyte", Hunt.SNAPSHOT_KEY:"archer", Research.SNAPSHOT_KEY:"mage", Rescue.SNAPSHOT_KEY:"doram", Escort.SNAPSHOT_KEY:"novice", Defense.SNAPSHOT_KEY:"swordsman", Cargo.SNAPSHOT_KEY:"merchant", Relic.SNAPSHOT_KEY:"thief", Bounty.SNAPSHOT_KEY:Bounty.JOB, Intel.SNAPSHOT_KEY:Intel.JOB}
+		var owners := {MiraNative.SNAPSHOT_KEY:"acolyte", Hunt.SNAPSHOT_KEY:"archer", Research.SNAPSHOT_KEY:"mage", Rescue.SNAPSHOT_KEY:"doram", Escort.SNAPSHOT_KEY:"novice", Defense.SNAPSHOT_KEY:"swordsman", Cargo.SNAPSHOT_KEY:"merchant", Relic.SNAPSHOT_KEY:"thief", Bounty.SNAPSHOT_KEY:Bounty.JOB, Intel.SNAPSHOT_KEY:Intel.JOB, Trial.SNAPSHOT_KEY:Trial.JOB}
 		for key in owners:
 			if snapshot.has(key):
 				guest_count += 1
@@ -201,6 +205,12 @@ func _start_decision() -> void:
 		if not bool(adapter.call("restore_guest", world, snapshot)):
 			_stop("kira_restore_failed")
 		return
+	if resumed and snapshot.has(Trial.SNAPSHOT_KEY) and decision["job"] == Trial.JOB:
+		adapter = HaneulNative.new()
+		add_child(adapter)
+		if not bool(adapter.call("restore_guest",world,snapshot,false)):
+			_stop("haneul_restore_failed")
+		return
 	if status == "closed" or str(decision["job"]).is_empty():
 		return
 	# An old snapshot that lacks a committed guest must not recreate a
@@ -258,6 +268,12 @@ func _start_decision() -> void:
 		add_child(adapter)
 		if not bool(adapter.call("begin", world, serial, true)):
 			_stop("kira_spawn_failed")
+
+	elif decision["job"] == Trial.JOB:
+		adapter = HaneulNative.new()
+		add_child(adapter)
+		if not bool(adapter.call("begin",world,serial,false,true)):
+			_stop("haneul_spawn_failed")
 
 func snapshot_decision() -> Dictionary:
 	if not _scope() or decision.is_empty():

@@ -15,7 +15,8 @@ const Cargo = preload("friend_mino_quest.gd")
 const Relic = preload("friend_riku_quest.gd")
 const Bounty = preload("friend_cole_quest.gd")
 const Intel = preload("friend_kira_quest.gd")
-const IMPLEMENTED := ["acolyte", "archer", "mage", "doram", "novice", "swordsman", "merchant", "thief", "gunslinger", "ninja"]
+const Trial = preload("friend_haneul_quest.gd")
+const IMPLEMENTED := ["acolyte", "archer", "mage", "doram", "novice", "swordsman", "merchant", "thief", "gunslinger", "ninja", "taekwon"]
 const OLD_QUESTS := "svv_friend_quests"
 
 static func _state(profile: Dictionary) -> Dictionary:
@@ -121,6 +122,12 @@ static func assignments(state: Dictionary, profile: Dictionary, context: Diction
 			if not monsters is Dictionary or not Bounty.native_contract(context["stages"], classes, monsters) or bounty.is_empty() or bounty["delivered"] or (row.get("status") == "quest" and not state.has(Bounty.KEY)):
 				continue
 			result[job] = Bounty.STAGE
+		elif job == Trial.JOB:
+			var monsters: Variant = context.get("monsters", {})
+			var martial := Trial.record(state)
+			if not monsters is Dictionary or not Trial.native_contract(context["stages"],classes,monsters) or martial.is_empty() or martial["delivered"] or (row.get("status") == "quest" and not state.has(Trial.KEY)):
+				continue
+			result[job] = Trial.STAGE
 		elif job == Intel.JOB:
 			var monsters: Variant = context.get("monsters", {})
 			var intelligence := Intel.record(state)
@@ -224,6 +231,11 @@ static func plan_start(profile: Dictionary, expected: Dictionary, serial: int, c
 		if bounty.is_empty() or bounty["delivered"]:
 			return Mira.reject("invalid_bounty")
 		state[Bounty.KEY] = bounty
+	elif job == Trial.JOB:
+		var martial := Trial.record(state)
+		if martial.is_empty() or martial["delivered"] or not martial["pulse_id"].is_empty():
+			return Mira.reject("invalid_martial")
+		state[Trial.KEY] = martial
 	elif job == Intel.JOB:
 		var intelligence := Intel.record(state)
 		if intelligence.is_empty() or intelligence["delivered"]:
@@ -255,6 +267,8 @@ static func plan_finish(profile: Dictionary, expected: Dictionary, serial: int, 
 		finished = Relic.finish_attempt(state,serial,stage,verified_clear)
 	elif job == Bounty.JOB:
 		finished = Bounty.finish_attempt(state, serial, stage, verified_clear)
+	elif job == Trial.JOB:
+		finished = Trial.finish_attempt(state, serial, stage, verified_clear)
 	elif job == Intel.JOB:
 		finished = Intel.finish_attempt(state, serial, stage, verified_clear)
 	else:
@@ -312,6 +326,9 @@ static func settle_start(save: Node, expected: Dictionary, serial: int, context:
 		roll = 0
 		pick = 0
 	if args.has("--kira-managed-fixture") and args.has("--kira-native-qa") and args.has("--friend-encounter-qa") and context.get("stage") == Intel.STAGE and assignments(expected, before, context).has(Intel.JOB):
+		roll = 0
+		pick = 0
+	if args.has("--haneul-managed-fixture") and args.has("--haneul-native-qa") and args.has("--friend-encounter-qa") and context.get("stage") == Trial.STAGE and assignments(expected,before,context).has(Trial.JOB):
 		roll = 0
 		pick = 0
 	return _commit(save, plan_start(before, expected, serial, context, roll, pick), before)

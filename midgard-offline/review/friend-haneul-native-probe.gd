@@ -86,9 +86,23 @@ func _fight(w: World, encounter) -> bool:
 	print("W45_NATIVE_QA HANEUL_SPAR ",JSON.stringify({"phase":encounter.phase,"objective":Trial.objective(encounter.state),"reason":encounter.reason}))
 	return encounter.phase == "martial" and Trial.objective(encounter.state) == "report" and not is_instance_valid(encounter.foe)
 
+func _managed_adapter(w: World, expected: String) -> Haneul:
+	var deadline := Time.get_ticks_msec()+15000
+	while Time.get_ticks_msec()<deadline:
+		for child in w.get_children():
+			if not child.has_method("snapshot_decision") or not child.has_method("_start_decision"):
+				continue
+			var adapter: Variant = child.get("adapter")
+			var decision: Dictionary = child.get("decision")
+			if is_instance_valid(adapter) and adapter is Haneul and adapter.phase == expected and adapter.managed_schedule and decision.get("job") == Trial.JOB:
+				return adapter
+		await get_tree().process_frame
+	return null
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if not _check(Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--haneul-native-qa") and args.has("--haneul-direct-map-fixture"),"haneul_native_isolated"):
+	var managed := args.has("--haneul-managed-fixture") and args.has("--friend-schedule-qa") and not args.has("--haneul-direct-map-fixture")
+	if not _check(Save._name == "profile_offline_test" and args.has("--offline-test") and args.has("--haneul-native-qa") and (managed or args.has("--haneul-direct-map-fixture")),"haneul_native_isolated"):
 		_finish()
 		return
 	if not _check(Trial.native_contract(GameData.STAGES,GameData.CLASSES,GameData.MONSTERS),"haneul_native_actual_contract"):
@@ -101,8 +115,10 @@ func _run() -> void:
 	get_tree().root.add_child(w)
 	await _wait(0.8)
 	w.menus.auto_pick = true
-	var encounter = Haneul.new()
-	add_child(encounter)
+	var encounter: Haneul
+	if not managed:
+		encounter = Haneul.new()
+		add_child(encounter)
 	if args.has("--haneul-resume-qa"):
 		var row: Dictionary = Trial.record(state)
 		if not _check(RunSave.exists() and row.dodges == 1 and row.attempt == 3 and not row.pulse_id.is_empty(),"haneul_native_restart_disk"):
@@ -118,11 +134,19 @@ func _run() -> void:
 		w.menus.close()
 		get_tree().paused = false
 		w.autopilot = false
-		var wrong: Dictionary = snapshot.duplicate(true)
-		wrong[Trial.SNAPSHOT_KEY]["martial"]["pulse_id"] = "999"
-		_check(not encounter.restore_guest(w,wrong,true) and w.heroes.size() == 1,"haneul_native_wrong_pulse_snapshot_rejected")
-		if not _check(encounter.restore_guest(w,snapshot,true) and encounter.resumed_cancelled and Trial.record(encounter.state).dodges == 1 and Trial.record(encounter.state).attempt == 3 and Trial.record(encounter.state).pulse_id.is_empty() and not encounter.reaction.valid and is_instance_valid(encounter.ring) and not is_instance_valid(encounter.foe) and Trial.snapshot_matches(encounter.state,RunSave.info(),Trial.STAGE),"haneul_native_restore_cancels_pulse"):
-			print("W45_NATIVE_QA REASON ",encounter.reason)
+		var restored := false
+		if managed:
+			encounter = await _managed_adapter(w,"martial")
+			restored = is_instance_valid(encounter) and Quest.same(RunSave.info().get("svv_w45_schedule",{}),snapshot.get("svv_w45_schedule",{}))
+			_check(restored,"haneul_managed_same_decision_resume")
+		else:
+			var wrong: Dictionary = snapshot.duplicate(true)
+			wrong[Trial.SNAPSHOT_KEY]["martial"]["pulse_id"] = "999"
+			_check(not encounter.restore_guest(w,wrong,true) and w.heroes.size() == 1,"haneul_native_wrong_pulse_snapshot_rejected")
+			restored = encounter.restore_guest(w,snapshot,true)
+		if not _check(restored and encounter.resumed_cancelled and Trial.record(encounter.state).dodges == 1 and Trial.record(encounter.state).attempt == 3 and Trial.record(encounter.state).pulse_id.is_empty() and not encounter.reaction.valid and is_instance_valid(encounter.ring) and not is_instance_valid(encounter.foe) and Trial.snapshot_matches(encounter.state,RunSave.info(),Trial.STAGE),"haneul_native_restore_cancels_pulse"):
+			if is_instance_valid(encounter):
+				print("W45_NATIVE_QA REASON ",encounter.reason)
 			_finish()
 			return
 		var saved: Dictionary = snapshot[Trial.SNAPSHOT_KEY]["hero"]
@@ -152,6 +176,8 @@ func _run() -> void:
 		Save.load_profile()
 		_check(Trial.record(Save.setting(Quest.KEY,{})).get("delivered",false) and Save.setting(Quest.LEGACY_FRIENDS,[]).count(Trial.JOB) == 1 and Bonds.hearts(encounter.state,Trial.JOB) == 2 and Save.setting("svv_offline_party",[]).is_empty(),"haneul_native_completion_persistent")
 		_check(RunSave.save(w) and Trial.snapshot_matches(encounter.state,RunSave.info(),Trial.STAGE),"haneul_native_completed_snapshot")
+		if managed:
+			_check(Quest.same(RunSave.info().get("svv_w45_schedule",{}),snapshot.get("svv_w45_schedule",{})),"haneul_managed_completed_snapshot")
 	else:
 		if not _check(not RunSave.exists() and state["active_run"].is_empty(),"haneul_native_fresh_profile"):
 			_finish()
@@ -161,6 +187,16 @@ func _run() -> void:
 		w.coop_classes.clear()
 		w.training = false
 		w.festival_mode = false
+		if managed and not w.is_stage_unlocked(Trial.STAGE):
+			var prerequisite: Variant = GameData.STAGES[Trial.STAGE].get("unlock","")
+			if not _check(prerequisite is String and GameData.STAGES.has(prerequisite) and prerequisite != Trial.STAGE,"haneul_managed_unlock_fixture_contract"):
+				_finish()
+				return
+			Save.clear_stage(str(prerequisite))
+			Save.flush()
+		if managed and not _check(w.is_stage_unlocked(Trial.STAGE),"haneul_managed_unlocked_native"):
+			_finish()
+			return
 		w.set_stage(Trial.STAGE)
 		w.start_run("mage")
 		var deadline: int = Time.get_ticks_msec() + 25000
@@ -171,8 +207,16 @@ func _run() -> void:
 			_finish()
 			return
 		print("W45_NATIVE_QA HANEUL_MAP ",JSON.stringify({"native_unlocked":w.is_stage_unlocked(Trial.STAGE),"fixture":true}))
-		if not _check(encounter.begin(w,1,true) and is_instance_valid(encounter.npc) and encounter.npc.sprite is Sprite3D and encounter.npc.sprite.texture != null,"haneul_native_composed_sprite"):
-			print("W45_NATIVE_QA REASON ",encounter.reason)
+		var started := false
+		if managed:
+			encounter = await _managed_adapter(w,"waiting")
+			started = is_instance_valid(encounter)
+			_check(started and w.heroes.size() == 1 and Bonds.hearts(encounter.state,Trial.JOB) == 0,"haneul_managed_native_selection")
+		else:
+			started = encounter.begin(w,1,true)
+		if not _check(started and is_instance_valid(encounter.npc) and encounter.npc.sprite is Sprite3D and encounter.npc.sprite.texture != null,"haneul_native_composed_sprite"):
+			if is_instance_valid(encounter):
+				print("W45_NATIVE_QA REASON ",encounter.reason)
 			_finish()
 			return
 		encounter.interact()
@@ -200,5 +244,7 @@ func _run() -> void:
 		if _check(RunSave.save(w),"haneul_native_suspend_active_pulse"):
 			var snapshot: Dictionary = RunSave.info()
 			_check(Trial.snapshot_matches(encounter.state,snapshot,Trial.STAGE) and snapshot.get("offline_party",[]).is_empty() and not Trial.record(encounter.state).pulse_id.is_empty(),"haneul_native_separate_snapshot")
+			if managed:
+				_check(snapshot.get("svv_w45_schedule",{}).get("job") == Trial.JOB and int(snapshot.get("svv_w45_schedule",{}).get("serial",0)) == encounter.serial,"haneul_managed_save_bound_choice")
 		Save.flush()
 	_finish()
