@@ -177,6 +177,7 @@ func _run() -> void:
 	_test_recovery6(native, assignments, profiles)
 	_test_control6(native, assignments, profiles)
 	_test_story8(native, assignments, profiles)
+	_test_guard8(native, assignments, profiles)
 	_test_elowen()
 	_test_scheduler(native, classes)
 	_eira_rules(native, classes)
@@ -2577,3 +2578,26 @@ func _test_story8(native: Dictionary, assignments: Dictionary, profiles: Diction
 		_check(not PartyBonds.plan_finish(done["profile"],done["state"],5,maps[1],jobs,true).get("ok",false),"w46_story8_replay_" + job)
 		var row := Journal.entry(job,profiles[job],job,done["state"],assignments,jobs,jobs,{},{},[])
 		_check(Journal.detail_text(row,[row]).contains(data["keepsake"]) and done["profile"]["zeny"] == 17 and Bonds.profile(done["state"],job)["relationship"] == "platonic","w46_story8_journal_immutable_" + job)
+
+func _test_guard8(native: Dictionary, assignments: Dictionary, profiles: Dictionary) -> void:
+	var jobs := ["acolyte","archer","swordsman"]
+	var state := Bonds.migrate({},jobs)
+	state["friends"]["acolyte"]["points"] = 80
+	state["friends"]["archer"]["points"] = 100
+	state["friends"]["swordsman"]["points"] = 79
+	var p := {"settings":{"svv_offline_friends":jobs,Quest.KEY:state}}
+	var start := PartyBonds.plan_start(p,state,1,"prontera",jobs,native,true)
+	if not _check(start.get("ok",false),"w46_guard8_run"):
+		return
+	state = start["state"]
+	var copy := state.duplicate(true)
+	_check(PartyBonds.guard8_count(state,1,jobs) == 2,"w46_guard8_threshold")
+	_check(PartyBonds.guard8_count(state,1,["acolyte"]) == 1 and PartyBonds.guard8_count(state,1,[]) == 0,"w46_guard8_live_party")
+	_check(PartyBonds.guard8_count(state,2,jobs) == 0 and PartyBonds.guard8_count(state,1,["acolyte","acolyte"]) == 0,"w46_guard8_stale_duplicate")
+	_check(PartyBonds.guard8_damage(100.0,1) == 95.0 and PartyBonds.guard8_damage(100.0,2) == 90.0 and PartyBonds.guard8_damage(100.0,3) == 85.0,"w46_guard8_math")
+	_check(PartyBonds.guard8_damage(1,3) == 1 and PartyBonds.guard8_damage(0.0,3) == 0.0 and PartyBonds.guard8_damage(100.0,4) == 100.0,"w46_guard8_limits")
+	_check(Quest.same(copy,state),"w46_guard8_read_only")
+	var row := Journal.entry("acolyte",profiles["acolyte"],"acolyte",state,assignments,jobs,jobs,{},{},[])
+	_check(row["bond"]["guard8_ready"] and Journal.detail_text(row,[row]).contains("Bảo hộ Tri kỷ (QA)"),"w46_guard8_journal")
+	state["friends"]["swordsman"]["points"] = 80
+	_check(PartyBonds.guard8_count(state,1,jobs) == 3,"w46_guard8_three")

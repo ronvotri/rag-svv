@@ -3,6 +3,7 @@ extends Node
 ## Only active in disposable offline QA. No arbitrary enemy HP edits.
 const Rules = preload("friend_support6.gd")
 const Quest = preload("friend_mira_quest.gd")
+const Party = preload("friend_party_bonds.gd")
 var world: World
 var runtime: Node
 var cooldowns: Dictionary = {}
@@ -14,6 +15,9 @@ var weak_mark: WeakRef
 var weak_seconds := 0.0
 var weak_label: Label3D
 var last_defense := ""
+var last_guard8 := 0
+var last_debit_base := 0.0
+var last_debit_result := 0.0
 var recovery_elapsed := 0.0
 var supply_hold := 0.0
 var observed_downed: Dictionary = {}
@@ -192,10 +196,35 @@ func bonus_damage(enemy: Variant, source: Variant, base: Variant) -> Variant:
 
 # Called only at a verified native damage-debit anchor. This does not
 # restore HP after death, modify movement, replace native dodge RNG or stack.
+func _guard8_count(target: Variant) -> int:
+	if not OS.get_cmdline_user_args().has("--friend-bond8-qa") or target != world.player:
+		return 0
+	var roster: Dictionary = runtime.call("_roster")
+	if roster.is_empty():
+		return 0
+	var jobs: Array = []
+	for hero in world.heroes:
+		var job := _job(hero)
+		if not job.is_empty() and roster["jobs"].has(job):
+			jobs.append(job)
+	return Party.guard8_count(runtime.call("_state"),_serial(),jobs)
+
+func _debit_result(value: Variant) -> Variant:
+	last_debit_result = float(value)
+	return value
+
 func incoming_damage(target: Variant, attacker: Variant, base: Variant) -> Variant:
 	last_defense = ""
-	if not OS.get_cmdline_user_args().has("--friend-defense6-qa") or not _allowed() or not _living(target) or not _valid_enemy(attacker) or not (base is int or base is float):
+	last_guard8 = 0
+	last_debit_base = 0.0
+	last_debit_result = 0.0
+	if not _allowed() or not _living(target) or not _valid_enemy(attacker) or not (base is int or base is float) or not is_finite(float(base)) or float(base) <= 0.0:
 		return base
+	last_debit_base = float(base)
+	last_guard8 = _guard8_count(target)
+	var passive: Variant = Party.guard8_damage(base,last_guard8)
+	if not OS.get_cmdline_user_args().has("--friend-defense6-qa"):
+		return _debit_result(passive)
 	var candidates: Array = []
 	for hero in world.heroes:
 		var job := _job(hero)
@@ -206,23 +235,23 @@ func incoming_damage(target: Variant, attacker: Variant, base: Variant) -> Varia
 			candidates.append(job)
 	var weakened: bool = weak_mark != null and weak_seconds > 0.0 and weak_mark.get_ref() == attacker
 	var pet_guard: bool = target == world.player and _pet_near()
-	# A failed save must not grant an effect. If a rounded result would be
-	# unchanged, try the next available non-stacking effect instead.
+	# Choose the stronger active/passive result, never multiply reductions.
+	# A charge is not spent for an effect weaker than the passive guard.
 	while not candidates.is_empty():
 		var job := Rules.defensive_choice(target.hp,target.max_hp,float(base),candidates,weakened,pet_guard)
 		if job.is_empty():
-			return base
+			break
 		var reduced: Variant = Rules.reduced_damage(base,job)
-		if reduced == base:
+		if float(reduced) >= float(passive):
 			candidates.erase(job)
 			continue
 		if not _spend(job):
-			return base
+			break
 		last_defense = job
 		if job == "mage":
 			_clear_weak()
-		return reduced
-	return base
+		return _debit_result(reduced)
+	return _debit_result(passive)
 
 # Same live ownership / appearance checks as W45 Pet.evidence, without
 # imposing that quest's Payon-only stage. The follower is not a combatant.

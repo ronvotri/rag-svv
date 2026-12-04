@@ -3,6 +3,7 @@ extends Node
 ## end-run method, not represented as a naturally won combat session.
 const Party = preload("res://addons/svv_offline/friend_party_bonds.gd")
 const Story = preload("res://addons/svv_offline/friend_story4.gd")
+const Story8 = preload("res://addons/svv_offline/friend_story8.gd")
 const Support6 = preload("res://addons/svv_offline/friend_support6.gd")
 const Bonds = preload("res://addons/svv_offline/friend_bonds.gd")
 const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
@@ -45,6 +46,12 @@ func _runtime(w: World) -> Node:
 func _run() -> void:
 	if not _check(Save._name == "profile_offline_test", "w46_disposable_profile"):
 		_finish()
+		return
+	if OS.get_cmdline_user_args().has("--friend-story8-qa"):
+		await _story8_run()
+		return
+	if OS.get_cmdline_user_args().has("--friend-bond8-qa"):
+		await _guard8_run()
 		return
 	if OS.get_cmdline_user_args().has("--friend-control6-qa"):
 		await _control_run()
@@ -360,14 +367,14 @@ func _defense_run() -> void:
 	_check(Support6.spent(_state(),1,"thief") == 1 and Support6.spent(_state(),1,"swordsman") == 1 and Support6.spent(_state(),1,"mage") == 1,"w46_defense_native_disk")
 	_finish()
 
-func _recovery_world(jobs: Array) -> World:
+func _recovery_world(jobs: Array, points: int = 60) -> World:
 	Save.set_setting("privacy_seen",true)
 	Save.set_setting("onboarded",true)
 	Save.set_setting(Quest.LEGACY_FRIENDS,jobs)
 	Save.set_setting("svv_offline_party",jobs)
 	var s := _state()
 	for job in jobs:
-		s["friends"][job]["points"] = 60
+		s["friends"][job]["points"] = points
 	Save.set_setting(Quest.KEY,s)
 	Save.flush()
 	var w: World = load("res://scenes/main.tscn").instantiate() as World
@@ -520,4 +527,145 @@ func _control_run() -> void:
 	Save.flush()
 	Save.load_profile()
 	_check(Support6.spent(_state(),1,"gunslinger") == 1 and Support6.spent(_state(),1,"taekwon") == 1 and Support6.spent(_state(),1,"ninja") == 1,"w46_control_native_disk")
+	_finish()
+
+func _story8_run() -> void:
+	var jobs := ["acolyte"]
+	var resume := OS.get_cmdline_user_args().has("--party-bond-resume-qa")
+	if not resume:
+		Save.set_setting("privacy_seen",true)
+		Save.set_setting("onboarded",true)
+		Save.set_setting(Quest.LEGACY_FRIENDS,jobs)
+		Save.set_setting("svv_offline_party",jobs)
+		var seeded := _state()
+		seeded["friends"]["acolyte"]["points"] = 80
+		seeded["friends"]["acolyte"]["story_awards"] = {Story.event_id("acolyte"):true}
+		Save.set_setting(Quest.KEY,seeded)
+		Save.flush()
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await _wait(0.8)
+	w.menus.auto_pick = true
+	if resume:
+		if not _check(RunSave.resume(w),"w46_story8_native_resume"):
+			_finish()
+			return
+		w.menus.close()
+		get_tree().paused = false
+	else:
+		w.enter_town("mage")
+		await _wait(0.5)
+		w.menus.auto_pick = true
+		w.coop_classes.assign(jobs)
+		w.training = false
+		w.festival_mode = false
+		w.set_stage("prontera")
+		w.start_run("mage")
+	var rt := await _runtime(w)
+	if not _check(is_instance_valid(rt) and rt.get("status") == ("existing" if resume else "new"),"w46_story8_native_restored" if resume else "w46_story8_native_start"):
+		_finish()
+		return
+	var decision: Dictionary = rt.get("decision")
+	_check(decision.get("story8",{}) == {"acolyte":0} and Quest.same(rt.call("snapshot_decision"),decision),"w46_story8_native_snapshot")
+	_check(Story8.progress(_state(),"acolyte",true).get("step") == 0,"w46_story8_native_no_early")
+	if not resume:
+		_check(RunSave.save(w) and Quest.same(RunSave.info().get("svv_w46_party_bond",{}),decision),"w46_story8_native_suspend")
+		Save.flush()
+		_finish()
+		return
+	w.call("_end_run",true)
+	await _wait(0.4)
+	var model := Story8.progress(_state(),"acolyte",true)
+	_check(model.get("step") == 1 and model.get("stage") == "pay_cave" and int(Bonds.profile(_state(),"acolyte")["points"]) == 87,"w46_story8_native_first_clear")
+	w.enter_town("mage")
+	await _wait(0.5)
+	w.menus.auto_pick = true
+	w.coop_classes.assign(jobs)
+	w.training = false
+	w.festival_mode = false
+	if not _check(w.is_stage_unlocked("pay_cave"),"w46_story8_native_second_map_unlocked"):
+		_finish()
+		return
+	w.set_stage("pay_cave")
+	w.start_run("mage")
+	rt = await _runtime(w)
+	if not _check(is_instance_valid(rt) and rt.get("status") == "new" and int(rt.get("decision").get("serial",0)) == 2 and rt.get("decision").get("story8",{}) == {"acolyte":1},"w46_story8_native_second_start"):
+		_finish()
+		return
+	w.call("_end_run",true)
+	await _wait(0.4)
+	model = Story8.progress(_state(),"acolyte",true)
+	_check(model.get("status") == "completed" and model.get("keepsake") == Story8.DATA["acolyte"]["keepsake"] and Bonds.hearts(_state(),"acolyte") == 10,"w46_story8_native_keepsake")
+	rt.call("finish",true,false)
+	Save.flush()
+	Save.load_profile()
+	model = Story8.progress(_state(),"acolyte",true)
+	_check(model.get("step") == 2 and model.get("keepsake") == Story8.DATA["acolyte"]["keepsake"] and Party._record(_state())["active"].is_empty(),"w46_story8_native_replay")
+	w.enter_town("mage")
+	await _wait(0.5)
+	w.menus.show_friends()
+	await _wait(0.3)
+	SVVAssistant._select_friend("acolyte")
+	await _wait(0.2)
+	_check(SVVAssistant.friend_details.text.contains("2/2 chặng") and SVVAssistant.friend_details.text.contains(Story8.DATA["acolyte"]["keepsake"]),"w46_story8_native_journal")
+	_finish()
+
+func _guard8_run() -> void:
+	var jobs := ["acolyte","archer","swordsman"]
+	var w := await _recovery_world(jobs,80)
+	var rt := await _runtime(w)
+	if not _check(is_instance_valid(rt) and rt.get("status") == "new" and is_instance_valid(rt.get("support6")),"w46_guard8_native_runtime"):
+		_finish()
+		return
+	var support: Node = rt.get("support6")
+	support.set_process(false)
+	w.autopilot = false
+	var knight: Player
+	for hero in w.heroes:
+		hero.hp = hero.max_hp
+		if hero != w.player:
+			hero.global_position = w.player.global_position
+			if str(hero.get_meta("svv_bot_class","")) == "swordsman":
+				knight = hero
+	var existing: Array = w.enemies.duplicate()
+	w.spawn_enemy("poring",w.player.global_position+Vector3(3,0,0),false)
+	var enemy: Enemy
+	for candidate in w.enemies:
+		if is_instance_valid(candidate) and not existing.has(candidate):
+			enemy = candidate
+			break
+	if not _check(is_instance_valid(enemy) and is_instance_valid(knight),"w46_guard8_native_identity"):
+		_finish()
+		return
+	var before_state := _state().duplicate(true)
+	# Keep below Alden's active 15%-max-HP threshold for pure passive checks.
+	var base: float = w.player.max_hp*0.10
+	var result: Variant = w.player.call("svv_w46_defend",enemy,base)
+	_check(is_equal_approx(float(result),base*0.85) and int(support.get("last_guard8")) == 3,"w46_guard8_native_three")
+	knight.downed = true
+	knight.hp = 0.0
+	result = w.player.call("svv_w46_defend",enemy,base)
+	_check(is_equal_approx(float(result),base*0.90) and int(support.get("last_guard8")) == 2,"w46_guard8_native_downed")
+	_check(Quest.same(before_state,_state()),"w46_guard8_native_read_only")
+	knight.downed = false
+	knight.hp = knight.max_hp
+	w.player.hp = w.player.max_hp
+	base = w.player.max_hp*0.20
+	result = w.player.call("svv_w46_defend",enemy,base)
+	_check(is_equal_approx(float(result),base*0.65) and support.get("last_defense") == "swordsman" and Support6.spent(_state(),1,"swordsman") == 1,"w46_guard8_native_active_no_stack")
+	# Call the observed native HP debit path, not just the helper. Actual
+	# armor/dodge/etc remain native. A verified debit must equal the result
+	# returned by our hook; no PASS if the native method never reaches it.
+	var matched := false
+	for i in range(4):
+		w.player.hp = w.player.max_hp
+		var hp: float = w.player.hp
+		support.set("last_debit_base",0.0)
+		w.player.call("_take_damage",w.player.max_hp*0.10,w,enemy)
+		var raw: float = float(support.get("last_debit_base"))
+		var reduced: float = float(support.get("last_debit_result"))
+		if raw > 0.0 and reduced < raw and is_equal_approx(reduced,raw*0.85) and is_equal_approx(hp-w.player.hp,reduced):
+			matched = true
+			break
+	_check(matched,"w46_guard8_native_hp_debit")
 	_finish()

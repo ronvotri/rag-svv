@@ -137,3 +137,24 @@ static func milestone(state: Dictionary, job: String) -> Dictionary:
 				current = level
 		next = 0 if current == 10 else current + 2
 	return {"hearts":hearts, "points":int(row.get("points", 0)), "current":current, "title":MILESTONES.get(current, "Chưa kết bạn"), "next":next, "next_points":next * Bonds.POINTS_PER_HEART, "relationship":str(row.get("relationship", "platonic"))}
+
+# 8-heart passive: read-only, no persisted stats, no item or charge costs.
+# The native caller supplies only living recruited NPC identities.
+static func guard8_count(state: Dictionary, serial: int, live_jobs: Array) -> int:
+	if not _serial(serial,1) or not _jobs(live_jobs):
+		return 0
+	var active: Dictionary = _record(state).get("active",{})
+	if active.is_empty() or int(active["serial"]) != serial:
+		return 0
+	var count := 0
+	for job in live_jobs:
+		var row := Bonds.profile(state,job)
+		if active["jobs"].has(job) and row.get("status") == "friend" and int(row["points"]) >= 80:
+			count += 1
+	return mini(3,count)
+
+static func guard8_damage(base: Variant, count: int) -> Variant:
+	if not (base is int or base is float) or not is_finite(float(base)) or float(base) <= 0.0 or count < 1 or count > 3:
+		return base
+	var factor: float = 1.0 - float(count)*0.05
+	return mini(int(base),maxi(1,ceili(float(base)*factor-0.000000001))) if base is int else minf(float(base),maxf(0.01,float(base)*factor))

@@ -180,6 +180,7 @@ static func friendship_progress(bonds: Dictionary, job: String, recruited: bool)
 	var next_heart: int = mini(Bonds.MAX_POINTS, (floori(float(points) / float(Bonds.POINTS_PER_HEART)) + 1) * Bonds.POINTS_PER_HEART)
 	model["to_next_heart"] = maxi(0, next_heart - points)
 	model["to_next_milestone"] = maxi(0, int(model["next_points"]) - points)
+	model["guard8_ready"] = points >= 80
 	return model
 
 
@@ -194,7 +195,9 @@ static func friendship_text(bond: Dictionary) -> String:
 	# These are development previews, NOT unlocked gameplay effects.
 	text += "[color=#f3d49e]Quyền lợi dự kiến (chưa mở):[/color]\n"
 	text += "4 tim: Sự kiện riêng · 6 tim: Hỗ trợ theo nghề\n"
-	text += "8 tim: Nhiệm vụ, kỷ vật · 10 tim: Phối hợp đặc trưng\n"
+	text += "8 tim: Hành trình, kỷ vật, bảo hộ Tri kỷ · 10 tim: Phối hợp đặc trưng\n"
+	if bool(bond.get("guard8_ready",false)):
+		text += "Bảo hộ Tri kỷ (QA): mỗi NPC 8 tim còn sống trong tổ đội giảm 5% sát thương quái lên bạn (tối đa 15%); lấy mức giảm mạnh hơn kỹ năng chủ động, không cộng dồn.\n"
 	return text
 
 
