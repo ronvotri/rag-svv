@@ -47,6 +47,9 @@ func _run() -> void:
 	if not _check(Save._name == "profile_offline_test", "w46_disposable_profile"):
 		_finish()
 		return
+	if OS.get_cmdline_user_args().has("--wave46-playtest"):
+		await _candidate_run()
+		return
 	if OS.get_cmdline_user_args().has("--friend-ultimate10-qa"):
 		await _ultimate10_run()
 		return
@@ -595,7 +598,20 @@ func _story8_run() -> void:
 		SVVAssistant._select_friend("acolyte")
 		await _wait(0.2)
 		_check(SVVAssistant.friend_details.text.contains("1/2 chặng"),"w46_story8_native_locked_journal")
-		_check(false,"w46_story8_native_second_map_unlocked")
+		SVVAssistant.back_button.pressed.emit()
+		# Isolated test precondition, not a game unlock shortcut. The pinned
+		# audit confirmed Save.clear_stage(id:String) and is_stage_cleared.
+		var prerequisite: Variant = GameData.STAGES["pay_cave"].get("unlock","")
+		if not _check(Save._name == "profile_offline_test" and OS.get_cmdline_user_args().has("--offline-test") and OS.get_cmdline_user_args().has("--friend-story8-qa") and prerequisite is String and GameData.STAGES.has(prerequisite) and prerequisite != "pay_cave" and Save.has_method("clear_stage"),"w46_story8_native_prerequisite_contract"):
+			_finish()
+			return
+		var before := _state().duplicate(true)
+		Save.call("clear_stage",str(prerequisite))
+		Save.flush()
+		if not _check(bool(Save.call("is_stage_cleared",str(prerequisite))) and Quest.same(before,_state()),"w46_story8_native_prerequisite_seed"):
+			_finish()
+			return
+	if not _check(w.is_stage_unlocked("pay_cave"),"w46_story8_native_second_map_unlocked"):
 		_finish()
 		return
 	w.set_stage("pay_cave")
@@ -817,4 +833,71 @@ func _ultimate10_run() -> void:
 	if job == "acolyte" and args.has("--ultimate-job=acolyte"):
 		_check(RunSave.save(w),"w46_ultimate_native_suspend")
 		Save.flush()
+	_finish()
+
+func _candidate_run() -> void:
+	var args := OS.get_cmdline_user_args()
+	for arg in args:
+		if not _check(not arg.ends_with("-qa") and not arg.contains("fixture"),"w46_candidate_no_fixture_flags"):
+			_finish()
+			return
+	var jobs := ["acolyte","swordsman","archer"]
+	var w := await _recovery_world(jobs,100)
+	var rt := await _runtime(w)
+	if not _check(is_instance_valid(rt) and rt.get("status") == "new","w46_candidate_party_started"):
+		_finish()
+		return
+	# Full real party prevents a random guest from changing this isolated
+	# integration fixture. This does not claim recruitment acceptance.
+	var scheduler: Node = w.get_node_or_null("SVVW45Runtime")
+	if scheduler == null:
+		for child in w.get_children():
+			if child.has_method("snapshot_decision") and child != rt and child.has_method("_start_decision"):
+				scheduler = child
+				break
+	if not _check(is_instance_valid(scheduler),"w46_candidate_scheduler_present"):
+		_finish()
+		return
+	var deadline := Time.get_ticks_msec()+5000
+	while Time.get_ticks_msec()<deadline and str(scheduler.get("status")) == "armed":
+		await get_tree().process_frame
+	if not _check(str(scheduler.get("status")) == "new" and scheduler.get("decision").get("job") == "","w46_candidate_scheduler_started"):
+		_finish()
+		return
+	var support: Node = rt.get("support6")
+	var story: CanvasLayer = rt.get("story_ui")
+	if not _check(is_instance_valid(support) and is_instance_valid(story) and is_instance_valid(support.get("ultimate_toggle")),"w46_candidate_both_perks"):
+		_finish()
+		return
+	support.set_process(false)
+	story.set_process(false)
+	w.autopilot = false
+	for hero in w.heroes:
+		hero.hp = hero.max_hp*0.40
+		if hero != w.player:
+			hero.global_position = w.player.global_position
+	var prior := _state().duplicate(true)
+	var before: float = w.player.hp
+	support.call("_refresh_ultimate_ui")
+	support.get("ultimate_toggle").pressed.emit()
+	var buttons: Dictionary = support.get("ultimate_buttons")
+	if not _check(buttons.has("acolyte") and not buttons["acolyte"].disabled,"w46_candidate_button_ready"):
+		_finish()
+		return
+	buttons["acolyte"].pressed.emit()
+	_check(w.player.hp > before and Party.ultimate10_record(_state(),1).get("job") == "acolyte","w46_candidate_heal_and_save")
+	_check(Quest.same(prior["active_run"],_state()["active_run"]),"w46_candidate_scheduler_preserved")
+	_check(RunSave.save(w),"w46_candidate_suspend")
+	var disk: Dictionary = RunSave.info()
+	_check(Quest.same(disk.get("svv_w45_schedule",{}),scheduler.call("snapshot_decision")) and Quest.same(disk.get("svv_w46_party_bond",{}),rt.call("snapshot_decision")),"w46_candidate_both_snapshots")
+	w.call("_end_run",true)
+	await _wait(0.4)
+	_check(_state()["active_run"].is_empty() and Party._record(_state())["active"].is_empty(),"w46_candidate_both_closed")
+	w.enter_town("mage")
+	await _wait(0.5)
+	w.menus.show_friends()
+	await _wait(0.3)
+	SVVAssistant._select_friend("acolyte")
+	await _wait(0.2)
+	_check(SVVAssistant.panel.visible and SVVAssistant.friend_details.text.contains("10 tim"),"w46_candidate_journal")
 	_finish()

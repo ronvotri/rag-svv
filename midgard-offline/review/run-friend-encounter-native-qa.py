@@ -18,6 +18,7 @@ ULTIMATE_JOBS = ["acolyte","swordsman","mage","archer","thief","merchant","novic
 ULTIMATE_FLAGS = ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-ultimate10-qa']
 PHASES = tuple(('ult'+job+'_start', ULTIMATE_FLAGS+['--ultimate-job='+job]) for job in ULTIMATE_JOBS) + (
     ('ultacolyte_resume', ULTIMATE_FLAGS+['--ultimate-job=acolyte','--party-bond-resume-qa']),
+    ('candidate_start', ['--wave46-playtest']),
     ('ultheal_start', ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-ultimate10-qa', '--ultimate-heal-qa']),
     ('ultward_start', ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-ultimate10-qa', '--ultimate-ward-qa']),
     ('ultcontrol_start', ['--friend-party-bonds-qa', '--friend-support6-qa', '--friend-ultimate10-qa', '--ultimate-control-qa']),
@@ -74,6 +75,7 @@ PHASES = tuple(('ult'+job+'_start', ULTIMATE_FLAGS+['--ultimate-job='+job]) for 
 # Select related profiles together while keeping their saves isolated.
 QA_GROUPS = {
     'ultimate10': tuple('ult'+job for job in ULTIMATE_JOBS)+('ultheal','ultward','ultcontrol'),
+    'candidate': ('candidate',),
     'friend8': ('friend8',),
     'guard8': ('guard8',),
     'control6': ('control6',),
@@ -100,6 +102,7 @@ QA_GROUPS = {
 
 # These assertions are emitted by the selected group on the native client.
 REQUIRED_MARKERS = {
+    'candidate': ('w46_candidate_party_started','w46_candidate_scheduler_started','w46_candidate_both_perks','w46_candidate_heal_and_save','w46_candidate_scheduler_preserved','w46_candidate_both_snapshots','w46_candidate_both_closed','w46_candidate_journal'),
     'ultimate10': tuple('w46_ultimate_job_'+job for job in ULTIMATE_JOBS)+('w46_ultimate_native_heal', 'w46_ultimate_native_ward', 'w46_ultimate_native_control', 'w46_ultimate_native_disk', 'w46_ultimate_native_shared', 'w46_ultimate_resume_spent', 'w46_ultimate_resume_no_repeat'),
     'friend8': ('w46_story8_native_start', 'w46_story8_native_snapshot', 'w46_story8_native_suspend', 'w46_story8_native_resume', 'w46_story8_native_first_clear', 'w46_story8_native_second_start', 'w46_story8_native_keepsake', 'w46_story8_native_replay', 'w46_story8_native_journal'),
     'guard8': ('w46_guard8_native_runtime', 'w46_guard8_native_three', 'w46_guard8_native_downed', 'w46_guard8_native_active_no_stack', 'w46_guard8_native_hp_debit', 'w46_guard8_native_read_only'),
@@ -471,7 +474,9 @@ def main(argv=None):
         print("\n".join(QA_GROUPS))
         return
     full_suite = args.group is None
-    groups = tuple(QA_GROUPS) if full_suite else tuple(dict.fromkeys(args.group))
+    groups = tuple(g for g in QA_GROUPS if g != "candidate") if full_suite else tuple(dict.fromkeys(args.group))
+    if "candidate" in groups and groups != ("candidate",):
+        parser.error("Run the isolated playtest scope separately")
     selected_phases = phases_for(groups)
     cloud = load("cloud-build-original")
     config = json.loads((ROOT / "config/cloud-tools.json").read_text())
@@ -529,16 +534,18 @@ def main(argv=None):
             shutil.copyfile(fonts / "OFL.txt", project / "assets/ro/fonts/NotoSans-OFL.txt")
             load("patch-friend-encounter-wave45").install(project)
             load("patch-friend-journal-wave45").install(project)
-            if any(g in groups for g in ("partybond", "friendstory", "support6", "defense6", "recovery6", "petguard6", "control6", "friend8", "guard8", "ultimate10")):
+            if any(g in groups for g in ("partybond", "friendstory", "support6", "defense6", "recovery6", "petguard6", "control6", "friend8", "guard8", "ultimate10", "candidate")):
                 load("patch-friend-party-wave46").install(project)
-            if "control6" in groups or "ultimate10" in groups:
+            if "control6" in groups or "ultimate10" in groups or "candidate" in groups:
                 load("patch-friend-control-wave46").install(project)
-            if "defense6" in groups or "guard8" in groups or "ultimate10" in groups:
+            if "defense6" in groups or "guard8" in groups or "ultimate10" in groups or "candidate" in groups:
                 load("patch-friend-defense-wave46").install(project)
-            if "support6" in groups:
+            if "support6" in groups or "candidate" in groups:
                 load("patch-friend-support-wave46").install(project)
             elif "recovery6" in groups or "defense6" in groups:
                 load("patch-friend-support-wave46").install(project, include_damage=False)
+            if "candidate" in groups:
+                load("enable-friend-playtest-wave46").enable(project)
             env = os.environ.copy()
             for key in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
                 location = work / "qa-profile" / key.lower()
@@ -599,10 +606,10 @@ def main(argv=None):
                     scene = "friend_haneul_native_probe"
                 if phase.startswith(("kira_", "kiramanaged_")):
                     scene = "friend_kira_native_probe"
-                if phase.startswith(("partybond_", "friendstory_", "support6_", "defense6_", "recovery6_", "petguard6_", "control6_", "friend8_", "guard8_", "ult")):
+                if phase.startswith(("partybond_", "friendstory_", "support6_", "defense6_", "recovery6_", "petguard6_", "control6_", "friend8_", "guard8_", "ult", "candidate_")):
                     scene = "friend_party_native_probe"
-                result = run(["res://addons/svv_offline/qa/" + scene + ".tscn", "--",
-                              "--offline-test", "--friend-encounter-qa", "--friend-journal-qa", "--no-native", *extra], 300)
+                flags = ["--offline-test","--no-native"] if phase.startswith("candidate_") else ["--offline-test","--friend-encounter-qa","--friend-journal-qa","--no-native"]
+                result = run(["res://addons/svv_offline/qa/" + scene + ".tscn", "--", *flags, *extra], 300)
                 combined = result.stdout + result.stderr
                 markers = [line for line in result.stdout.splitlines() if line.startswith("W45_NATIVE_QA ")]
                 count = combined.count("SCRIPT ERROR:")

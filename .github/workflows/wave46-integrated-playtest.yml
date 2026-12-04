@@ -1,0 +1,51 @@
+name: Wave 46 - isolated integrated friend playtest
+on:
+  push:
+    branches: [feature/wave46-friendship-bonds]
+    paths:
+      - '.github/workflows/wave46-integrated-playtest.yml'
+      - 'midgard-offline/original-addons/friend_party_bond*.gd'
+      - 'midgard-offline/original-addons/friend_story8.gd'
+      - 'midgard-offline/original-addons/friend_support6_native.gd'
+      - 'midgard-offline/tools/patch-friend-defense-wave46.py'
+      - 'midgard-offline/original-addons/friend_journal.gd'
+      - 'midgard-offline/tools/patch-friend-journal-wave45.py'
+      - 'midgard-offline/review/friend-party-native-probe.gd'
+      - 'midgard-offline/review/run-friend-encounter-native-qa.py'
+      - 'midgard-offline/tools/patch-friend-party-wave46.py'
+      - 'midgard-offline/tools/enable-friend-playtest-wave46.py'
+      - 'midgard-offline/tools/patch-friend-support-wave46.py'
+      - 'midgard-offline/tools/patch-friend-encounter-wave45.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wave46-integrated-playtest-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  integrated-playtest:
+    if: github.ref == 'refs/heads/feature/wave46-friendship-bonds'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Retrieve hash-pinned original client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python midgard-offline/tools/fetch-build-input.py
+      - name: Native combined encounter and Party without feature QA flags
+        run: python midgard-offline/review/run-friend-encounter-native-qa.py --group candidate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wave46-integrated-playtest-report
+          path: midgard-offline/work/wave45-native-qa-candidate.json
+          if-no-files-found: ignore
+          retention-days: 7
