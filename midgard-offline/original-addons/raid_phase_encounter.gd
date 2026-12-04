@@ -29,6 +29,7 @@ var boss: Enemy
 var token := ""
 var total_spawned := 0
 var total_defeated := 0
+var deferred_reinforcements := 0
 var failed := false
 var failure_reason := ""
 var encounter_id := ""
@@ -104,11 +105,27 @@ func step(w: World, delta: float) -> void:
 	rules.observe_hp(boss.hp / boss.max_hp)
 	var count: int = rules.tick(delta)
 	if count > 0:
+		var optional_final: bool = rules.phase == 3 and rules.state == "fight" and count == 2
+		failure_reason = ""
 		var actual: int = _spawn_wave(w, count)
-		if actual != count or not rules.wave_started(actual):
+		if actual != count:
+			# A native spawn may return without adding an enemy (e.g. a
+			# busy registry). Do not make the already unlocked final phase
+			# unwinnable solely because an optional reinforcement missed.
+			# Track any real partial add, retry after it dies, never count
+			# a missing add as killed. Ambiguous/malformed spawns are fatal.
+			if optional_final and failure_reason == "native_spawn_registry_0" and actual == summons.size() and rules.reinforcement_deferred(actual):
+				deferred_reinforcements += 1
+				failure_reason = ""
+				_set_floor()
+				return
 			failed = true
 			if failure_reason.is_empty():
 				failure_reason = "native_spawn_count_%d_of_%d" % [actual, count]
+			return
+		if not rules.wave_started(actual):
+			failed = true
+			failure_reason = "native_wave_registration_rejected"
 			return
 	_set_floor()
 

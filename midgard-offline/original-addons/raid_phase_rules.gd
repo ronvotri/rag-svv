@@ -4,6 +4,7 @@ const FIRST_FLOOR := 0.70
 const SECOND_FLOOR := 0.35
 const WARNING_SECONDS := 2.5
 const FINAL_INTERVAL := 15.0
+const FINAL_RETRY_SECONDS := 2.0
 var phase := 1
 var state := "fight"
 var remaining := 0
@@ -49,6 +50,16 @@ func wave_started(count: int) -> bool:
 		remaining = count
 		return true
 	return false
+
+# Only optional final reinforcements can be deferred/partially registered.
+# The two shield waves must still use wave_started with the exact requested
+# count. Zero native spawns grant no kill, no reward and no phase progress.
+func reinforcement_deferred(actual: int) -> bool:
+	if phase != 3 or state != "fight" or remaining != 0 or actual < 0 or actual >= 2:
+		return false
+	remaining = actual
+	next_wave = FINAL_RETRY_SECONDS
+	return true
 
 func add_defeated() -> bool:
 	if remaining <= 0:

@@ -32,7 +32,13 @@ class FixtureMap extends RefCounted:
 		return 0.0
 var map := FixtureMap.new()
 var enemies: Array[Enemy] = []
+# Isolated fixture: simulate the native registry refusing new additions.
+var spawn_budget := -1
 func spawn_enemy(_id: String, point: Vector3, _boss: bool) -> void:
+	if spawn_budget == 0:
+		return
+	if spawn_budget > 0:
+		spawn_budget -= 1
 	var enemy := Enemy.new()
 	add_child(enemy)
 	enemy.position = point
@@ -150,10 +156,22 @@ func run() -> void:
 	for add in encounter.summons.values():
 		defeat(w, encounter, add)
 	check(encounter.rules.can_finish() and encounter.total_defeated == 7 and not boss.has_meta(Phase.FLOOR_META), "seven_native_fixture_deaths_unlock_final")
+	w.spawn_budget = 0
 	encounter.step(w, 15.0)
-	check(encounter.summons.size() == 2, "final_reinforcements")
+	check(not encounter.failed and encounter.rules.can_finish() and encounter.summons.is_empty() and encounter.total_defeated == 7 and encounter.total_spawned == 7 and encounter.deferred_reinforcements == 1, "final_empty_registry_deferred")
+	encounter.step(w, 1.0)
+	check(encounter.deferred_reinforcements == 1, "no_per_frame_retry")
+	w.spawn_budget = 1
+	encounter.step(w, 1.0)
+	check(not encounter.failed and encounter.summons.size() == 1 and encounter.rules.remaining == 1 and encounter.total_spawned == 8 and encounter.total_defeated == 7 and encounter.deferred_reinforcements == 2, "final_partial_registry_tracks_real_add")
+	encounter.step(w, 2.0)
+	check(encounter.summons.size() == 1, "no_stacked_partial_wave")
+	defeat(w, encounter, encounter.summons.values()[0])
+	w.spawn_budget = -1
+	encounter.step(w, 0.1)
+	check(encounter.summons.size() == 2 and encounter.total_spawned == 10 and encounter.total_defeated == 8, "final_reinforcements")
 	encounter.step(w, 30.0)
-	check(encounter.summons.size() == 2 and encounter.total_spawned == 9, "reinforcements_bounded")
+	check(encounter.summons.size() == 2 and encounter.total_spawned == 10, "reinforcements_bounded")
 	var vanished: Enemy = encounter.summons.values()[0]
 	w.enemies.erase(vanished)
 	encounter.step(w, 0.1)
@@ -162,6 +180,18 @@ func run() -> void:
 	check(encounter.summons.is_empty() and not boss.has_meta(Phase.FLOOR_META) and not boss.has_meta(Phase.GUARD_META) and not vanished.has_meta(Phase.GUARD_META), "cleanup_removes_gate")
 	boss.hurt(1000.0)
 	check(boss.hp <= 0.0, "no_residual_damage_gate")
+	w.spawn_enemy("baphomet", Vector3.ZERO, true)
+	var mandatory_boss: Enemy = w.enemies.back()
+	var mandatory = Phase.new()
+	check(mandatory.begin(mandatory_boss,"mandatory-fixture",Phase.resolve("baphomet")),"mandatory_fixture_begins")
+	for hit in range(100):
+		if mandatory_boss.hp <= 700.0:
+			break
+		mandatory_boss.hurt(10000.0)
+	w.spawn_budget = 0
+	mandatory.step(w,2.5)
+	check(mandatory.failed and mandatory.deferred_reinforcements == 0 and not mandatory.rules.can_finish() and mandatory.total_defeated == 0 and mandatory_boss.has_meta(Phase.FLOOR_META),"mandatory_spawn_failure_still_fails_closed")
+	mandatory.clear()
 	var ordinary := Enemy.new()
 	w.add_child(ordinary)
 	ordinary.hurt(400.0)
