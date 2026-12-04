@@ -1,6 +1,10 @@
 """W46 support slice: preserve actual native damage call, no guessed APIs."""
 from pathlib import Path
+import importlib.util
+import json
 import re
+
+ROOT = Path(__file__).resolve().parents[1]
 
 def once(source, old, new):
     if source.count(old) != 1:
@@ -130,15 +134,123 @@ func svv_w46_support_mark(enemy: Variant, source: Variant, before: float) -> voi
 		adapter.call("mark_after_hit", enemy, source, before)
 '''
 
+# Explicit source forwarding for the synchronous native attack paths observed
+# by audit 47303817890. The actor is a real typed Player parameter (or self
+# inside Player._basic_attack), never a guessed class/element/tag/array slot.
+# Unattributed pooled, projectile, periodic and summon damage stays unchanged.
+ROUTES = {
+    "main": {"pool_basic","_ki_chain","aspersio_burst","_asp_bounce","auto_counter",
+             "_combo_hits","_combo_finish","backstab_hit","_blink_step","_charge_landed",
+             "spear_boomerang","gungnir_strike","_wiz_react","sightrasher","gravitation",
+             "kunai_explosion","kaihou","forge_break","axe_tornado","_cannon_boom",
+             "spiral_drill","jupitel","pierce_shot","falcon_strike","line_shot"},
+    "player": {"_basic_attack"},
+    "skills": {"cast","_melee_arc","_bowl_chain","_melee_wave","_meteor_assault",
+               "_aoe_self","_ignition","acid_hit","_soul_strike","_steal","_kick",
+               "_tornado","_holy_burst"},
+}
+
+def _load_audit(name):
+    spec = importlib.util.spec_from_file_location(name.replace("-","_"), ROOT / "tools" / (name+".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+def _explicit_damage_entry(source, audit, api):
+    # Keep the six existing arguments, defaults, native method body and
+    # return contract. Add one optional actor; old callers stay unattributed.
+    method = function_match(source,"damage_enemy")
+    rows = [(params,start,end) for name,params,start,end,_ in audit.outgoing_methods(source,api)
+            if name=="damage_enemy"]
+    if method is None or len(rows)!=1 or "svv_w46_damage_from" in source:
+        raise ValueError("Explicit outgoing entry contract drift")
+    params,_,_ = rows[0]
+    if len(params)!=6 or params[0][1:]!=("Enemy","required") or params[1][1:]!=("float","required") or any(p[2]=="required" for p in params[2:]) or any(not p[0] or p[1]=="Player" for p in params):
+        raise ValueError("Expected audited six-argument native damage entry")
+    names = [p[0] for p in params]
+    if len(set(names))!=len(names):
+        raise ValueError("Duplicate native damage arguments")
+    args=method.group(1)
+    suffix=source[method.end(1)+1:method.start(2)]
+    suffix_match=re.fullmatch(r"(?:(?:[ \t]*->[ \t]*)([A-Za-z_]\w*))?[ \t]*:[ \t]*\n",suffix)
+    if suffix_match is None:
+        raise ValueError("Native damage return declaration drift")
+    # Do not introduce a push/pop context which a nested same-target hit
+    # could inherit. Source belongs to this invocation only.
+    source=source[:method.end(1)]+", svv_w46_source_actor: Player = null"+source[method.end(1):]
+    source=patch_damage(source)
+    prefix="" if suffix_match.group(1)=="void" else "return "
+    source += "\nfunc svv_w46_damage_from(svv_w46_source: Player, "+args+")"+suffix
+    source += "\t"+prefix+"damage_enemy("+", ".join(names)+", svv_w46_source)\n"
+    return source
+
+def _forward_verified_calls(source, kind, audit, api):
+    if kind not in ROUTES:
+        raise ValueError("Unknown outgoing source file")
+    if kind=="player" and not re.search(r"(?m)^class_name[ \t]+Player\b",source):
+        raise ValueError("Player identity declaration drift")
+    replacements=[]
+    counts={}
+    for name,params,start,end,masked in audit.outgoing_methods(source,api):
+        if name not in ROUTES[kind]:
+            continue
+        actors=[p for p,t,_ in params if t=="Player"]
+        worlds=[p for p,t,_ in params if t=="World"]
+        actor="self" if kind=="player" else actors[0] if len(actors)==1 else ""
+        if not actor or (kind!="main" and len(worlds)!=1):
+            continue
+        body=masked[start:end]
+        # Avoid ambiguous nested/locally shadowed actor and asynchronous
+        # call statements. Delayed damage needs its own provenance contract.
+        if re.search(r"\bfunc\b",body) or (actor!="self" and re.search(r"\b(?:var|for)\s+"+re.escape(actor)+r"\b",body)):
+            continue
+        for call in audit.OUTGOING_CALL.finditer(masked,start,end):
+            receiver=call.group("receiver")
+            if (kind=="main" and receiver) or (kind!="main" and receiver!=worlds[0]):
+                continue
+            parsed=audit.split_arguments(masked,call.end())
+            if parsed is None:
+                continue
+            spans,stop=parsed
+            if stop>end or len(spans)<2 or len(spans)>6:
+                continue
+            line=masked[masked.rfind("\n",start,call.start())+1:call.start()]
+            if re.search(r"\b(?:await|func)\b",line):
+                continue
+            prefix=(receiver+"." if receiver else "")+"svv_w46_damage_from("+actor+", "
+            replacements.append((call.start(),call.end(),prefix))
+            counts[name]=counts.get(name,0)+1
+    for first,last,replacement in reversed(sorted(replacements)):
+        source=source[:first]+replacement+source[last:]
+    return source,counts
+
+def patch_explicit_project(main_source,player_source,skills_source):
+    audit=_load_audit("audit-combat-contract-wave46")
+    api=_load_audit("audit-world-boss-maps")
+    # Forward original calls before adding the wrapper. The wrapper itself
+    # must call the unmodified native entry name, not recursively wrap it.
+    main, main_counts=_forward_verified_calls(main_source,"main",audit,api)
+    player, player_counts=_forward_verified_calls(player_source,"player",audit,api)
+    skills, skills_counts=_forward_verified_calls(skills_source,"skills",audit,api)
+    if not main_counts or player_counts.get("_basic_attack",0)<1 or not skills_counts:
+        raise ValueError("Missing verified basic/skill outgoing routes")
+    main=_explicit_damage_entry(main,audit,api)
+    print("W46_EXPLICIT_OUTGOING "+json.dumps({"main":main_counts,"player":player_counts,"skills":skills_counts},sort_keys=True),flush=True)
+    return main,player,skills
+
 def install(project: Path, include_damage: bool = True):
     project = Path(project).resolve()
     if "work" not in project.parts or not (project / "project.godot").is_file():
         raise ValueError("W46 support requires disposable work project")
     main = project / "scripts/core/main.gd"
     assistant = project / "addons/svv_offline/offline_assistant.gd"
-    # Compute both patches before writing either.
-    main_text = patch_damage(main.read_text(encoding="utf-8")) if include_damage else None
+    # Compute every patch before writing any file. Source attribution is
+    # installed only on the isolated candidate/support QA project.
     assistant_text = patch_heal(assistant.read_text(encoding="utf-8"))
-    if main_text is not None:
-        main.write_text(main_text,encoding="utf-8",newline="\n")
+    if include_damage:
+        player=project/"scripts/core/player.gd"
+        skills=project/"scripts/core/skills.gd"
+        outputs=patch_explicit_project(main.read_text(encoding="utf-8"),player.read_text(encoding="utf-8"),skills.read_text(encoding="utf-8"))
+        for path,content in zip((main,player,skills),outputs):
+            path.write_text(content,encoding="utf-8",newline="\n")
     assistant.write_text(assistant_text,encoding="utf-8",newline="\n")

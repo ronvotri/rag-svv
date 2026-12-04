@@ -286,8 +286,8 @@ func _support_run() -> void:
 	before = w.player.hp
 	healed = SVVAssistant._try_support_heal(w)
 	_check(healed and is_equal_approx(w.player.hp-before,ceilf(w.player.max_hp*0.17)) and Support6.spent(_state(),1,"acolyte") == 1,"w46_support_native_cooldown")
-	# Native enemy + controlled post-hit evidence. The real World damage
-	# hook is installed/compiled; this fixture does not claim natural combat.
+	# Actual native damage entry with explicit actor, against a durable
+	# ordinary fixture enemy. No synthetic before-HP mark witness.
 	var existing: Array = w.enemies.duplicate()
 	w.spawn_enemy("poring",w.player.global_position+Vector3(3,0,0),false)
 	var target: Enemy
@@ -298,11 +298,21 @@ func _support_run() -> void:
 	if not _check(is_instance_valid(target) and target.hp > 0,"w46_support_native_target"):
 		_finish()
 		return
-	w.call("svv_w46_support_mark",target,archer,target.hp+1.0)
-	_check(support.get("mark") != null and is_instance_valid(support.get("label")),"w46_support_native_mark")
-	var result: Variant = w.call("svv_w46_support_damage",target,w.player,100)
-	_check(result == 120 and Support6.spent(_state(),1,"archer") == 1,"w46_support_native_next_hit")
-	_check(w.call("svv_w46_support_damage",target,w.player,100) == 100 and Support6.spent(_state(),1,"archer") == 1,"w46_support_native_no_repeat")
+	target.hp = 100000.0
+	var native_before: float = target.hp
+	w.call("damage_enemy",target,2.0)
+	_check(target.hp < native_before and support.get("mark") == null,"w46_support_native_unattributed_hit")
+	native_before = target.hp
+	w.call("svv_w46_damage_from",archer,target,2.0)
+	_check(target.hp < native_before and support.get("mark") != null and is_instance_valid(support.get("label")),"w46_support_native_mark")
+	# The real hurt call must consume the mark exactly once. The model
+	# tests separately verify the exact +20% arithmetic.
+	native_before = target.hp
+	w.call("svv_w46_damage_from",w.player,target,2.0)
+	_check(target.hp < native_before and Support6.spent(_state(),1,"archer") == 1,"w46_support_native_next_hit")
+	native_before = target.hp
+	w.call("svv_w46_damage_from",w.player,target,2.0)
+	_check(target.hp < native_before and Support6.spent(_state(),1,"archer") == 1,"w46_support_native_no_repeat")
 	Save.flush()
 	Save.load_profile()
 	_check(Support6.spent(_state(),1,"acolyte") == 1 and Support6.spent(_state(),1,"archer") == 1,"w46_support_native_disk")

@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/wave46-support6.yml'
       - 'midgard-offline/tools/patch-friend-support-wave46.py'
+      - 'midgard-offline/tools/audit-combat-contract-wave46.py'
   workflow_dispatch:
 permissions:
   contents: read

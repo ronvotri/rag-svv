@@ -38,5 +38,51 @@ class SupportPatch(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mod.patch_damage(invalid)
 
+    def test_explicit_source_forwarding_preserves_defaults_and_nested_calls(self):
+        main='''func damage_enemy(e: Enemy, base: float, push: = Vector3.ZERO, elem := "neutral", tag := "", owner := "") -> float:
+    var dealt = base
+    e.hurt(dealt, push)
+    return dealt
+func line_shot(p: Player, e: Enemy, dmg: float):
+    var result = damage_enemy(e, maxf(dmg, 1.0), Vector3.ZERO)
+    return result
+func _flush_basic():
+    damage_enemy(target, 10.0)
+'''
+        player='''class_name Player
+func _basic_attack(delta: float, world: World):
+    world.damage_enemy(target, base)
+func _tick_dash(world: World):
+    world.damage_enemy(target, base)
+'''
+        skills='''static func cast(world: World, p: Player, sk: Dictionary):
+    world.damage_enemy(target, maxf(2.0, 1.0), Vector3.ZERO, "neutral")
+    other.damage_enemy(target, 4.0)
+'''
+        m,p,k=mod.patch_explicit_project(main,player,skills)
+        self.assertIn('owner := "", svv_w46_source_actor: Player = null) -> float:',m)
+        self.assertIn("var svv_w46_actor: Variant = svv_w46_source_actor",m)
+        self.assertIn("svv_w46_damage_from(p, e, maxf(dmg, 1.0), Vector3.ZERO)",m)
+        self.assertIn('func svv_w46_damage_from(svv_w46_source: Player, e: Enemy, base: float, push: = Vector3.ZERO, elem := "neutral", tag := "", owner := "") -> float:',m)
+        self.assertIn("return damage_enemy(e, base, push, elem, tag, owner, svv_w46_source)",m)
+        self.assertIn("damage_enemy(target, 10.0)",m)
+        self.assertIn("world.svv_w46_damage_from(self, target, base)",p)
+        self.assertEqual(p.count("world.damage_enemy(target, base)"),1)
+        self.assertIn("world.svv_w46_damage_from(p, target, maxf(2.0, 1.0)",k)
+        self.assertIn("other.damage_enemy(target, 4.0)",k)
+        for wrong in (player.replace("world: World","world: Node"), player.replace("class_name Player","class_name Other")):
+            with self.assertRaises(ValueError):
+                mod.patch_explicit_project(main,wrong,skills)
+
+    def test_explicit_void_entry_uses_native_call_without_return(self):
+        audit=mod._load_audit("audit-combat-contract-wave46")
+        api=mod._load_audit("audit-world-boss-maps")
+        source='''func damage_enemy(e: Enemy, base: float, push := Vector3.ZERO, element := "", tag := "", source := "") -> void:
+    e.hurt(base, push)
+'''
+        result=mod._explicit_damage_entry(source,audit,api)
+        self.assertIn("\tdamage_enemy(e, base, push, element, tag, source, svv_w46_source)\n",result)
+        self.assertNotIn("return damage_enemy(",result)
+
 if __name__ == "__main__":
     unittest.main()
