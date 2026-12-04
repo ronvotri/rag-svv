@@ -45,6 +45,8 @@ func _run() -> void:
 	if side not in ["host", "guest"] or folder.is_empty() or Save._name != "profile_offline_test":
 		get_tree().quit(2)
 		return
+	# Reproducible initial training rolls in isolated QA profiles only.
+	seed(46018 if side == "host" else 46019)
 	Save.set_setting("onboarded", true)
 	Save.set_setting("privacy_seen", true)
 	world = load("res://scenes/main.tscn").instantiate() as World
@@ -188,8 +190,15 @@ func _run() -> void:
 			check(await wait_for(func(): return not SVVCoopActivities.last_receipt.is_empty(), 90), "festival_completed_and_settled")
 		if activity == "world_boss":
 			check(await wait_for(func(): return is_instance_valid(world.raid.boss) and world.raid.state == "fight", 75), "real_boss_on_original_arena")
-			check(await wait_for(func(): return not SVVCoopActivities.last_receipt.is_empty() or not world.running, 150), "native_boss_combat_finished")
+			if side == "guest" and OS.get_cmdline_user_args().has("--coop-result-reorder-test"):
+				check(await wait_for(func(): return SVVCoopActivities._guest_result_deadline_ms > 0 or not SVVCoopActivities.last_receipt.is_empty(), 150), "native_end_notification_seen")
+				check(SVVCoopActivities._guest_result_deadline_ms > 0 and SVVCoopActivities.last_receipt.is_empty(), "host_end_before_receipt")
+			# A stopped world is not necessarily a settled personal receipt.
+			check(await wait_for(func(): return not SVVCoopActivities.last_receipt.is_empty(), 150), "native_boss_combat_finished")
 		if not SVVCoopActivities.last_receipt.is_empty():
+			var diagnostic: Dictionary = SVVCoopActivities._last_native_result
+			# Only receipt reasons and proof flags, never room tokens or saves.
+			print("COOP_RUNTIME_QA ",side," REWARD_DIAGNOSTIC ",JSON.stringify({"ok":SVVCoopActivities.last_receipt.get("ok",false),"reason":SVVCoopActivities.last_receipt.get("reason",""),"victory":diagnostic.get("victory",false),"native_death":diagnostic.get("native_death",false),"player_alive":diagnostic.get("player_alive",false),"proof_present":not diagnostic.is_empty()}))
 			check(SVVCoopActivities.last_receipt.get("ok", false), "personal_reward_saved")
 			# Replay the actual settled result, not reconstructed score/checks
 			# from a Festival that may already have been reset by the end UI.

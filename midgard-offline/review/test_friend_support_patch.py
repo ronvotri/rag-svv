@@ -104,6 +104,50 @@ func line_shot(p: Player, e: Enemy):
         with self.assertRaises(ValueError):
             mod._explicit_damage_entry(result,audit,api)
 
+    def test_basic_attack_lexical_lambda_and_world_alias(self):
+        audit=mod._load_audit("audit-combat-contract-wave46")
+        api=mod._load_audit("audit-world-boss-maps")
+        source='''class_name Player
+func _basic_attack(delta: float, world: World):
+    var w := world
+    var callback = func attack_later():
+        w.damage_enemy(target, 2.0)
+    world.damage_enemy(target, 3.0)
+    callback.call()
+var unrelated = func(): pass
+func other():
+    pass
+'''
+        forwarded, counts=mod._forward_verified_calls(source,"player",audit,api)
+        self.assertEqual(counts,{"_basic_attack":2})
+        self.assertIn("w.svv_w46_damage_from(self, target, 2.0)",forwarded)
+        self.assertIn("world.svv_w46_damage_from(self, target, 3.0)",forwarded)
+        self.assertIn("var unrelated = func(): pass",forwarded)
+        shadowed=source.replace("func attack_later():","func attack_later(world: World):")
+        unchanged, counts=mod._forward_verified_calls(shadowed,"player",audit,api)
+        self.assertEqual(counts,{})
+        self.assertEqual(unchanged,shadowed)
+        reassigned=source.replace("callback.call()","world = other_world\n    callback.call()")
+        unchanged, counts=mod._forward_verified_calls(reassigned,"player",audit,api)
+        self.assertEqual(counts,{})
+        self.assertEqual(unchanged,reassigned)
+
+    def test_typed_skill_lambda_actor_shadow_rejected(self):
+        audit=mod._load_audit("audit-combat-contract-wave46")
+        api=mod._load_audit("audit-world-boss-maps")
+        source='''static func cast(world: World, p: Player):
+    var later = func():
+        world.damage_enemy(target, 2.0)
+    world.damage_enemy(target, 3.0)
+'''
+        forwarded, counts=mod._forward_verified_calls(source,"skills",audit,api)
+        self.assertEqual(counts,{"cast":2})
+        self.assertIn("world.svv_w46_damage_from(p, target, 2.0)",forwarded)
+        shadowed=source.replace("func():","func(p: Player):")
+        unchanged, counts=mod._forward_verified_calls(shadowed,"skills",audit,api)
+        self.assertEqual(counts,{})
+        self.assertEqual(unchanged,shadowed)
+
     def test_explicit_void_entry_uses_native_call_without_return(self):
         audit=mod._load_audit("audit-combat-contract-wave46")
         api=mod._load_audit("audit-world-boss-maps")

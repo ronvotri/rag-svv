@@ -57,6 +57,10 @@ var _quick_boss_dialog: ConfirmationDialog
 var _quick_boss_picker: BossCards
 var _quick_boss_scroll: ScrollContainer
 var _last_native_result: Dictionary = {}
+# Native end and the authoritative personal-result RPC may arrive in either
+# order. A bounded confirmation window is not evidence of victory itself.
+const GUEST_RESULT_GRACE_MS := 10000
+var _guest_result_deadline_ms := 0
 var _branch_pickups = BranchPickup.new()
 var _branch_world_id := 0
 var _emp_shop: AcceptDialog
@@ -403,6 +407,7 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 	_aborted = false
 	last_receipt = {}
 	_last_native_result.clear()
+	_guest_result_deadline_ms = 0
 	_expected_peers = w.net.ready_peers().duplicate() if w.net.is_host() else []
 	_expected_peers.sort()
 	if _expected_peers.size() > 3:
@@ -470,6 +475,13 @@ func has_pending_reward() -> bool:
 
 func _process(delta: float) -> void:
 	var w: World = _world()
+	if _guest_result_deadline_ms > 0:
+		if Time.get_ticks_msec() >= _guest_result_deadline_ms or not is_instance_valid(w) or not w.net.is_client() or not _raid_scope_matches(w):
+			_guest_result_deadline_ms = 0
+			if not _finished:
+				_finished = true
+				last_receipt = {"ok":false,"reason":"host_result_unconfirmed"}
+				_show_receipt()
 	if not is_instance_valid(w) or not w.running:
 		_branch_pickups.clear()
 		_branch_world_id = 0
@@ -699,7 +711,13 @@ func client_started(info: Dictionary) -> void:
 	var w: World = _world()
 	if not is_instance_valid(w) or not w.net.is_client() or not marker is Dictionary or not valid_marker(marker):
 		return
+	# A replayed native start must not reopen an already settled token.
+	if str(marker.token) == token and str(marker.kind) == kind:
+		return
 	_clear_raid_phases()
+	_guest_result_deadline_ms = 0
+	last_receipt = {}
+	_last_native_result.clear()
 	kind = str(marker.kind)
 	token = str(marker.token)
 	boss_id = str(marker.boss)
@@ -882,6 +900,9 @@ func finish_native_run(victory: bool) -> bool:
 	if _raid_ended:
 		return true
 	_raid_ended = true
+	var await_personal_result: bool = w.net.is_client() and active and victory and not _finished
+	if await_personal_result:
+		_guest_result_deadline_ms = Time.get_ticks_msec() + GUEST_RESULT_GRACE_MS
 	# Native completion alone is insufficient: the local final-phase death
 	# callback must have supplied verified proof before a victory is accepted.
 	victory = victory and _finished and bool(_last_native_result.get("victory", false))
@@ -903,7 +924,9 @@ func finish_native_run(victory: bool) -> bool:
 	_clear_raid_phases()
 	w.menus.close()
 	active = false
-	if not victory and not _finished:
+	if await_personal_result:
+		_say("Đã kết thúc trận. Đang xác nhận phần thưởng riêng từ chủ phòng.")
+	elif not victory and not _finished:
 		_finished = true
 		last_receipt = {"ok": false, "reason": "defeat_or_timeout"}
 		_show_receipt()
@@ -933,6 +956,7 @@ func host_gone() -> bool:
 	pending = false
 	_launching = false
 	_aborted = true
+	_guest_result_deadline_ms = 0
 	if is_instance_valid(_waiting_dialog):
 		_waiting_dialog.hide()
 	if not _finished:
@@ -964,10 +988,14 @@ func _finish(result: Dictionary) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _receive_result(result_token: String, activity: String, result: Dictionary) -> void:
 	var w: World = _world()
+	var within_end_window: bool = activity == "world_boss" and _guest_result_deadline_ms > Time.get_ticks_msec() and _raid_scope_matches(w)
 	if not is_instance_valid(w) or not w.net.is_client() or multiplayer.get_remote_sender_id() != 1 \
-		or not active or _finished or result_token != token or activity != kind \
+		or not (active or within_end_window) or _finished or result_token != token or activity != kind \
 		or int(result.get("humans", 0)) != _humans or int(result.get("bots", -1)) != _bots:
 		return
+	if activity == "world_boss" and (result.get("boss_id") != boss_id or result.get("victory") != true or result.get("native_death") != true):
+		return
+	_guest_result_deadline_ms = 0
 	_finished = true
 	active = false
 	_settle(result)
@@ -1017,6 +1045,7 @@ func _show_receipt() -> void:
 			"already_settled": "Thưởng trận này đã được ghi trước đó; không nhận thêm lần nữa.",
 			"incomplete_native_result": "Chưa đạt điều kiện nhận thưởng: Emp cần hết 60 giây và phá ít nhất 1 mục tiêu; săn boss cần thắng và nhân vật còn sống.",
 			"defeat_or_timeout": "Chưa thắng trận hoặc đã hết giờ. Không nhận thưởng chiến thắng; build được giữ nguyên.",
+			"host_result_unconfirmed": "Chưa nhận được kết quả hợp lệ từ chủ phòng. Không cấp thưởng khi chưa xác minh chiến thắng; build được giữ nguyên.",
 			"host_disconnected": "Chủ phòng đã ngắt kết nối. Hoạt động kết thúc, không cấp thưởng khi chưa xác nhận kết quả. Build của bạn được giữ nguyên.",
 			"save_failed": "Chưa lưu được thưởng. Đang thử ghi lại; hãy giữ game mở.",
 			"save_not_ready": "Save chưa sẵn sàng. Đang thử ghi thưởng lại; hãy giữ game mở.",
@@ -1153,6 +1182,7 @@ func _end_raid_scope(w: World) -> void:
 		return
 	_raid_scope_token = ""
 	_raid_scope_world_id = 0
+	_guest_result_deadline_ms = 0
 	if w.has_meta("svv_coop_activity"):
 		w.remove_meta("svv_coop_activity")
 

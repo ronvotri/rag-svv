@@ -186,6 +186,39 @@ def _explicit_damage_entry(source, audit, api):
     source += "\t"+prefix+"damage_enemy("+", ".join(names)+", svv_w46_source)\n"
     return source
 
+def _stable_binding(body, name, audit, declaration=None):
+    """Prove no local or lambda parameter shadows/rebinds this actor/World.
+    GDScript lambdas retain lexical Player identity; self cannot be rebound.
+    Reject ambiguous bindings rather than attributing an attack by its tag.
+    """
+    if not name or name=="self":
+        return name=="self"
+    probe=body
+    if declaration is not None:
+        probe=probe[:declaration[0]]+" "*(declaration[1]-declaration[0])+probe[declaration[1]:]
+    ident=re.escape(name)
+    if re.search(r"\b(?:var|for)\s+"+ident+r"\b",probe) or re.search(r"(?m)^[ \t]*"+ident+r"\s*(?:[+\-*/%]?=)(?!=)",probe):
+        return False
+    for header in re.finditer(r"\bfunc(?:[ \t]+[A-Za-z_]\w*)?[ \t]*\(",probe):
+        parsed=audit.split_arguments(probe,header.end())
+        if parsed is None:
+            return False
+        spans,_=parsed
+        if any(re.match(r"^\s*"+ident+r"\b",probe[a:b]) for a,b in spans):
+            return False
+    return True
+
+def _world_receivers(body, worlds, audit):
+    if len(worlds)!=1 or not _stable_binding(body,worlds[0],audit):
+        return set()
+    names={worlds[0]}
+    # Accept only a one-time exact alias of the typed World argument.
+    for m in re.finditer(r"(?m)^[ \t]*var[ \t]+([A-Za-z_]\w*)[ \t]*(?::[ \t]*World[ \t]*)?(?::?=)[ \t]*"+re.escape(worlds[0])+r"[ \t]*$",body):
+        alias=m.group(1)
+        if alias not in names and _stable_binding(body,alias,audit,(m.start(),m.end())):
+            names.add(alias)
+    return names
+
 def _forward_verified_calls(source, kind, audit, api):
     if kind not in ROUTES:
         raise ValueError("Unknown outgoing source file")
@@ -193,40 +226,49 @@ def _forward_verified_calls(source, kind, audit, api):
         raise ValueError("Player identity declaration drift")
     replacements=[]
     counts={}
+    diagnostics={}
     for name,params,start,end,masked in audit.outgoing_methods(source,api):
         if name not in ROUTES[kind]:
             continue
         actors=[p for p,t,_ in params if t=="Player"]
         worlds=[p for p,t,_ in params if t=="World"]
         actor="self" if kind=="player" else actors[0] if len(actors)==1 else ""
-        if not actor or (kind!="main" and len(worlds)!=1):
-            continue
         body=masked[start:end]
-        # Avoid ambiguous nested/locally shadowed actor and asynchronous
-        # call statements. Delayed damage needs its own provenance contract.
-        if re.search(r"\bfunc\b",body) or (actor!="self" and re.search(r"\b(?:var|for)\s+"+re.escape(actor)+r"\b",body)):
+        receivers={None,"self"} if kind=="main" else _world_receivers(body,worlds,audit)
+        row={"calls":0,"receiver_rejected":0,"shape_rejected":0,"await_rejected":0,
+             "actor_stable":_stable_binding(body,actor,audit),"world_verified":bool(receivers),
+             "contains_lambda":bool(re.search(r"\bfunc\b",body))}
+        diagnostics[name]=row
+        if not actor or not receivers or not row["actor_stable"]:
             continue
+        # Explicit actor identity is preserved in lexical closures whose
+        # bindings are unambiguous. Never guess a pooled/deferred actor.
         for call in audit.OUTGOING_CALL.finditer(masked,start,end):
+            row["calls"]+=1
             receiver=call.group("receiver")
-            if (kind=="main" and receiver) or (kind!="main" and receiver!=worlds[0]):
+            if receiver not in receivers:
+                row["receiver_rejected"]+=1
                 continue
             parsed=audit.split_arguments(masked,call.end())
             if parsed is None:
+                row["shape_rejected"]+=1
                 continue
             spans,stop=parsed
             if stop>end or len(spans)<2 or len(spans)>6:
+                row["shape_rejected"]+=1
                 continue
-            # On the very first body line, rfind returns -1. Clamp to
-            # the body start instead of accidentally scanning the header.
             line_start=max(start,masked.rfind("\n",start,call.start())+1)
             line=masked[line_start:call.start()]
-            if re.search(r"\b(?:await|func)\b",line):
+            if re.search(r"\bawait\b",line):
+                row["await_rejected"]+=1
                 continue
             prefix=(receiver+"." if receiver else "")+"svv_w46_damage_from("+actor+", "
             replacements.append((call.start(),call.end(),prefix))
             counts[name]=counts.get(name,0)+1
     for first,last,replacement in reversed(sorted(replacements)):
         source=source[:first]+replacement+source[last:]
+    if kind=="player":
+        print("W46_BASIC_ROUTE_CONTRACT "+json.dumps(diagnostics,sort_keys=True),flush=True)
     return source,counts
 
 def patch_explicit_project(main_source,player_source,skills_source):

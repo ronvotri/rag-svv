@@ -228,6 +228,9 @@ def build(args):
                      "--project", project, "--activity", activity])
             run([sys.executable, ROOT / "tools/run-local-coop-qa.py", "--godot", godot,
                  "--project", project, "--activity", "festival", "--disconnect"])
+            if friend_playtest:
+                run([sys.executable, ROOT / "tools/run-local-coop-qa.py", "--godot", godot,
+                     "--project", project, "--activity", "world_boss", "--result-reorder-test"])
         if candidate:
             profile = work / "acceptance-profile"
             env = dict(os.environ, SVV_WORLD_BOSS_QA_SANDBOX="1")

@@ -104,7 +104,8 @@ def split_arguments(masked, start, limit=4000):
 
 def outgoing_methods(source, api):
     masked = api._masked_gd_code(source)
-    headers = list(HEADER.finditer(masked))
+    # Named nested lambdas are not independent class methods.
+    headers = list(re.finditer(r"(?m)^(?:static[ \t]+)?func[ \t]+([A-Za-z_]\w*)[ \t]*\(",masked))
     for i, header in enumerate(headers):
         parsed = split_arguments(masked, header.end())
         if parsed is None:
@@ -133,7 +134,12 @@ def outgoing_methods(source, api):
                 "string" if default.lstrip().startswith(("'",'"')) else
                 "expression")
             params.append((name,kind,default_kind))
-        yield header.group(1), params, stop+colon.end(), end, masked
+        start=stop+colon.end()
+        # Exclude subsequent class-level declarations from this body.
+        tail=re.search(r"(?m)^(?:@|(?:var|const|signal|class|enum|extends|class_name|static)\b)",masked[start:end])
+        if tail:
+            end=start+tail.start()
+        yield header.group(1), params, start, end, masked
 
 def classify_argument(raw, masked, params):
     raw, masked = raw.strip(), masked.strip()

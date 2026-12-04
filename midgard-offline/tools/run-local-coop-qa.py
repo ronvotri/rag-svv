@@ -20,10 +20,13 @@ def main():
     parser.add_argument('--godot', required=True, type=Path)
     parser.add_argument('--activity', choices=['adventure', 'festival', 'world_boss'], default='adventure')
     parser.add_argument('--disconnect', action='store_true', help='Verify host loss during an Emp/boss activity')
+    parser.add_argument('--result-reorder-test', action='store_true', help='Isolated actual boss win: deliver personal result after native end')
     parser.add_argument('--six-digits', action='store_true', help='Native LAN discovery and automatic signaling; share only six digits')
     parser.add_argument('--loopback-discovery', action='store_true', help='Explicit same-PC socket fixture; does not prove Wi-Fi broadcast across devices')
     parser.add_argument('--work', type=Path, default=ROOT / 'work/wave35')
     args = parser.parse_args()
+    if args.result_reorder_test and (args.activity!='world_boss' or args.disconnect):
+        parser.error('Result reorder is a World Boss victory fixture only')
     project = args.project.resolve(strict=True)
     if 'work' not in project.parts or not (project / 'project.godot').is_file():
         raise ValueError('Co-op runtime QA requires a disposable prepared project under work/')
@@ -35,7 +38,24 @@ def main():
     (project / (scene + '.tscn')).write_text('[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://' + scene + '.gd" id="1"]\n[node name="CoopRuntimeQA" type="Node"]\nscript = ExtResource("1")\n', encoding='utf-8')
     processes = []
     logs = []
+    result_adapter = project / "addons/svv_offline/coop_activities.gd"
+    original_adapter = None
     try:
+        if args.result_reorder_test:
+            original_adapter = result_adapter.read_text(encoding="utf-8")
+            anchor = '\t\t\t_receive_result.rpc_id(int(id), token, kind, personal)\n'
+            if original_adapter.count(anchor)!=1:
+                raise ValueError("Native co-op result reorder fixture anchor drift")
+            # Test-only delivery scheduling, never a fabricated result.
+            # Genuine host death/alive evidence is captured and forwarded.
+            delayed = '''\t\t\tvar qa_peer := int(id)
+\t\t\tvar qa_token := token
+\t\t\tvar qa_kind := kind
+\t\t\tvar qa_result := personal.duplicate(true)
+\t\t\tget_tree().create_timer(0.75,true,false,true).timeout.connect(func(): _receive_result.rpc_id(qa_peer,qa_token,qa_kind,qa_result))
+'''
+            result_adapter.write_text(original_adapter.replace(anchor,delayed,1),encoding="utf-8")
+            print("COOP_RUNTIME_QA REORDER_FIXTURE_INSTALLED",flush=True)
         for side in ['host', 'guest']:
             user = work / side
             (user / 'VotriValley/MidgardSVVOffline/save_snapshots').mkdir(parents=True)
@@ -48,6 +68,8 @@ def main():
                 '--coop-files=' + str(work), '--coop-activity=' + args.activity]
             if args.disconnect:
                 command.append('--coop-disconnect-test')
+            if args.result_reorder_test:
+                command.append('--coop-result-reorder-test')
             if args.six_digits:
                 command.append('--six-digit-pairing')
                 if args.loopback_discovery:
@@ -83,6 +105,9 @@ def main():
                 p.wait(timeout=10)
         for log in logs:
             log.close()
+        if original_adapter is not None:
+            result_adapter.write_text(original_adapter,encoding='utf-8')
+            print('COOP_RUNTIME_QA REORDER_FIXTURE_REMOVED',flush=True)
 
 
 if __name__ == '__main__':
