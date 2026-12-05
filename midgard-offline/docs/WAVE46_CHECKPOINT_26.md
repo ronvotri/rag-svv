@@ -1,0 +1,7 @@
+# W46-26 — Pin release runner to supported browser environment
+
+Publish #46 (47499581960, job 145610339818) on 3d0df1d8: all native gameplay, ordinary/reordered co-op, migration and journal assertions PASS, wave46_release_migration_passed=true, wave46_export_project_passed=true, export_passed=true, pages_package_passed=true. STATIC PAGES PASS: 64 files, 2 split assets. Private Web #10 (47499578251) on Ubuntu 24.04 also completed successfully including browser offline restart.
+
+The production job failed during browser installation, BEFORE running browser QA or uploading any game files. Exact diagnostic: "Playwright does not support chromium on ubuntu26.04-x64". ubuntu-latest changed to 26.04. There is no evidence of a game/browser runtime failure in this release package.
+
+Pin production to ubuntu-24.04, matching the successful private browser workflow. Keep Playwright 1.51.0 and existing browser checks. Install dependencies and launch Chromium with the same headless rendering flags before the expensive rebuild, so unsupported environments fail early. No gameplay, save, release identity, Cloudflare permissions or old URL changes. Do not bypass pre-deploy or post-deploy browser QA. Fresh publish run required because the prior job did not retain the game package.

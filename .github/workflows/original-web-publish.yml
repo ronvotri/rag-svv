@@ -38,7 +38,9 @@ jobs:
     permissions:
       contents: write
     if: ${{ (github.event_name == 'push' && vars.RAGNAROK_AUTO_DEPLOY_WEB == 'true') || (github.event_name == 'workflow_dispatch' && inputs.redistribution_rights_confirmed == true) }}
-    runs-on: ubuntu-latest
+    # Match the successful W46 private browser runner. ubuntu-latest now
+    # resolves to 26.04, unsupported by pinned Playwright 1.51.
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     environment: web-production
     env:
@@ -74,6 +76,19 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y xvfb
+      - name: Provision and smoke-test pinned Chromium before expensive build
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch(headless=True, args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+              page = browser.new_page()
+              page.set_content("<title>W46 browser provisioned</title>")
+              assert page.title() == "W46 browser provisioned"
+              browser.close()
+          PY
       - name: Rebuild W46 release with existing Web save namespace
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,8 +124,6 @@ jobs:
           PY
       - name: Verify exact staged release in isolated browser before publishing
         run: |
-          python -m pip install playwright==1.51.0
-          python -m playwright install --with-deps chromium
           python midgard-offline/review/run-live-web-qa.py --expected "$GITHUB_SHA" --browser --local-package midgard-offline/work/cloud/cloudflare-deploy/public --output midgard-offline/work/w46-release-local-browser.json
       - name: Read existing Pages project's production branch
         id: pages
