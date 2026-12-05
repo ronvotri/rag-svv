@@ -25,5 +25,13 @@ class PlaytestScopeTest(unittest.TestCase):
         self.assertEqual(mod.widen('if args.has("--haneul-native-qa") and args.has("--haneul-direct-map-fixture"):\n\tpass\n')[1],0)
         self.assertIn('arg.contains("fixture") or arg.ends_with("-qa")',mod.GATE_SCRIPT)
 
+    def test_release_gate_preserves_old_web_identity(self):
+        self.assertEqual(mod.RELEASE_USER_DIR,"VotriValley/MidgardSVVMVPPreview")
+        self.assertIn('application/config/svv_wave46_release',mod.RELEASE_GATE_SCRIPT)
+        self.assertIn('OS.has_feature("svv_mvp_preview") and OS.has_feature("svv_wave46_release")',mod.RELEASE_GATE_SCRIPT)
+        self.assertNotIn(mod.USER_DIR,mod.RELEASE_GATE_SCRIPT)
+        self.assertIn('arg.contains("fixture") or arg.ends_with("-qa")',mod.RELEASE_GATE_SCRIPT)
+        self.assertIn('args.has("--wave46-release-smoke") and OS.get_environment("SVV_W46_RELEASE_SMOKE") == "1"',mod.RELEASE_GATE_SCRIPT)
+
 if __name__=="__main__":
     unittest.main()

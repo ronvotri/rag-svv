@@ -52,9 +52,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--retain-pages", type=Path, help="Retain locally staged Pages files for explicitly authorized manual release; never uploads")
     parser.add_argument("--upstream-candidate", action="store_true", help="Build isolated 0.2.13 candidate from direct 0.2.11 plus one verified patch")
-    parser.add_argument("--wave46-playtest", action="store_true", help="Isolated 0.2.13 friendship candidate, no deployment")
+    scope=parser.add_mutually_exclusive_group()
+    scope.add_argument("--wave46-playtest", action="store_true", help="Isolated 0.2.13 friendship candidate, no deployment")
+    scope.add_argument("--wave46-release", action="store_true", help="Same-namespace Web release package, native migration gate, no deployment")
     args_cli = parser.parse_args()
-    if args_cli.wave46_playtest and not args_cli.upstream_candidate:
+    if (args_cli.wave46_playtest or args_cli.wave46_release) and not args_cli.upstream_candidate:
         parser.error("Wave46 requires --upstream-candidate")
     destination = args_cli.retain_pages.resolve() if args_cli.retain_pages is not None else None
     if destination is not None and (destination.exists() or ROOT / "work" not in destination.parents):
@@ -64,7 +66,7 @@ def main():
     report = {"scope": "ephemeral export compatibility only", "stage": "initial",
               "version": "0.2.11", "candidate_hash_matched": False,
               "export_passed": False, "browser_tested": False,
-              "uploaded_client": False, "deployed": False, "wave46_playtest": args_cli.wave46_playtest, "wave46_export_project_passed": False}
+              "uploaded_client": False, "deployed": False, "wave46_playtest": args_cli.wave46_playtest, "wave46_release":args_cli.wave46_release, "wave46_export_project_passed": False, "wave46_release_migration_passed":False}
     try:
         with tempfile.TemporaryDirectory(prefix="mvp-web-export-") as folder:
             private = Path(folder)
@@ -125,6 +127,8 @@ def main():
                 command.append("--upstream-candidate")
             if args_cli.wave46_playtest:
                 command.append("--wave46-playtest")
+            if args_cli.wave46_release:
+                command.append("--wave46-release")
             with log_path.open("w", encoding="utf-8") as log:
                 result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=2400)
             stages = []
@@ -147,6 +151,10 @@ def main():
                         prepare_steps.append(line.strip().split()[-1])
                     if line.strip() == "W46_WEB_PLAYTEST_ACCEPTED isolated_save=true friend_probes_removed=true":
                         report["wave46_export_project_passed"] = True
+                    if line.strip() == "W46_WEB_RELEASE_MIGRATION_ACCEPTED existing_namespace=true native_encrypted_save=true legacy_run_resume=true":
+                        report["wave46_release_migration_passed"] = True
+                    if line.startswith("W46_LEGACY_SAVE_QA ") and len(line)<240:
+                        report.setdefault("wave46_legacy_save_markers",[]).append(line.strip())
                     if line.strip() == "SVV_NATIVE_BRANCH_FIXTURE_REMOVED":
                         branch_fixture_removed = True
                     if line.startswith("SVV_RAID_STATS_CONTRACT "):
@@ -248,8 +256,10 @@ def main():
                 raise ValueError("Web export failed")
             if args_cli.upstream_candidate and not report["native_branch_pickup_acceptance"]["passed"]:
                 raise ValueError("Native branch pickup/reload acceptance missing")
-            if args_cli.wave46_playtest and not report["wave46_export_project_passed"]:
+            if (args_cli.wave46_playtest or args_cli.wave46_release) and not report["wave46_export_project_passed"]:
                 raise ValueError("Wave46 export-project acceptance missing")
+            if args_cli.wave46_release and not report["wave46_release_migration_passed"]:
+                raise ValueError("Wave46 same-namespace migration acceptance missing")
             report["stage"] = "verify_export"
             files = {}
             for name in ("index.html", "index.js", "index.wasm", "index.pck"):

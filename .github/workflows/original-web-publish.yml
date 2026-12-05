@@ -39,7 +39,7 @@ jobs:
       contents: write
     if: ${{ (github.event_name == 'push' && vars.RAGNAROK_AUTO_DEPLOY_WEB == 'true') || (github.event_name == 'workflow_dispatch' && inputs.redistribution_rights_confirmed == true) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     environment: web-production
     env:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -70,13 +70,17 @@ jobs:
           node --test midgard-offline/tests/*.test.cjs
           python -m unittest discover -s midgard-offline/tests -p 'test_*.py'
           python -m py_compile midgard-offline/tools/*.py
-      - name: Rebuild tested 0.2.13 co-op client and retain validated Pages package
+      - name: Install isolated renderer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb
+      - name: Rebuild W46 release with existing Web save namespace
         env:
           GH_TOKEN: ${{ github.token }}
           SVV_PINNED_PCK: ${{ github.workspace }}/midgard-offline/work/pinned-input/source-0213.pck
         run: |
           python midgard-offline/tools/fetch-build-input.py
-          python midgard-offline/review/run-web-export-probe.py --upstream-candidate --retain-pages midgard-offline/work/cloud/cloudflare-deploy
+          python midgard-offline/review/run-web-export-probe.py --upstream-candidate --wave46-release --retain-pages midgard-offline/work/cloud/cloudflare-deploy
       - name: Stage only static Cloudflare Pages assets
         id: pack
         run: |
@@ -94,12 +98,20 @@ jobs:
           assert manifest["version"] == __import__("os").environ["GITHUB_SHA"], "Wrong package version"
           report = json.loads(Path("midgard-offline/work/world-boss-web-export-probe.json").read_text(encoding="utf-8"))
           assert report["candidate_hash_matched"] and report["export_passed"] and report["pages_package_passed"]
+          assert report["wave46_release"] and not report["wave46_playtest"]
+          assert report["wave46_export_project_passed"] and report["wave46_release_migration_passed"]
+          assert any("PASS raid_required_surviving_victory" in row for row in report["raid_phase_acceptance_markers"])
           assert report["initial_splash_markup_verified"], "Old splash fix not verified"
           assert report["version"] == "0.2.13" and report["upstream_candidate"]["version"] == "0.2.13", "Wrong upstream client"
           assert not (base / "r2").exists(), "Unexpected R2 asset output"
           assert not (base / "functions").exists(), "Unexpected Pages Functions"
           print("STATIC PAGES PASS:", len(assets), "files and", len(manifest["large_assets"]), "split assets")
           PY
+      - name: Verify exact staged release in isolated browser before publishing
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          python midgard-offline/review/run-live-web-qa.py --expected "$GITHUB_SHA" --browser --local-package midgard-offline/work/cloud/cloudflare-deploy/public --output midgard-offline/work/w46-release-local-browser.json
       - name: Read existing Pages project's production branch
         id: pages
         run: |
@@ -126,11 +138,14 @@ jobs:
             --branch "${{ steps.pages.outputs.branch }}" \
             --commit-hash "${{ steps.pack.outputs.sha }}"
         working-directory: midgard-offline/work/cloud/cloudflare-deploy
+      - name: Verify same-origin deployed release in a fresh browser
+        run: |
+          python midgard-offline/review/run-live-web-qa.py --expected "$GITHUB_SHA" --browser --output midgard-offline/work/w46-release-live-browser.json
       - name: Deployment summary
         if: success()
         run: |
           {
-            echo "## Ragnarok Web: Pages-only deployment submitted"
+            echo "## Ragnarok Web: Wave46 deployed and browser verified"
             echo "Project: rag-svv-web"
             echo "Original client commit: ${{ steps.pack.outputs.sha }}"
             echo "Beta release: release/ragnarok-web (pinned to commit ${{ github.sha }})."
@@ -138,7 +153,7 @@ jobs:
             echo "Same HTTPS origin and game entry path; no save database deletion or reset."
             echo "HTTPS site: https://rag-svv-web.pages.dev"
             echo "No R2, database or backend gameplay server."
-            echo "Browser/device QA and player-save QA are still required."
+            echo "Native encrypted legacy profile and run resume passed; fresh browser startup and offline restart verified. Physical device and manual player-save QA still required."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Retain bounded build diagnostics
         if: always()
@@ -148,5 +163,7 @@ jobs:
           path: |
             midgard-offline/work/world-boss-web-export-probe.json
             midgard-offline/work/controller-ui-report.json
+            midgard-offline/work/w46-release-local-browser.json
+            midgard-offline/work/w46-release-live-browser.json
           if-no-files-found: ignore
           retention-days: 7

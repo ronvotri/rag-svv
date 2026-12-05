@@ -91,7 +91,11 @@ def build(args):
     cloud = load("cloud-build-original")
     pin = json.loads((ROOT / "review/upstream-0.2.11-pin.json").read_text(encoding="utf-8"))
     candidate = bool(getattr(args, "upstream_candidate", False))
-    friend_playtest = bool(getattr(args, "wave46_playtest", False))
+    friend_release = bool(getattr(args, "wave46_release", False))
+    isolated_playtest = bool(getattr(args, "wave46_playtest", False))
+    if friend_release and isolated_playtest:
+        raise ValueError("Select exactly one W46 export scope")
+    friend_playtest = friend_release or isolated_playtest
     if friend_playtest and not candidate:
         raise ValueError("Wave46 requires the reviewed 0.2.13 candidate")
     if candidate:
@@ -319,8 +323,31 @@ def build(args):
             # Ordinary export and all production commands remain untouched.
             print("W46_WEB_PLAYTEST_PREPARE", flush=True)
             friendship = load("enable-friend-playtest-wave46")
-            friendship.install(project, reuse_death_observer=True)
+            migration_script = project / "svv_w46_legacy_save_qa.gd"
+            migration_scene = project / "svv_w46_legacy_save_qa.tscn"
+            migration_env = dict(os.environ,SVV_W46_RELEASE_SMOKE="1")
+            migration_args = ["--offline-test","--no-native","--wave46-release-smoke","--wave46-playtest"]
+            if friend_release:
+                # Seed a synthetic OLD native profile before installing W46.
+                # Both processes have the same existing Web namespace, but
+                # a disposable data root that never touches a player profile.
+                for variable in ("APPDATA","XDG_DATA_HOME","XDG_CONFIG_HOME","XDG_CACHE_HOME"):
+                    directory=work/"friend-release-migration-profile"/variable.lower()
+                    directory.mkdir(parents=True,exist_ok=True)
+                    migration_env[variable]=str(directory)
+                shutil.copyfile(ROOT/"review/w46-legacy-save-qa.gd",migration_script)
+                migration_scene.write_text('[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://svv_w46_legacy_save_qa.gd" id="1"]\n[node name="LegacySaveQA" type="Node"]\nscript = ExtResource("1")\n',encoding="utf-8")
+                run([godot,"--headless","--editor","--path",project,"--import","--quit"])
+                result=subprocess.run([str(godot),"--headless","--path",str(project),"res://svv_w46_legacy_save_qa.tscn","--",*migration_args,"--seed-legacy"],env=migration_env,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=90)
+                for line in result.stdout.splitlines():
+                    if line.startswith("W46_LEGACY_SAVE_QA "):
+                        print(line,flush=True)
+                if result.returncode or "SCRIPT ERROR:" in result.stdout+result.stderr or "W46_LEGACY_SAVE_QA SEED_PASS" not in result.stdout:
+                    raise ValueError("W46 legacy encrypted save seed failed")
+            friendship.install(project, reuse_death_observer=True, release=friend_release)
             env = dict(os.environ)
+            if friend_release:
+                env["SVV_W46_RELEASE_SMOKE"]="1"
             for variable in ("APPDATA","XDG_DATA_HOME","XDG_CONFIG_HOME","XDG_CACHE_HOME"):
                 directory = work / "friend-export-profile" / variable.lower()
                 directory.mkdir(parents=True, exist_ok=True)
@@ -332,7 +359,7 @@ def build(args):
                 raise ValueError("Wave46 export-project import failed")
             result = subprocess.run([str(godot),"--headless","--path",str(project),
                 "res://addons/svv_offline/qa/friend_party_native_probe.tscn","--",
-                "--offline-test","--no-native","--wave46-playtest"],env=env,
+                "--offline-test","--no-native","--wave46-playtest",*(["--wave46-release-smoke"] if friend_release else [])],env=env,
                 capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=180)
             markers = [line for line in result.stdout.splitlines() if line.startswith("W45_NATIVE_QA ")]
             for line in markers:
@@ -341,12 +368,24 @@ def build(args):
             if result.returncode or "SCRIPT ERROR:" in result.stdout+result.stderr or "W45_NATIVE_QA COMPLETE errors=0" not in markers or any("W45_NATIVE_QA PASS w46_candidate_"+key not in markers for key in required):
                 print(result.stdout+result.stderr,flush=True)
                 raise ValueError("Wave46 export-project integration smoke failed")
+            if friend_release:
+                result=subprocess.run([str(godot),"--headless","--path",str(project),"res://svv_w46_legacy_save_qa.tscn","--",*migration_args],env=migration_env,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=120)
+                for line in result.stdout.splitlines():
+                    if line.startswith("W46_LEGACY_SAVE_QA "):
+                        print(line,flush=True)
+                required_migration=("legacy_profile_reloaded","legacy_run_snapshot_reloaded","legacy_native_resume","legacy_resume_no_new_awards","legacy_friends_and_party_preserved","legacy_journal_two_hearts","legacy_new_run_migrates","legacy_unrelated_settings_preserved","legacy_migration_disk")
+                if result.returncode or "SCRIPT ERROR:" in result.stdout+result.stderr or "W46_LEGACY_SAVE_QA COMPLETE errors=0" not in result.stdout or any("W46_LEGACY_SAVE_QA PASS "+key not in result.stdout for key in required_migration):
+                    raise ValueError("W46 existing Web save migration acceptance failed")
+                for path in (migration_script,migration_scene,migration_script.with_suffix(".gd.uid")):
+                    path.unlink(missing_ok=True)
+                print("W46_WEB_RELEASE_MIGRATION_ACCEPTED existing_namespace=true native_encrypted_save=true legacy_run_resume=true",flush=True)
             friendship.strip_friend_probes(project)
             qa = project / "addons/svv_offline/qa"
             if any(qa.glob("friend_*")) or any(qa.glob("wave45_load_probe.*")):
                 raise ValueError("Wave46 friend QA scenes survived cleanup")
             preset_text = preset.read_text(encoding="utf-8")
-            preset.write_text(replace_exact(preset_text,'custom_features="offline,svv_mvp_preview"','custom_features="offline,svv_mvp_preview,svv_wave46_playtest"'),encoding="utf-8")
+            feature="svv_wave46_release" if friend_release else "svv_wave46_playtest"
+            preset.write_text(replace_exact(preset_text,'custom_features="offline,svv_mvp_preview"','custom_features="offline,svv_mvp_preview,'+feature+'"'),encoding="utf-8")
             print("W46_WEB_PLAYTEST_ACCEPTED isolated_save=true friend_probes_removed=true",flush=True)
         args.output.mkdir(parents=True, exist_ok=False)
         print("LOCAL_MVP_WEB_STAGE export", flush=True)
@@ -397,7 +436,9 @@ def main():
     parser.add_argument("--town-visual-output", type=lambda p: Path(p).expanduser().resolve(), help="Optional isolated renderer screenshot review (Linux/Xvfb)")
     parser.add_argument("--auto-tools", action="store_true", help="Download verified build tools/fonts only on Linux/WSL")
     parser.add_argument("--upstream-candidate", action="store_true", help="Use the independently verified merged 0.2.13 PCK and native destinations; never apply a second patch")
-    parser.add_argument("--wave46-playtest", action="store_true", help="Opt in to isolated friendship candidate; never use for public deployment")
+    scope=parser.add_mutually_exclusive_group()
+    scope.add_argument("--wave46-playtest", action="store_true", help="Isolated friendship candidate")
+    scope.add_argument("--wave46-release", action="store_true", help="Same-namespace Web release; requires real legacy save acceptance")
     parser.add_argument("--authorized-local-client", action="store_true",
                         help="Confirm permission to prepare and run the supplied client locally")
     args = parser.parse_args()

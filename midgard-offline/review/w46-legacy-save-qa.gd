@@ -1,0 +1,163 @@
+extends Node
+## Synthetic encrypted profile/suspended run across old->W46 export projects.
+## This scene is removed before export. Never uses a real player profile.
+const LEGACY := "svv_offline_friends"
+const ROSTER := "svv_offline_party"
+const BONDS := "svv_friend_bonds_v1"
+const JOBS := ["acolyte","swordsman","archer"]
+const PATH := "user://svv_w46_legacy_qa.json"
+var errors := 0
+
+func check(ok: bool, label: String) -> bool:
+	print("W46_LEGACY_SAVE_QA ", "PASS " if ok else "FAIL ", label)
+	if not ok:
+		errors += 1
+	return ok
+
+func finish() -> void:
+	print("W46_LEGACY_SAVE_QA COMPLETE errors=",errors)
+	get_tree().quit(0 if errors == 0 else 1)
+
+func _ready() -> void:
+	_run.call_deferred()
+
+func wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds,true,false,true).timeout
+
+func same(a: Variant,b: Variant) -> bool:
+	return JSON.parse_string(JSON.stringify(a)) == JSON.parse_string(JSON.stringify(b))
+
+func stable() -> Dictionary:
+	return {"zeny":Save.zeny(),"materials":Save.materials().duplicate(true),"legacy":Save.setting(LEGACY,[]),"party":Save.setting(ROSTER,[]),"sentinel":Save.setting("svv_w46_legacy_qa_sentinel",""),"builds":Save.tower_builds().duplicate(true)}
+
+func native_world() -> World:
+	var w: World = load("res://scenes/main.tscn").instantiate() as World
+	get_tree().root.add_child(w)
+	await wait(0.8)
+	w.menus.auto_pick = true
+	return w
+
+func start(w: World) -> void:
+	w.enter_town("mage")
+	await wait(0.5)
+	w.menus.auto_pick = true
+	w.coop_classes.assign(JOBS)
+	w.training = false
+	w.festival_mode = false
+	w.set_stage("prontera")
+	w.start_run("mage")
+
+func ready(w: World) -> bool:
+	var until: int = Time.get_ticks_msec()+20000
+	while Time.get_ticks_msec()<until:
+		if w.running and is_instance_valid(w.player) and w.heroes.size()==4 and not get_tree().paused:
+			return true
+		await get_tree().process_frame
+	return false
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if not check(Save._name=="profile_offline_test" and args.has("--offline-test") and args.has("--wave46-release-smoke") and OS.get_environment("SVV_W46_RELEASE_SMOKE")=="1" and str(ProjectSettings.get_setting("application/config/custom_user_dir_name",""))=="VotriValley/MidgardSVVMVPPreview","isolated_old_namespace"):
+		finish()
+		return
+	if args.has("--seed-legacy"):
+		if not check(not RunSave.exists() and Save.setting(BONDS,{}).is_empty() and not FileAccess.file_exists(PATH),"fresh_old_profile"):
+			finish()
+			return
+		Save.set_setting("privacy_seen",true)
+		Save.set_setting("onboarded",true)
+		Save.set_setting(LEGACY,JOBS)
+		Save.set_setting(ROSTER,JOBS)
+		Save.set_setting("svv_w46_legacy_qa_sentinel","preserve-this-existing-field")
+		Save.data["zeny"]=12345
+		Save.materials()["oridecon"]=7
+		Save._dirty=true
+		Save.flush()
+		var w := await native_world()
+		await start(w)
+		if not check(await ready(w),"old_native_party_ready"):
+			finish()
+			return
+		w.autopilot=false
+		if not check(RunSave.save(w),"old_native_run_saved"):
+			finish()
+			return
+		Save.flush()
+		Save.load_profile()
+		var disk: Dictionary=RunSave.info()
+		if not check(not Save._dirty and not disk.is_empty() and disk.get("offline_party",[]).size()==3 and not disk.has("svv_w45_schedule") and not disk.has("svv_w46_party_bond"),"old_snapshot_has_no_friend_extension"):
+			finish()
+			return
+		var f := FileAccess.open(PATH,FileAccess.WRITE)
+		if f==null:
+			finish()
+			return
+		f.store_string(JSON.stringify({"profile":stable(),"snapshot":disk}))
+		f.close()
+		print("W46_LEGACY_SAVE_QA SEED_PASS")
+		finish()
+		return
+	var expected: Variant=JSON.parse_string(FileAccess.get_file_as_string(PATH))
+	if not check(expected is Dictionary and expected.has("profile") and expected.has("snapshot"),"seed_witness_exists"):
+		finish()
+		return
+	if not check(same(stable(),expected.profile) and Save.setting(BONDS,{}).is_empty(),"legacy_profile_reloaded"):
+		finish()
+		return
+	if not check(RunSave.exists() and same(RunSave.info(),expected.snapshot),"legacy_run_snapshot_reloaded"):
+		finish()
+		return
+	var gate: Script=load("res://addons/svv_offline/friend_playtest_scope.gd")
+	if not check(gate!=null and gate.call("active")==true,"release_scope_active"):
+		finish()
+		return
+	var w := await native_world()
+	if not check(RunSave.resume(w),"legacy_native_resume"):
+		finish()
+		return
+	w.menus.close()
+	get_tree().paused=false
+	w.autopilot=false
+	if not check(await ready(w),"legacy_resume_party_ready"):
+		finish()
+		return
+	await wait(0.5)
+	var party: Node=w.get_node_or_null("SVVW46Party")
+	var scheduler: Node=w.get_node_or_null("SVVW45Runtime")
+	if not check(is_instance_valid(party) and party.get("status")=="skipped" and is_instance_valid(scheduler) and scheduler.get("status")=="skipped" and Save.setting(BONDS,{}).is_empty(),"legacy_resume_no_new_awards"):
+		finish()
+		return
+	check(Save.setting(LEGACY,[])==JOBS and Save.setting(ROSTER,[])==JOBS,"legacy_friends_and_party_preserved")
+	w.call("_end_run",false)
+	await wait(0.5)
+	w.enter_town("mage")
+	await wait(0.5)
+	w.menus.show_friends()
+	await wait(0.3)
+	SVVAssistant._select_friend("acolyte")
+	await wait(0.2)
+	check(SVVAssistant.panel.visible and SVVAssistant.friend_details.text.contains("2 tim"),"legacy_journal_two_hearts")
+	var before:=stable()
+	w.menus.close()
+	await start(w)
+	if not check(await ready(w),"legacy_new_native_run_ready"):
+		finish()
+		return
+	var until: int=Time.get_ticks_msec()+15000
+	while Time.get_ticks_msec()<until:
+		party=w.get_node_or_null("SVVW46Party")
+		scheduler=w.get_node_or_null("SVVW45Runtime")
+		if is_instance_valid(party) and party.get("status")=="new" and is_instance_valid(scheduler) and scheduler.get("status")=="new":
+			break
+		await get_tree().process_frame
+	var data: Dictionary=Save.setting(BONDS,{})
+	var rows: Dictionary=data.get("friends",{})
+	var valid: bool=rows.size()>=3
+	for job in JOBS:
+		valid=valid and rows.get(job,{}).get("status")=="friend" and int(rows.get(job,{}).get("points",0))==20
+	check(valid and is_instance_valid(party) and party.get("status")=="new" and is_instance_valid(scheduler) and scheduler.get("status")=="new","legacy_new_run_migrates")
+	check(same(before,stable()),"legacy_unrelated_settings_preserved")
+	Save.flush()
+	Save.load_profile()
+	check(same(data,Save.setting(BONDS,{})) and same(before,stable()),"legacy_migration_disk")
+	finish()
