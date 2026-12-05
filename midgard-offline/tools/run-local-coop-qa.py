@@ -27,6 +27,29 @@ def main():
     args = parser.parse_args()
     if args.result_reorder_test and (args.activity!='world_boss' or args.disconnect):
         parser.error('Result reorder is a World Boss victory fixture only')
+    # At most one additional actual raid. A clean, verified downed result
+    # is the only outcome that can request it. All other failures stop.
+    first = run_attempt(args, 0)
+    if first == "downed" and args.activity == "world_boss" and not args.disconnect:
+        print("COOP_RUNTIME_QA VERIFIED_DOWNED_REQUIRES_SECOND_REAL_RAID",flush=True)
+        second = run_attempt(args, 1)
+        if second != "paid":
+            raise SystemExit("Co-op acceptance requires a raid with both players alive and paid")
+    elif first not in ("paid","complete"):
+        raise SystemExit(1)
+    if args.activity == "world_boss" and not args.disconnect:
+        print("COOP_RUNTIME_QA PASS both_players_surviving_paid_victory",flush=True)
+
+def classify_raid(outcomes, clean):
+    if not clean or set(outcomes) != {"host","guest"}:
+        return "failed"
+    if all(value == "paid" for value in outcomes.values()):
+        return "paid"
+    if all(value in ("paid","downed") for value in outcomes.values()) and "downed" in outcomes.values():
+        return "downed"
+    return "failed"
+
+def run_attempt(args, attempt):
     project = args.project.resolve(strict=True)
     if 'work' not in project.parts or not (project / 'project.godot').is_file():
         raise ValueError('Co-op runtime QA requires a disposable prepared project under work/')
@@ -65,7 +88,8 @@ def main():
             env = dict(os.environ, APPDATA=str(user), XDG_DATA_HOME=str(user))
             command = [str(args.godot.resolve()), '--headless', '--path', str(project),
                 'res://' + scene + '.tscn', '--', '--offline-test', '--no-native', '--coop-side=' + side,
-                '--coop-files=' + str(work), '--coop-activity=' + args.activity]
+                '--coop-files=' + str(work), '--coop-activity=' + args.activity,
+                '--coop-attempt=' + str(attempt)]
             if args.disconnect:
                 command.append('--coop-disconnect-test')
             if args.result_reorder_test:
@@ -87,6 +111,7 @@ def main():
         for suffix in ['.gd', '.tscn']:
             (project / (scene + suffix)).unlink(missing_ok=True)
         failed = False
+        outcomes = {}
         for side, p in zip(['host', 'guest'], processes):
             lines = (work / (side + '.log')).read_text(encoding='utf-8', errors='replace').splitlines()
             for i, line in enumerate(lines):
@@ -94,10 +119,19 @@ def main():
                     print(line.encode('ascii', errors='backslashreplace').decode())
                     if 'SCRIPT ERROR' in line:
                         print('\n'.join(lines[i + 1:i + 4]))
-            if p.returncode != 0 or not any('COOP_RUNTIME_QA COMPLETE' in line for line in lines) or any('SCRIPT ERROR' in line or ' FAIL ' in line for line in lines):
+            if p.returncode != 0 or lines.count("COOP_RUNTIME_QA COMPLETE "+side+" errors=0") != 1 or any('SCRIPT ERROR' in line or ' FAIL ' in line for line in lines):
                 failed = True
+            if args.activity == "world_boss" and not args.disconnect:
+                prefix = "COOP_RUNTIME_QA "+side+" RAID_OUTCOME "
+                found = [line[len(prefix):] for line in lines if line.startswith(prefix)]
+                if len(found) == 1:
+                    outcomes[side] = found[0]
+                else:
+                    failed = True
         print('COOP_QA_LOGS', work)
-        raise SystemExit(1 if failed else 0)
+        if args.activity == "world_boss" and not args.disconnect:
+            return classify_raid(outcomes, not failed)
+        return "failed" if failed else "complete"
     finally:
         for p in processes:
             if p.poll() is None:

@@ -130,7 +130,7 @@ def main():
             if args_cli.wave46_release:
                 command.append("--wave46-release")
             with log_path.open("w", encoding="utf-8") as log:
-                result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=2400)
+                result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=3300 if (args_cli.wave46_playtest or args_cli.wave46_release) else 2400)
             stages = []
             acceptance_markers = {"native_activity": [], "class_navigation": [], "controller_ui": []}
             coop_markers = []

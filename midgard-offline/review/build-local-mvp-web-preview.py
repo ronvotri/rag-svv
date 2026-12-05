@@ -229,12 +229,12 @@ def build(args):
             run([sys.executable, ROOT / "tools/run-coop-rules-qa.py", "--godot", godot])
             for activity in ("adventure", "festival", "world_boss"):
                 run([sys.executable, ROOT / "tools/run-local-coop-qa.py", "--godot", godot,
-                     "--project", project, "--activity", activity])
+                     "--project", project, "--activity", activity], timeout=900)
             run([sys.executable, ROOT / "tools/run-local-coop-qa.py", "--godot", godot,
                  "--project", project, "--activity", "festival", "--disconnect"])
             if friend_playtest:
                 run([sys.executable, ROOT / "tools/run-local-coop-qa.py", "--godot", godot,
-                     "--project", project, "--activity", "world_boss", "--result-reorder-test"])
+                     "--project", project, "--activity", "world_boss", "--result-reorder-test"], timeout=900)
         if candidate:
             profile = work / "acceptance-profile"
             env = dict(os.environ, SVV_WORLD_BOSS_QA_SANDBOX="1")

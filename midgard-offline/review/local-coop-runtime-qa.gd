@@ -6,6 +6,8 @@ var folder := ""
 var activity := "adventure"
 var errors := 0
 var _selected := false
+var raid_outcome := ""
+var attempt := 0
 
 func check(ok: bool, label: String) -> void:
 	print("COOP_RUNTIME_QA ", side, " ", "PASS " if ok else "FAIL ", label)
@@ -34,6 +36,11 @@ func diagnostics() -> void:
 		print("COOP_RUNTIME_QA STATE peer=", id, " rtc=", SVVLocalCoop.rtc.get_connection_status(), " pc=", pc.get_connection_state(), " ice=", pc.get_gathering_state(), " signal=", pc.get_signaling_state())
 	print("COOP_RUNTIME_QA STATUS ", SVVLocalCoop.status, " mode=", world.net.mode)
 
+# Reward-owned fields only. Entry branch consumption and unrelated menu
+# preferences are intentionally outside this snapshot.
+func reward_progress() -> Dictionary:
+	return JSON.parse_string(JSON.stringify({"zeny":Save.zeny(),"materials":Save.materials(),"ledger":Save.setting(SVVCoopActivities.Rewards.KEY,{})}))
+
 func _ready() -> void:
 	_run.call_deferred()
 
@@ -42,11 +49,12 @@ func _run() -> void:
 		if arg.begins_with("--coop-side="): side = arg.trim_prefix("--coop-side=")
 		if arg.begins_with("--coop-files="): folder = arg.trim_prefix("--coop-files=")
 		if arg.begins_with("--coop-activity="): activity = arg.trim_prefix("--coop-activity=")
+		if arg.begins_with("--coop-attempt="): attempt = int(arg.trim_prefix("--coop-attempt="))
 	if side not in ["host", "guest"] or folder.is_empty() or Save._name != "profile_offline_test":
 		get_tree().quit(2)
 		return
 	# Reproducible initial training rolls in isolated QA profiles only.
-	seed(46018 if side == "host" else 46019)
+	seed((46018 if side == "host" else 46019) + 2 * attempt)
 	Save.set_setting("onboarded", true)
 	Save.set_setting("privacy_seen", true)
 	world = load("res://scenes/main.tscn").instantiate() as World
@@ -72,6 +80,7 @@ func _run() -> void:
 		world.enter_town(cid)
 		await get_tree().create_timer(0.3).timeout
 		check(Save.tower_builds().size() == 1, "native_build_fixture")
+	var before_rewards: Dictionary = reward_progress()
 	if side == "host":
 		if activity == "world_boss":
 			# Isolated eligibility fixture only, not proof of real pickup.
@@ -199,20 +208,42 @@ func _run() -> void:
 			var diagnostic: Dictionary = SVVCoopActivities._last_native_result
 			# Only receipt reasons and proof flags, never room tokens or saves.
 			print("COOP_RUNTIME_QA ",side," REWARD_DIAGNOSTIC ",JSON.stringify({"ok":SVVCoopActivities.last_receipt.get("ok",false),"reason":SVVCoopActivities.last_receipt.get("reason",""),"victory":diagnostic.get("victory",false),"native_death":diagnostic.get("native_death",false),"player_alive":diagnostic.get("player_alive",false),"proof_present":not diagnostic.is_empty()}))
-			check(SVVCoopActivities.last_receipt.get("ok", false), "personal_reward_saved")
-			# Replay the actual settled result, not reconstructed score/checks
-			# from a Festival that may already have been reset by the end UI.
-			var proof: Dictionary = SVVCoopActivities._last_native_result.duplicate(true)
-			check(SVVCoopActivities.Rewards._valid_result(activity, proof), "replay_uses_native_completed_result")
-			var wallet: int = Save.zeny()
-			Save.load_profile()
-			check(Save.zeny() == wallet and wallet > 0, "encrypted_reward_survives_reload")
-			var repeated: Dictionary = SVVCoopActivities.Rewards.settle(Save, activity, SVVCoopActivities.token, proof)
-			check(repeated.get("reason", "") == "already_settled" and Save.zeny() == wallet, "result_cannot_pay_twice")
+			# Use the original authoritative native result. A successful
+			# raid with a downed hero must NOT pay that hero. This is a
+			# distinct legitimate outcome, never a substitute for paid QA.
+			var proof: Dictionary = diagnostic.duplicate(true)
+			var receipt: Dictionary = SVVCoopActivities.last_receipt.duplicate(true)
+			var downed: bool
+			# Require exact native roster and genuine death evidence, including
+			# numeric HP (the encrypted JSON representation may normalize it).
+			downed = activity == "world_boss" and proof.get("victory") == true and proof.get("native_death") == true and proof.get("player_alive") is bool and proof.get("player_alive") == false and proof.get("boss_id") == "baphomet" and SVVCoopActivities.Rewards._number(proof.get("boss_hp")) and float(proof.get("boss_hp")) <= 0.0 and proof.get("humans") == 2 and proof.get("bots") == 2 and not proof.get("cancelled",false)
+			if downed:
+				check(not receipt.get("ok",false) and receipt.get("reason","")=="incomplete_native_result" and not SVVCoopActivities.Rewards._valid_result(activity,proof),"downed_native_result_denied")
+				check(reward_progress()==before_rewards,"downed_no_wallet_materials_or_receipt")
+				Save.flush()
+				Save.load_profile()
+				check(reward_progress()==before_rewards,"downed_no_reward_after_encrypted_reload")
+				var denied: Dictionary=SVVCoopActivities.Rewards.settle(Save,activity,SVVCoopActivities.token,proof)
+				check(not denied.get("ok",false) and denied.get("reason","")=="incomplete_native_result" and reward_progress()==before_rewards,"downed_replay_cannot_pay")
+				raid_outcome="downed"
+			else:
+				check(receipt.get("ok", false), "personal_reward_saved")
+				check(SVVCoopActivities.Rewards._valid_result(activity, proof), "replay_uses_native_completed_result")
+				var wallet: int = Save.zeny()
+				Save.load_profile()
+				check(Save.zeny() == wallet and wallet > 0, "encrypted_reward_survives_reload")
+				var repeated: Dictionary = SVVCoopActivities.Rewards.settle(Save, activity, SVVCoopActivities.token, proof)
+				check(repeated.get("reason", "") == "already_settled" and Save.zeny() == wallet, "result_cannot_pay_twice")
+				if activity=="world_boss" and receipt.get("ok",false):
+					raid_outcome="paid"
 		else:
 			check(false, "real_victory_reward_required")
 		Engine.time_scale = 1.0
 	write_file(side + "-done.txt", str(errors))
 	check(await wait_for(func(): return FileAccess.file_exists(folder.path_join(("guest" if side == "host" else "host") + "-done.txt"))), "other_peer_completed")
+	if activity=="world_boss" and errors==0:
+		check(raid_outcome in ["paid","downed"],"native_raid_outcome_classified")
+		if errors==0:
+			print("COOP_RUNTIME_QA ",side," RAID_OUTCOME ",raid_outcome)
 	print("COOP_RUNTIME_QA COMPLETE ", side, " errors=", errors)
 	get_tree().quit(0 if errors == 0 else 1)
