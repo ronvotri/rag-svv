@@ -152,7 +152,18 @@ func _run() -> void:
 	await wait(0.3)
 	SVVAssistant._select_friend("acolyte")
 	await wait(0.2)
-	check(SVVAssistant.panel.visible and SVVAssistant.friend_details.text.contains("2 tim"),"legacy_journal_two_hearts")
+	# The actual journal format is "2/10 tim", not "2 tim". Verify
+	# both the selected native UI row and its exact rendered progress.
+	# The legacy relationship is a read-only migration at this point.
+	var row: Dictionary=SVVAssistant._journal_selected()
+	var bond: Dictionary=row.get("bond",{})
+	var correct_model: bool=row.get("job","")=="acolyte" and row.get("recruited",false)==true and int(row.get("hearts",-1))==2 and int(bond.get("points",-1))==20 and row.get("action","")=="party" and row.get("action_label","")=="Rời tổ đội"
+	var correct_display: bool=SVVAssistant.panel.visible and SVVAssistant.friend_details.text.contains("♥♥♡♡♡♡♡♡♡♡[/color]  2/10 tim\n") and SVVAssistant.friend_details.text.contains("20/100 điểm tình bạn") and SVVAssistant.friend_action.text=="Rời tổ đội"
+	check(correct_model,"legacy_journal_two_hearts_model")
+	check(correct_model and correct_display,"legacy_journal_two_hearts")
+	check(Save.setting(BONDS,{}).is_empty(),"legacy_journal_readonly_migration")
+	if not correct_model or not correct_display:
+		print("W46_LEGACY_SAVE_QA JOURNAL_DIAGNOSTIC ",JSON.stringify({"panel_visible":SVVAssistant.panel.visible,"selected_mira":row.get("job","")=="acolyte","recruited":row.get("recruited",false),"hearts":row.get("hearts",-1),"points":bond.get("points",-1),"correct_display":correct_display}))
 	var before:=stable()
 	w.menus.close()
 	await start(w)
