@@ -82,17 +82,33 @@ func _run() -> void:
 		if not check(RunSave.save(w),"old_native_run_saved"):
 			finish()
 			return
+		# Capture the old game's real suspended run without calling
+		# load_profile() on its live World. The next process must independently
+		# reopen both files under the identical Web storage namespace.
+		# Do not bypass a missing/invalid snapshot or a failed disk flush.
+		var baseline: Dictionary=stable()
 		Save.flush()
-		Save.load_profile()
 		var disk: Dictionary=RunSave.info()
-		if not check(not Save._dirty and not disk.is_empty() and disk.get("offline_party",[]).size()==3 and not disk.has("svv_w45_schedule") and not disk.has("svv_w46_party_bond"),"old_snapshot_has_no_friend_extension"):
+		var roster: Variant=disk.get("offline_party",[])
+		var actual_jobs: Array=[]
+		if roster is Array:
+			for row in roster:
+				if row is Dictionary:
+					actual_jobs.append(str(row.get("class","")))
+		check(not Save._dirty,"old_profile_flush_clean")
+		check(RunSave.exists() and not disk.is_empty(),"old_native_snapshot_readable")
+		check(actual_jobs==JOBS,"old_snapshot_exact_party")
+		check(not disk.has("svv_w45_schedule") and not disk.has("svv_w46_party_bond"),"old_snapshot_has_no_friend_extension")
+		check(same(baseline,stable()),"old_profile_stable_after_flush")
+		if errors != 0:
+			print("W46_LEGACY_SAVE_QA DIAGNOSTIC ",JSON.stringify({"dirty":Save._dirty,"exists":RunSave.exists(),"snapshot_empty":disk.is_empty(),"roster_count":actual_jobs.size(),"roster_matches":actual_jobs==JOBS,"schedule_present":disk.has("svv_w45_schedule"),"bond_present":disk.has("svv_w46_party_bond")}))
 			finish()
 			return
 		var f := FileAccess.open(PATH,FileAccess.WRITE)
 		if f==null:
 			finish()
 			return
-		f.store_string(JSON.stringify({"profile":stable(),"snapshot":disk}))
+		f.store_string(JSON.stringify({"profile":baseline,"snapshot":disk}))
 		f.close()
 		print("W46_LEGACY_SAVE_QA SEED_PASS")
 		finish()
