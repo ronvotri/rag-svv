@@ -113,11 +113,10 @@ def enable(project, release=False):
                          'config/svv_local_mvp_preview=true'):
             if len(re.findall(r"(?m)^"+re.escape(expected)+r"[ \t]*$",text))!=1:
                 raise ValueError("Existing Web save namespace/configuration drift")
-        before = text
-        text = preparer.set_setting(text, "application", RELEASE_SETTING, "true")
-        # Only the new opt-in line may differ. No app/storage identity rewrite.
-        if text.replace(RELEASE_SETTING+"=true\n","",1) != before:
-            raise ValueError("W46 release modified existing application settings")
+        # Insert one line without set_setting's section-whitespace rewrite.
+        if text.count("[application]\n")!=1 or RELEASE_SETTING+"=" in text or SETTING+"=" in text:
+            raise ValueError("W46 release application gate already configured")
+        text = text.replace("[application]\n","[application]\n"+RELEASE_SETTING+"=true\n",1)
     else:
         text = preparer.set_setting(text, "application", SETTING, "true")
         text = preparer.set_setting(text, "application", "config/custom_user_dir_name", '"' + USER_DIR + '"')

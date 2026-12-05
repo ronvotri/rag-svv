@@ -16,7 +16,8 @@ def fetch():
         if not os.environ.get('GH_TOKEN'):
             raise ValueError('Authenticated Actions token needed for the private draft input')
         # GitHub's release-by-tag endpoint omits drafts. Fetch the pinned asset
-        # by ID with the workflow's contents:read token instead.
+        # by ID with the existing authorized build job's contents:write token.
+        # Read-only Actions tokens cannot retrieve this draft release asset.
         asset = json.loads((ROOT / 'config/github-build-input.json').read_text())
         if asset['repository'] != 'ronvotri/rag-svv' or not isinstance(asset['asset_id'], int):
             raise ValueError('Unexpected build input repository/asset')

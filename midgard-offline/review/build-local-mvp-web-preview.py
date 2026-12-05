@@ -337,7 +337,9 @@ def build(args):
                     migration_env[variable]=str(directory)
                 shutil.copyfile(ROOT/"review/w46-legacy-save-qa.gd",migration_script)
                 migration_scene.write_text('[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://svv_w46_legacy_save_qa.gd" id="1"]\n[node name="LegacySaveQA" type="Node"]\nscript = ExtResource("1")\n',encoding="utf-8")
-                run([godot,"--headless","--editor","--path",project,"--import","--quit"])
+                imported_legacy=subprocess.run([str(godot),"--headless","--editor","--path",str(project),"--import","--quit"],env=migration_env,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=600)
+                if imported_legacy.returncode or "SCRIPT ERROR:" in imported_legacy.stdout+imported_legacy.stderr:
+                    raise ValueError("W46 legacy save probe import failed")
                 result=subprocess.run([str(godot),"--headless","--path",str(project),"res://svv_w46_legacy_save_qa.tscn","--",*migration_args,"--seed-legacy"],env=migration_env,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=90)
                 for line in result.stdout.splitlines():
                     if line.startswith("W46_LEGACY_SAVE_QA "):
