@@ -335,6 +335,8 @@ func _process(delta: float) -> void:
 		return
 	if phase == "friend":
 		# UI lifetime is independent of the real guest and quest receipt.
+		if not panel.visible:
+			return
 		completion_notice_left = maxf(0.0, completion_notice_left - maxf(delta, 0.0))
 		if completion_notice_left <= 0.0:
 			panel.hide()

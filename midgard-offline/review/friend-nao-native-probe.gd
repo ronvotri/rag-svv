@@ -276,6 +276,10 @@ func _run_managed(resume: bool) -> void:
 		if not await _reach(w,encounter,"nao_managed_final_arrival"):
 			return
 		_check(encounter.phase == "friend" and Bonds.hearts(encounter.state,Escort.JOB) == 2 and Save.setting(Quest.LEGACY_FRIENDS,[]).count(Escort.JOB) == 1,"nao_managed_recruits")
+		var completed_state: Dictionary = Save.setting(Quest.KEY,{}).duplicate(true)
+		_check(encounter.panel.visible and encounter.completion_notice_left > 0.0,"nao_managed_completion_notice_visible")
+		encounter._process(encounter.COMPLETION_NOTICE_SECONDS + 0.1)
+		_check(not encounter.panel.visible and encounter.phase=="friend" and is_instance_valid(encounter.guest) and w.heroes.has(encounter.guest) and Quest.same(completed_state,Save.setting(Quest.KEY,{})),"nao_managed_notice_hides_preserving_guest_and_save")
 		_check(RunSave.save(w) and Quest.same(RunSave.info().get("svv_w45_schedule",{}),decision) and Escort.snapshot_matches(encounter.state,RunSave.info(),"prontera"),"nao_managed_completed_snapshot")
 	else:
 		if not _check(encounter.phase == "waiting" and Bonds.hearts(encounter.state,Escort.JOB) == 0 and w.heroes.size() == 1, "nao_managed_no_menu_grant"):

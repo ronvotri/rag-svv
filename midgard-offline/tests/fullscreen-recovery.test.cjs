@@ -24,6 +24,9 @@ function boot(touch) {
 test('mobile restores fullscreen action in running HUD after interruption',async()=>{
   const b=boot(true);
   assert.equal(b.button.hidden,false);
+  b.win._svvSetFullscreenMenu(false);
+  assert.equal(b.button.hidden,true,'no overlay before first fullscreen');
+  b.win._svvSetFullscreenMenu(true);
   await b.button.click({preventDefault(){},stopPropagation(){}});
   b.win._svvSetFullscreenMenu(false);
   assert.equal(b.button.hidden,true);

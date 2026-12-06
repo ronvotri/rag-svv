@@ -35,12 +35,13 @@
     });
     let attemptedLandscape = false;
     let menuAllowsFullscreen = true;
+    let hasEnteredFullscreen = false;
     const mobile = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     // Preserve the selection-screen right lane. Outside selection, a small
     // touch-only recovery control at the top center avoids the minimap.
     const positionButton = () => {
       const touch = mobile();
-      const recovery = touch && !menuAllowsFullscreen;
+      const recovery = touch && hasEnteredFullscreen && !menuAllowsFullscreen && !document.fullscreenElement;
       button.style.left = recovery ? '50%' : 'auto';
       button.style.right = recovery ? 'auto' : '12px';
       button.style.transform = recovery ? 'translateX(-50%)' : 'none';
@@ -50,22 +51,23 @@
     };
     const portrait = () => window.innerHeight > window.innerWidth;
     const sync = () => {
-      positionButton();
       const enabled = !!document.fullscreenElement;
+      if (enabled) hasEnteredFullscreen = true;
+      positionButton();
       // The exit control belongs to Options (or browser Esc), not a
       // floating button over the minimap while the game is fullscreen.
       // Switching apps, notifications and Android navigation can end
       // browser fullscreen without leaving the running Godot adventure.
       // Never let the last HUD/menu flag hide the mobile recovery action.
-      button.hidden = enabled || !(menuAllowsFullscreen || mobile());
+      button.hidden = enabled || !(menuAllowsFullscreen || (mobile() && hasEnteredFullscreen));
       button.style.display = button.hidden ? 'none' : 'block';
       button.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
       button.title = 'Toàn màn hình và xoay ngang';
       button.setAttribute('aria-label', button.title);
-      hint.style.display = attemptedLandscape && mobile() && portrait() ? 'block' : 'none';
+      hint.style.display = attemptedLandscape && (menuAllowsFullscreen || hasEnteredFullscreen) && mobile() && portrait() ? 'block' : 'none';
     };
-    // Godot's flag controls the normal desktop placement. Mobile can
-    // always re-enter fullscreen with a real tap when it has been lost.
+    // Keep the original selection-only behavior until a touch user has
+    // actually entered fullscreen. Thereafter recover it with a real tap.
     window._svvSetFullscreenMenu = allowed => {
       menuAllowsFullscreen = allowed === true;
       sync();
