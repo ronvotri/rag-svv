@@ -137,6 +137,7 @@ def install(project, reuse_death_observer=False, release=False):
                  "patch-friend-defense-wave46","patch-friend-support-wave46"):
         load(name).install(project)
     enable(project, release=release)
+    load("patch-friend-identity-wave47").install(project)
 
 def strip_friend_probes(project):
     folder = Path(project) / "addons/svv_offline/qa"

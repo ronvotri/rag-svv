@@ -33,34 +33,39 @@
       color: '#fff', font: '500 15px/1.5 system-ui,sans-serif',
       textAlign: 'center', pointerEvents: 'none', display: 'none'
     });
-    // Share the Godot toolbar's reserved 64px right lane. The game bridge
-    // hides this control when the native town/combat HUD or a modal is open.
+    let attemptedLandscape = false;
+    let menuAllowsFullscreen = true;
+    const mobile = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    // Preserve the selection-screen right lane. Outside selection, a small
+    // touch-only recovery control at the top center avoids the minimap.
     const positionButton = () => {
-      const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-      button.style.right = '12px';
+      const touch = mobile();
+      const recovery = touch && !menuAllowsFullscreen;
+      button.style.left = recovery ? '50%' : 'auto';
+      button.style.right = recovery ? 'auto' : '12px';
+      button.style.transform = recovery ? 'translateX(-50%)' : 'none';
       button.style.top = touch ? 'max(6px, env(safe-area-inset-top, 0px))' : '12px';
       button.style.width = touch ? '44px' : '46px';
       button.style.height = touch ? '44px' : '46px';
     };
-
-    let attemptedLandscape = false;
-    let menuAllowsFullscreen = true;
-    const mobile = () => window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     const portrait = () => window.innerHeight > window.innerWidth;
     const sync = () => {
       positionButton();
       const enabled = !!document.fullscreenElement;
       // The exit control belongs to Options (or browser Esc), not a
       // floating button over the minimap while the game is fullscreen.
-      button.hidden = enabled || !menuAllowsFullscreen;
+      // Switching apps, notifications and Android navigation can end
+      // browser fullscreen without leaving the running Godot adventure.
+      // Never let the last HUD/menu flag hide the mobile recovery action.
+      button.hidden = enabled || !(menuAllowsFullscreen || mobile());
       button.style.display = button.hidden ? 'none' : 'block';
       button.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
       button.title = 'Toàn màn hình và xoay ngang';
       button.setAttribute('aria-label', button.title);
-      hint.style.display = attemptedLandscape && menuAllowsFullscreen && mobile() && portrait() ? 'block' : 'none';
+      hint.style.display = attemptedLandscape && mobile() && portrait() ? 'block' : 'none';
     };
-    // Godot exposes the floating action only on character selection; keep
-    // combat/town minimaps and modal controls free of HTML overlays.
+    // Godot's flag controls the normal desktop placement. Mobile can
+    // always re-enter fullscreen with a real tap when it has been lost.
     window._svvSetFullscreenMenu = allowed => {
       menuAllowsFullscreen = allowed === true;
       sync();
@@ -115,6 +120,9 @@
       sync();
     });
     window.addEventListener('resize', sync, { passive: true });
+    window.addEventListener('focus', sync);
+    window.addEventListener('pageshow', sync);
+    document.addEventListener('visibilitychange', sync);
     if (screen.orientation && screen.orientation.addEventListener) {
       screen.orientation.addEventListener('change', sync);
     }

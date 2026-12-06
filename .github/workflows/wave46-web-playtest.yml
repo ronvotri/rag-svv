@@ -5,6 +5,10 @@ on:
     paths:
       - '.github/workflows/wave46-web-playtest.yml'
       - 'midgard-offline/original-addons/friend_*.gd'
+      - 'midgard-offline/original-addons/offline_assistant.gd'
+      - 'midgard-offline/cloudflare/fullscreen-toggle.js'
+      - 'midgard-offline/tests/fullscreen-recovery.test.cjs'
+      - 'midgard-offline/review/test_friend_identity_wave47.py'
       - 'midgard-offline/original-addons/coop_activities.gd'
       - 'midgard-offline/original-addons/raid_phase_*.gd'
       - 'midgard-offline/review/raid-phase-*.py'

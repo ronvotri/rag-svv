@@ -118,6 +118,12 @@ func _run() -> void:
 			_finish()
 			return
 		_check(encounter.phase == "friend" and not is_instance_valid(encounter.waypoint) and Save.setting(Quest.LEGACY_FRIENDS, []).has("novice") and Bonds.hearts(encounter.state,"novice") == 2, "nao_native_recruits_two_hearts")
+		var completed_state: Dictionary = Save.setting(Quest.KEY,{}).duplicate(true)
+		_check(encounter.panel.visible and encounter.completion_notice_left > 0.0,"nao_completion_notice_initially_visible")
+		# Exercise the real process with elapsed time; no quest evidence or
+		# reward state is fabricated. The companion must remain in the party.
+		encounter._process(encounter.COMPLETION_NOTICE_SECONDS + 0.1)
+		_check(not encounter.panel.visible and encounter.phase=="friend" and is_instance_valid(encounter.guest) and w.heroes.has(encounter.guest) and Quest.same(completed_state,Save.setting(Quest.KEY,{})),"nao_completion_notice_hides_preserving_guest_and_save")
 		Save.flush()
 		Save.load_profile()
 		_check(Escort.record(Save.setting(Quest.KEY,{})).get("delivered") == true and Save.setting(Quest.LEGACY_FRIENDS, []).has("novice") and Save.setting("svv_offline_party",[]) == before_party, "nao_native_persistent_completion")

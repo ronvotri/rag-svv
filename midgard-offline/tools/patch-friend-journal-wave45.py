@@ -38,7 +38,7 @@ def transform(source):
                           'status.text = "Gặp gỡ trên bản đồ, đồng hành và kết bạn."')
     source = replace_once(source, '\tvar width := minf(710, size.x - 24)',
                           '\tif is_instance_valid(friend_portrait):\n'
-                          '\t\tfriend_portrait.visible = portrait_atlas != null and size.x > 470.0\n'
+                          '\t\tfriend_portrait.visible = portrait_atlas != null\n'
                           '\tvar width := minf(710, size.x - 24)')
     source = replace_once(source, '\tif panel.visible:\n\t\treturn\n\twas_paused = get_tree().paused',
                           '\tif panel.visible:\n\t\treturn\n'
@@ -238,7 +238,7 @@ func _refresh_friends() -> void:
 		return
 	friend_portrait.texture = _portrait_texture(selected_class)
 	friend_portrait.modulate = Color(0.23, 0.23, 0.23, 1.0) if selected["hidden"] else Color.WHITE
-	friend_portrait.visible = portrait_atlas != null and get_viewport().get_visible_rect().size.x > 470.0
+	friend_portrait.visible = portrait_atlas != null
 	friend_details.text = Journal.detail_text(selected, rows)
 	friend_action.text = str(selected["action_label"])
 	friend_action.disabled = str(selected["action"]) not in ["party", "legacy_claim"]

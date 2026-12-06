@@ -165,7 +165,11 @@ func _ready() -> void:
 	hero_line.add_theme_constant_override("separation", 14)
 	detail_card.add_child(hero_line)
 	friend_portrait = _portrait_view(selected_class, 170)
-	friend_portrait.custom_minimum_size = Vector2(170, 190)
+	# Keep the portrait a square, independent of the long journal description.
+	friend_portrait.custom_minimum_size = Vector2(152, 152)
+	friend_portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	friend_portrait.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	friend_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	hero_line.add_child(friend_portrait)
 	friend_details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hero_line.add_child(friend_details)
@@ -273,6 +277,16 @@ func _style_toolbar_button(button: Button) -> void:
 	button.add_theme_color_override("font_color", Color("253d74"))
 	button.add_theme_color_override("font_hover_color", Color("1d356c"))
 	button.add_theme_color_override("font_pressed_color", Color("1d356c"))
+	# _open() immediately gives Back keyboard/controller focus. Explicit
+	# focused colors and an outline-only focus box prevent white-on-white.
+	button.add_theme_color_override("font_focus_color", Color("253d74"))
+	button.add_theme_color_override("font_hover_pressed_color", Color("1d356c"))
+	button.add_theme_color_override("font_disabled_color", Color("68758e"))
+	var focus := normal.duplicate() as StyleBoxFlat
+	focus.draw_center = false
+	focus.border_color = Color("466eaa")
+	focus.set_border_width_all(2)
+	button.add_theme_stylebox_override("focus", focus)
 	button.add_theme_font_size_override("font_size", 16)
 
 
@@ -349,6 +363,10 @@ func _fit() -> void:
 	support_hint.position = Vector2(start_x, toolbar_y + 43.0)
 	var width := minf(710, size.x - 24)
 	var height := minf(700, size.y - 24)
+	if is_instance_valid(friend_portrait):
+		var side: float = clampf(floorf(width * 0.24), 80.0, 152.0)
+		friend_portrait.custom_minimum_size = Vector2(side, side)
+		friend_portrait.visible = portrait_atlas != null
 	panel.offset_left = -width / 2
 	panel.offset_right = width / 2
 	panel.offset_top = -height / 2
@@ -532,7 +550,7 @@ func _refresh_friends() -> void:
 	var profile: Dictionary = _friend_profile(selected_class)
 	if friend_portrait != null:
 		friend_portrait.texture = _portrait_texture(selected_class)
-		friend_portrait.visible = portrait_atlas != null and get_viewport().get_visible_rect().size.x > 470.0
+		friend_portrait.visible = portrait_atlas != null
 	var progress: Dictionary = _quest_progress(selected_class)
 	var rarity_tint: String = _friend_rarity_color(str(profile["rarity"]))
 	var description: String = "[font_size=22][color=#ffdc89][b]" + str(profile["name"]) + "[/b][/color][/font_size]"

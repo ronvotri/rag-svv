@@ -9,6 +9,7 @@ const Bonds = preload("friend_bonds.gd")
 const Mira = preload("friend_mira_quest.gd")
 const JOB := "novice"
 const RADIUS := Escort.RADIUS
+const COMPLETION_NOTICE_SECONDS := 4.0
 var world: World
 var state: Dictionary = {}
 var serial := 0
@@ -27,6 +28,7 @@ var tracker = Tracker.new()
 var panel: PanelContainer
 var prompt: Label
 var action: Button
+var completion_notice_left := 0.0
 
 func _ready() -> void:
 	# Reset the continuous hold even while native menus pause the tree.
@@ -311,7 +313,9 @@ func restore_guest(w: World, snapshot: Dictionary) -> bool:
 	panel.show()
 	action.hide()
 	if phase == "friend":
-		prompt.text = "Nao đang đồng hành cùng bạn. ♥ 2/10"
+		# A completed quest restored from disk is not a new completion.
+		completion_notice_left = 0.0
+		panel.hide()
 		return true
 	return _show_next()
 
@@ -328,6 +332,12 @@ func _process(delta: float) -> void:
 		clear_guard()
 		tracker.clear()
 		panel.hide()
+		return
+	if phase == "friend":
+		# UI lifetime is independent of the real guest and quest receipt.
+		completion_notice_left = maxf(0.0, completion_notice_left - maxf(delta, 0.0))
+		if completion_notice_left <= 0.0:
+			panel.hide()
 		return
 	if get_tree().paused:
 		clear_guard()
@@ -364,5 +374,6 @@ func _process(delta: float) -> void:
 			waypoint.queue_free()
 			waypoint = null
 			prompt.text = "Nao: Cảm ơn nhé! Lần sau chắc tôi không lạc nữa đâu! ♥ 2/10"
+			completion_notice_left = COMPLETION_NOTICE_SECONDS
 		else:
 			_show_next()

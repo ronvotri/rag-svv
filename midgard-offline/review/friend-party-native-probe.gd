@@ -860,6 +860,24 @@ func _candidate_run() -> void:
 	if not _check(is_instance_valid(rt) and rt.get("status") == "new","w46_candidate_party_started"):
 		_finish()
 		return
+	# Real Player/BotHero objects, not portrait-only data. The selected
+	# recruited party must retain its class IDs and canonical appearance.
+	var named_count := 0
+	for hero in w.heroes:
+		if hero == w.player or not is_instance_valid(hero):
+			continue
+		var friend_job: String = str(hero.class_id)
+		var expected_name: String = str(SVVAssistant._friend_profile(friend_job).get("name",""))
+		var expected_look: Dictionary = SVVCompanionTown._resolved_look(friend_job)
+		var exact: bool = hero.input is HeroInput.BotHero and hero.get_meta("svv_w47_friend_job","")==friend_job and not expected_look.is_empty()
+		for key in ["gender","hair","hair_color","cloth"]:
+			exact = exact and hero.appearance.get(key)==expected_look.get(key)
+		var native_def: Variant=hero.get("def")
+		var name_key: String=str(hero.get_meta("svv_w47_name_key",""))
+		exact=exact and not expected_name.is_empty() and not name_key.is_empty() and hero.appearance.get(name_key,"")==expected_name and native_def is Dictionary and native_def.get("name","")==expected_name and GameData.CLASSES[friend_job].get("name","")!=expected_name
+		if _check(exact,"w47_recruited_identity_"+friend_job):
+			named_count+=1
+	_check(named_count==3 and not w.player.has_meta("svv_w47_friend_job"),"w47_recruited_party_identity")
 	# Full real party prevents a random guest from changing this isolated
 	# integration fixture. This does not claim recruitment acceptance.
 	var scheduler: Node = w.get_node_or_null("SVVW45Runtime")
@@ -913,6 +931,16 @@ func _candidate_run() -> void:
 	SVVAssistant._select_friend("acolyte")
 	await _wait(0.2)
 	_check(SVVAssistant.panel.visible and SVVAssistant.friend_details.text.contains("10 tim"),"w46_candidate_journal")
+	var root_window: Window = get_tree().root
+	for resolution in [Vector2i(1280,720),Vector2i(844,390),Vector2i(390,844)]:
+		root_window.size = resolution
+		await _wait(0.3)
+		var portrait_rect: Rect2=SVVAssistant.friend_portrait.get_global_rect()
+		_check(SVVAssistant.friend_portrait.visible and is_equal_approx(portrait_rect.size.x,portrait_rect.size.y) and SVVAssistant.friend_portrait.stretch_mode==TextureRect.STRETCH_KEEP_ASPECT_CENTERED,"w47_square_portrait_"+str(resolution.x))
+		var back: Button=SVVAssistant.back_button
+		back.grab_focus()
+		var focus_style: StyleBox=back.get_theme_stylebox("focus")
+		_check(back.get_theme_color("font_focus_color")==Color("253d74") and focus_style is StyleBoxFlat and not focus_style.draw_center and SVVAssistant.panel.get_global_rect().encloses(back.get_global_rect()),"w47_readable_back_"+str(resolution.x))
 	_finish()
 
 func _candidate_guest_run() -> void:
