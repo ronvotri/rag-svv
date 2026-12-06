@@ -1,18 +1,12 @@
-PC / Android — bản thử nghiệm Votri Valley, client Godot gốc 0.2.13.
+Ragnarok: Quái Vật Trỗi Dậy — 0.2.13-vv46, PC và Android (bản chia sẻ công khai để nghiệm thu).
 
-- PC: tải VotriValley-PC.zip, giải nén cả thư mục rồi mở VotriValley.exe.
-- Android: tải VotriValley-Android.apk. Nếu đã cài cùng ứng dụng, chọn Cập nhật;
-  không gỡ bản cũ để tránh mất dữ liệu. Nếu Android báo sai chữ ký, dừng và báo lỗi.
-- Bản có updater sẽ kiểm tra bản mới trong Tùy chọn → Trò chơi → Cập nhật game.
-  PC tải rồi khởi động lại; Android vẫn cần xác nhận trên màn hình hệ thống.
-- World Boss cần Bloody Branch. Co-op native cùng Wi-Fi hỗ trợ mã phòng 6 số.
-- Chơi đơn và co-op Wi-Fi không cần Internet. Tải cập nhật cần Internet.
-- Web chơi tại https://rag-svv-web.pages.dev/game.html, dùng save trình duyệt riêng.
+- Cập nhật hệ thống Bạn bè W46: 11 hồ sơ, gặp và làm nhiệm vụ theo bản đồ, 10 tim, sự kiện riêng, hỗ trợ theo nghề, kỷ vật và phối hợp ở mốc cao. Tình bạn trước; chưa có romance.
+- World Boss nhiều phase, gọi quái, nhận thưởng khi thắng và còn sống; co-op native cùng Wi-Fi hỗ trợ mã phòng 6 số.
+- PC: tải VotriValley-PC.zip, giải nén đầy đủ, mở VotriValley.exe (không mở trực tiếp Game.exe).
+- Android: tải VotriValley-Android.apk, cài đè; giữ nguyên package, chứng thư và profile của bản trước. Không gỡ bản cũ. Nếu báo sai chữ ký, dừng và báo lỗi.
+- Tùy chọn → Trò chơi → Cập nhật game. Khi có stable release ký hợp lệ và sequence cao hơn, game thông báo; người chơi chọn tải/cài. Android cần xác nhận hệ thống, không cài âm thầm. Bản beta vẫn có updater nhưng không là feed stable.
+- Chơi đơn và co-op Wi-Fi offline; tải cập nhật cần Internet. Web: https://rag-svv-web.pages.dev/
 
-Đây là bản thử nghiệm. Android chưa nghiệm thu trên điện thoại thật; kiểm tra
-cài đè, cảm ứng, tay cầm và Wi-Fi giữa hai thiết bị vẫn cần phản hồi thực tế.
-Hãy xuất bản sao lưu trong game trước khi chuyển bản hoặc chuyển thiết bị.
-Save không tự đồng bộ giữa Web, PC và Android.
+Kiểm tra tự động trên native runtime cách ly và audit chữ ký là điều kiện đóng gói. Chưa nghiệm thu cài đè thực tế trên PC/điện thoại của người chơi, cảm ứng, tay cầm và Wi-Fi hai thiết bị. Sao lưu trong game trước khi nâng phiên bản; Save không tự đồng bộ giữa Web, PC và Android. Sau khi chủ dự án nghiệm thu, có thể promote đúng release đã ký sang stable, không cần build lại. Không thay app ID, khóa ký hay thư mục save.
 
-Các tệp windows-game.zip và updates-*.json dành cho updater. Người chơi PC tải
-VotriValley-PC.zip; không cần tự ghép các tệp updater.
+File windows-game.zip và updates-*.json dành cho updater, người chơi chỉ tải gói PC hoặc APK.

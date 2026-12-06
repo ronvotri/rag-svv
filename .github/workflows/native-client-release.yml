@@ -89,8 +89,9 @@ jobs:
         run: |
           python -m py_compile midgard-offline/tools/*.py
           python -m unittest discover -s midgard-offline/tests -p 'test_native_mobile_release.py'
+          python -m unittest discover -s midgard-offline/tests -p 'test_native_friend_release.py'
           python -m unittest discover -s midgard-offline/tests -p 'test_android_update_identity.py'
-      - name: Build the pinned 0.2.13 client with current addons
+      - name: Build W46 client and require native legacy-save and friendship acceptance
         run: |
           python midgard-offline/tools/fetch-build-input.py
           python midgard-offline/tools/build-native-cloud.py --target "${{ matrix.target }}"
@@ -149,6 +150,7 @@ jobs:
           Compress-Archive midgard-offline/work/native-package/PC/* midgard-offline/work/native-release/VotriValley-PC.zip -CompressionLevel Fastest
           Copy-Item midgard-offline/work/native-package/PC-game.zip midgard-offline/work/native-release/windows-game.zip
           Copy-Item midgard-offline/work/native-package/PC-updates-windows.json midgard-offline/work/native-release/updates-windows.json
+          Copy-Item midgard-offline/work/native-input/NATIVE_BUILD.json midgard-offline/work/native-release/WINDOWS_NATIVE_BUILD.json
       - uses: actions/upload-artifact@v4
         with:
           name: VotriValley-PC
@@ -171,6 +173,13 @@ jobs:
         with:
           name: native-android
           path: release
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - name: Verify signed envelopes, native acceptance and retained APK identity
+        run: |
+          python midgard-offline/tools/verify-native-release-package.py --folder release --commit "$GITHUB_SHA"
       - name: Publish exact built packages, never rebuild a release tag
         env:
           GH_TOKEN: ${{ github.token }}
