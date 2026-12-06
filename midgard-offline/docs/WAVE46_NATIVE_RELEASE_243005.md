@@ -1,0 +1,3 @@
+# W46-28 — Native public build sequence 243005
+
+Build #9 reserved immutable tag native-client-243004 at e3e6781121fb0b17994e6fee83c784e7101337e5. Review identified that native_preset accepted an unknown target as Android, contrary to its newly added test. Add explicit supported target guard. Do not mutate the reserved tag or any existing packages. Advance sequence to 243005, same user-facing version 0.2.13-vv46. All native save/identity/feature/acceptance checks and beta/stable boundary from WAVE46_NATIVE_RELEASE_243004.md remain. Native #9 has not published; verify the replacement workflow before sharing.

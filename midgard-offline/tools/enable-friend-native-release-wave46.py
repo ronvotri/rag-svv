@@ -79,6 +79,8 @@ def widen_profile(source, authored):
 
 
 def native_preset(text, target):
+    if target not in ("windows", "android"):
+        raise ValueError("Unsupported native export target")
     name = "Windows Offline" if target == "windows" else "Android Offline"
     matches = list(re.finditer(r'(?m)^\[preset\.\d+\]\n', text))
     found = 0
