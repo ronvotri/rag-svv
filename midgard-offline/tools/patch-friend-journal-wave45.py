@@ -403,6 +403,8 @@ def install(project):
     world_selected = transform_world_selector(world_selector.read_text(encoding="utf-8"))
     for name in ("friend_bonds", "friend_party_bonds", "friend_story4", "friend_story8", "friend_support6", "friend_encounter_catalog", "friend_mira_quest", "friend_journal", "friend_elowen_quest", "friend_eira_quest", "friend_lumi_quest", "friend_nao_quest", "friend_alden_quest", "friend_mino_quest", "friend_riku_quest", "friend_cole_quest", "friend_haneul_quest", "friend_kira_quest"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
+    for name in ("friend_heart_filled.svg", "friend_heart_empty.svg"):
+        shutil.copyfile(ROOT / "original-addons" / name, addon / name)
     assistant.write_text(changed, encoding="utf-8", newline="\n")
     menus.write_text(prepared, encoding="utf-8", newline="\n")
     access.write_text(accessible, encoding="utf-8", newline="\n")

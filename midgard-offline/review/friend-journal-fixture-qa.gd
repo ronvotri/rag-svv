@@ -100,6 +100,10 @@ func _run() -> void:
 	_check(by_job.mage.action == "legacy_claim" and by_job.novice.action == "wait", "only_valid_old_pending_claim")
 	_check(state == initial and legacy == ["swordsman", "old_job"] and party == ["swordsman"], "render_does_not_mutate_save")
 	_check(Journal.hearts_text(0).length() == 10 and Journal.hearts_text(2).count("♥") == 2 and Journal.hearts_text(100).count("♥") == 10, "exact_ten_heart_slots")
+	for value in range(-1, 12):
+		var icons := Journal.heart_icon_markup(value)
+		var filled := clampi(value, 0, Bonds.MAX_HEARTS)
+		_check(icons.count("[img=12x12]") == 10 and icons.count(Journal.HEART_ICON_FILLED) == filled and icons.count(Journal.HEART_ICON_EMPTY) == 10 - filled and not icons.contains("♥") and not icons.contains("♡"), "web_heart_icon_slots_" + str(value))
 	var conflict := Journal.entry("acolyte", profiles.acolyte, "Tu Sĩ", {}, assignments, [], [], {}, {}, ["acolyte"])
 	_check(conflict.conflict and conflict.action == "wait", "invalid_save_no_new_action")
 	var full := Journal.entry("swordsman", profiles.swordsman, "Kiếm Sĩ", state, assignments, legacy, ["mage", "archer", "thief"], {}, {}, ["acolyte"])

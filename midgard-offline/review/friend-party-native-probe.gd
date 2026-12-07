@@ -7,6 +7,7 @@ const Story8 = preload("res://addons/svv_offline/friend_story8.gd")
 const Support6 = preload("res://addons/svv_offline/friend_support6.gd")
 const Bonds = preload("res://addons/svv_offline/friend_bonds.gd")
 const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
+const Journal = preload("res://addons/svv_offline/friend_journal.gd")
 var errors := 0
 
 func _ready() -> void:
@@ -931,6 +932,23 @@ func _candidate_run() -> void:
 	SVVAssistant._select_friend("acolyte")
 	await _wait(0.2)
 	_check(SVVAssistant.panel.visible and SVVAssistant.friend_details.text.contains("10 tim"),"w46_candidate_journal")
+	# Exercise the Web-specific markup in the actual native journal Control
+	# against the same imported SVG resources that the Web export packs.
+	var heart_row: Dictionary = SVVAssistant._journal_selected().duplicate(true)
+	var heart_label: RichTextLabel = SVVAssistant.friend_details
+	var previous_detail: String = heart_label.text
+	var filled_texture := load(Journal.HEART_ICON_FILLED) as Texture2D
+	var empty_texture := load(Journal.HEART_ICON_EMPTY) as Texture2D
+	var icons_ok: bool = filled_texture != null and empty_texture != null and heart_label.bbcode_enabled
+	if icons_ok:
+		icons_ok = filled_texture.get_size() == Vector2(24,24) and empty_texture.get_size() == Vector2(24,24)
+	for value in [0, 2, 5, 10]:
+		heart_row["hearts"] = value
+		heart_label.text = Journal.detail_text(heart_row, [heart_row], true)
+		await _wait(0.05)
+		icons_ok = icons_ok and heart_label.text.count(Journal.HEART_ICON_FILLED) == value and heart_label.text.count(Journal.HEART_ICON_EMPTY) == 10 - value and heart_label.get_parsed_text().contains("%d/10 tim" % value) and not heart_label.text.contains("♥") and not heart_label.text.contains("♡")
+	heart_label.text = previous_detail
+	_check(icons_ok, "w47_web_heart_icons")
 	var root_window: Window = get_tree().root
 	for resolution in [Vector2i(1280,720),Vector2i(844,390),Vector2i(390,844)]:
 		root_window.size = resolution

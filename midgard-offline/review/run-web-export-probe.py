@@ -261,7 +261,7 @@ def main():
             if (args_cli.wave46_playtest or args_cli.wave46_release) and not report["wave46_export_project_passed"]:
                 raise ValueError("Wave46 export-project acceptance missing")
             if (args_cli.wave46_playtest or args_cli.wave46_release):
-                expected_w47 = {"W45_NATIVE_QA PASS "+key for key in ("w47_recruited_identity_acolyte","w47_recruited_identity_swordsman","w47_recruited_identity_archer","w47_recruited_party_identity","w47_square_portrait_1280","w47_readable_back_1280","w47_square_portrait_844","w47_readable_back_844","w47_square_portrait_390","w47_readable_back_390")}
+                expected_w47 = {"W45_NATIVE_QA PASS "+key for key in ("w47_recruited_identity_acolyte","w47_recruited_identity_swordsman","w47_recruited_identity_archer","w47_recruited_party_identity","w47_square_portrait_1280","w47_readable_back_1280","w47_square_portrait_844","w47_readable_back_844","w47_square_portrait_390","w47_readable_back_390","w47_web_heart_icons")}
                 observed_w47 = set(report.get("wave47_identity_ui_markers",[]))
                 report["wave47_identity_ui_passed"] = expected_w47.issubset(observed_w47) and not any(" FAIL " in row for row in observed_w47)
                 if not report["wave47_identity_ui_passed"]:

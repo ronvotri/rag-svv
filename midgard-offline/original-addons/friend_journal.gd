@@ -18,6 +18,8 @@ const Relic = preload("friend_riku_quest.gd")
 const Bounty = preload("friend_cole_quest.gd")
 const Trial = preload("friend_haneul_quest.gd")
 const Intel = preload("friend_kira_quest.gd")
+const HEART_ICON_FILLED = "res://addons/svv_offline/friend_heart_filled.svg"
+const HEART_ICON_EMPTY = "res://addons/svv_offline/friend_heart_empty.svg"
 
 static func legacy_pending(quests: Dictionary, job: String) -> bool:
 	var row: Variant = quests.get(job, {})
@@ -248,6 +250,13 @@ static func hearts_text(value: int) -> String:
 	return "♥".repeat(count) + "♡".repeat(Bonds.MAX_HEARTS - count)
 
 
+# Web has no reliable system-font fallback for U+2665/U+2661.
+# Inline textures keep the ten-slot display independent of font coverage.
+static func heart_icon_markup(value: int) -> String:
+	var count := clampi(value, 0, Bonds.MAX_HEARTS)
+	return ("[img=12x12]" + HEART_ICON_FILLED + "[/img]").repeat(count) + ("[img=12x12]" + HEART_ICON_EMPTY + "[/img]").repeat(Bonds.MAX_HEARTS - count)
+
+
 static func fallback_job_label(job: String) -> String:
 	var labels := {"acolyte":"Tu Sĩ","swordsman":"Kiếm Sĩ","mage":"Pháp Sư","archer":"Cung Thủ",
 		"thief":"Đạo Tặc","merchant":"Thương Nhân","novice":"Tân Binh","gunslinger":"Xạ Thủ",
@@ -267,10 +276,16 @@ static func _safe(text: String) -> String:
 	return text.replace("[", "［").replace("]", "］")
 
 
-static func detail_text(row: Dictionary, entries: Array) -> String:
+static func detail_text(row: Dictionary, entries: Array, force_heart_icons: bool = false) -> String:
 	var text := "[color=#ffdc89][b]" + _safe(str(row["name"])) + "[/b][/color] · " + _safe(str(row["job_label"])) + "\n"
 	text += rarity_label(str(row["rarity"])) + " · " + _safe(str(row["status_label"])) + "\n"
-	text += "[color=#ff9eac]" + hearts_text(int(row["hearts"])) + "[/color]  " + str(row["hearts"]) + "/10 tim\n"
+	if OS.has_feature("web") or force_heart_icons:
+		# Missing resources must never bring back unsupported Unicode glyphs.
+		if ResourceLoader.exists(HEART_ICON_FILLED, "Texture2D") and ResourceLoader.exists(HEART_ICON_EMPTY, "Texture2D"):
+			text += heart_icon_markup(int(row["hearts"])) + "  "
+		text += str(row["hearts"]) + "/10 tim\n"
+	else:
+		text += "[color=#ff9eac]" + hearts_text(int(row["hearts"])) + "[/color]  " + str(row["hearts"]) + "/10 tim\n"
 	text += friendship_text(row.get("bond", {}))
 	var support: Dictionary = row.get("support6", {})
 	if not support.is_empty():
