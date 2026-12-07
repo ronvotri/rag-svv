@@ -1,5 +1,6 @@
-Ragnarok: Quái Vật Trỗi Dậy — 0.2.13-vv47.1, PC và Android (bản chia sẻ công khai để nghiệm thu).
+Ragnarok: Quái Vật Trỗi Dậy — 0.2.13-vv47.2, PC và Android (bản chia sẻ công khai để nghiệm thu).
 
+- W47-06: đưa bảng nhiệm vụ 11 NPC xuống dưới giữa màn hình; E bàn phím / A (nút dưới) tay cầm để tương tác khi đủ điều kiện, vẫn hỗ trợ chạm và chuột. Thông báo kết bạn/chương hoàn thành tự ẩn sau 4 giây, không phát lại khi nạp Save đã hoàn tất; giữ đồng đội và số tim.
 - Bỏ toàn bộ mục kêu gọi ủng hộ/chuyển khoản, Ko-fi và nút dẫn tới chức năng quyên góp; giữ ghi công tác giả, Discord cộng đồng và Sao lưu. Không thay đổi điểm tình bạn hay Save.
 - Bản vá W47: Sổ tay giữ portrait vuông và nút Trở lại rõ chữ; NPC dùng ngoại hình và tên riêng trong đội; thông báo Nao tự ẩn sau 4 giây. Web mobile có nút phục hồi toàn màn hình sau khi chuyển ứng dụng.
 - Cập nhật hệ thống Bạn bè W46: 11 hồ sơ, gặp và làm nhiệm vụ theo bản đồ, 10 tim, sự kiện riêng, hỗ trợ theo nghề, kỷ vật và phối hợp ở mốc cao. Tình bạn trước; chưa có romance.

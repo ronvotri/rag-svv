@@ -7,3 +7,8 @@
 
 - Báo lỗi bảng kết bạn Kira không tự biến mất: 10 adapter còn thiếu timeout hoàn thành dùng chung timer 4 giây thời gian thực; Nao giữ xử lý đã có. Khi resume phase friend/chapter_done, ẩn bảng ngay. Không đổi guest, receipt, quest phase, tim hoặc namespace Save.
 - QA đợt đầu: A cứu Mira, nhặt túi, E mời Mira PASS; bố cục lower_visible FAIL. Sửa bố cục bằng geometry viewport tường minh, bổ sung log, giữ assertion. Thêm matrix Kira, yêu cầu thông báo tự ẩn và giữ NPC/2 tim thật.
+
+## Acceptance and release 243008
+
+- QA #2 (47766287001), commit `a52816d0d10de54ba00ff9ddd66237028ca08449`: all candidate, mira and kira groups PASS, zero import/runtime script errors. Native synthetic E/A rescue, join, pickup and distant rejection PASS; lower panel geometry PASS; Kira completion visible once and auto-hide with guest/2 hearts preserved PASS in both direct and managed quest paths.
+- Release 0.2.13-vv47.2, sequence 243008: same QA-tested source plus version/notes. Publish through existing Web production and native signed beta workflows. Do not promote stable without owner acceptance. Physical controller/mobile touch and every NPC completion path have not been individually tested. Legacy cloud build uses a mismatched old archive; do not change the pinned 0.2.13 source or bypass hash validation.
