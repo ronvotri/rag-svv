@@ -367,7 +367,8 @@ def build(args):
             for line in markers:
                 print(line,flush=True)
             required = ("party_started","scheduler_started","both_perks","heal_and_save","scheduler_preserved","both_snapshots","both_closed","journal")
-            if result.returncode or "SCRIPT ERROR:" in result.stdout+result.stderr or "W45_NATIVE_QA COMPLETE errors=0" not in markers or any("W45_NATIVE_QA PASS w46_candidate_"+key not in markers for key in required):
+            w47_required = ("w47_recruited_identity_acolyte","w47_recruited_identity_swordsman","w47_recruited_identity_archer","w47_recruited_party_identity","w47_square_portrait_1280","w47_readable_back_1280","w47_square_portrait_844","w47_readable_back_844","w47_square_portrait_390","w47_readable_back_390")
+            if result.returncode or "SCRIPT ERROR:" in result.stdout+result.stderr or "W45_NATIVE_QA COMPLETE errors=0" not in markers or any("W45_NATIVE_QA PASS w46_candidate_"+key not in markers for key in required) or any("W45_NATIVE_QA PASS "+key not in markers for key in w47_required):
                 print(result.stdout+result.stderr,flush=True)
                 raise ValueError("Wave46 export-project integration smoke failed")
             if friend_release:

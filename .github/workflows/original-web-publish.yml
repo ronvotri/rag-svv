@@ -115,6 +115,7 @@ jobs:
           assert report["candidate_hash_matched"] and report["export_passed"] and report["pages_package_passed"]
           assert report["wave46_release"] and not report["wave46_playtest"]
           assert report["wave46_export_project_passed"] and report["wave46_release_migration_passed"]
+          assert report["wave47_identity_ui_passed"], "W47 actual native identity and responsive journal missing"
           assert any("PASS raid_required_surviving_victory" in row for row in report["raid_phase_acceptance_markers"])
           assert report["initial_splash_markup_verified"], "Old splash fix not verified"
           assert report["version"] == "0.2.13" and report["upstream_candidate"]["version"] == "0.2.13", "Wrong upstream client"

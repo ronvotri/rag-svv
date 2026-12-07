@@ -1,5 +1,6 @@
-Ragnarok: Quái Vật Trỗi Dậy — 0.2.13-vv46, PC và Android (bản chia sẻ công khai để nghiệm thu).
+Ragnarok: Quái Vật Trỗi Dậy — 0.2.13-vv47, PC và Android (bản chia sẻ công khai để nghiệm thu).
 
+- Bản vá W47: Sổ tay giữ portrait vuông và nút Trở lại rõ chữ; NPC dùng ngoại hình và tên riêng trong đội; thông báo Nao tự ẩn sau 4 giây. Web mobile có nút phục hồi toàn màn hình sau khi chuyển ứng dụng.
 - Cập nhật hệ thống Bạn bè W46: 11 hồ sơ, gặp và làm nhiệm vụ theo bản đồ, 10 tim, sự kiện riêng, hỗ trợ theo nghề, kỷ vật và phối hợp ở mốc cao. Tình bạn trước; chưa có romance.
 - World Boss nhiều phase, gọi quái, nhận thưởng khi thắng và còn sống; co-op native cùng Wi-Fi hỗ trợ mã phòng 6 số.
 - PC: tải VotriValley-PC.zip, giải nén đầy đủ, mở VotriValley.exe (không mở trực tiếp Game.exe).

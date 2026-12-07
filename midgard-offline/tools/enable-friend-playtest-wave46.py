@@ -126,6 +126,9 @@ def enable(project, release=False):
     staged[gate] = RELEASE_GATE_SCRIPT if release else GATE_SCRIPT
     for path, content in staged.items():
         path.write_text(content,encoding="utf-8",newline="\n")
+    # Both the integrated candidate runner and final export use this gate.
+    # Install identical friend identity hooks in both, exactly once.
+    load("patch-friend-identity-wave47").install(project)
     print("W46_RELEASE_SCOPE enabled existing_web_user_dir=true" if release else "W46_PLAYTEST_SCOPE enabled isolated_user_dir=true",flush=True)
 
 def install(project, reuse_death_observer=False, release=False):
@@ -137,7 +140,6 @@ def install(project, reuse_death_observer=False, release=False):
                  "patch-friend-defense-wave46","patch-friend-support-wave46"):
         load(name).install(project)
     enable(project, release=release)
-    load("patch-friend-identity-wave47").install(project)
 
 def strip_friend_probes(project):
     folder = Path(project) / "addons/svv_offline/qa"
