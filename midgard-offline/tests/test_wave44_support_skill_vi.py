@@ -1,4 +1,4 @@
-"""Reproducible town support row and reported level-up text contracts."""
+"""Reported level-up text contracts; monetary support retired by owner."""
 import importlib.util
 import json
 from pathlib import Path
@@ -16,18 +16,6 @@ def load(name):
 
 
 class Wave44SupportAndSkill(unittest.TestCase):
-    def test_menu_support_is_adjacent_idempotent_and_preserves_members(self):
-        patch = load("patch-offline-menu-cleanup")
-        original = "func show_town_menu():\n" + patch.DISCORD_ROW + "\treturn\nvar keep: int = 42\n"
-        changed = patch.insert_support_row(original)
-        self.assertEqual(changed, original.replace(patch.DISCORD_ROW, patch.DISCORD_ROW + patch.SUPPORT_ROW))
-        self.assertEqual(patch.insert_support_row(changed), changed)
-        self.assertTrue(changed.endswith("var keep: int = 42\n"))
-        with self.assertRaises(ValueError):
-            patch.insert_support_row("func show_town_menu():\n\tpass\n")
-        with self.assertRaises(ValueError):
-            patch.insert_support_row(changed + patch.SUPPORT_ROW)
-
     def test_reported_descriptions_keep_names_and_support_direct_english_keys(self):
         loc = load("localize_original")
         batch = json.loads((ROOT / "patches/vi-ui-batch-074.json").read_text(encoding="utf-8"))
