@@ -49,10 +49,6 @@ func _allowed(w: World) -> bool:
 func _ready() -> void:
 	layer = 8
 	panel = PanelContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	panel.offset_left = -180
-	panel.offset_right = 180
-	panel.offset_top = 80
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 6)
 	panel.add_child(body)
@@ -66,6 +62,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
+	SVVUIAccess.register_friend_interaction(panel, action)
 	panel.hide()
 
 # Do not guess a publisher method signature or spawn into an invalid tile.

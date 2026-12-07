@@ -105,7 +105,7 @@ QA_GROUPS = {
 
 # These assertions are emitted by the selected group on the native client.
 REQUIRED_MARKERS = {
-    'candidate': ('w46_candidate_party_started','w46_candidate_scheduler_started','w46_candidate_both_perks','w46_candidate_heal_and_save','w46_candidate_scheduler_preserved','w46_candidate_both_snapshots','w46_candidate_both_closed','w46_candidate_journal','w46_guest_mira_selected','w46_guest_ward_durable','w46_guest_rescue_after_party_write','w46_guest_not_permanent_party','w46_guest_preserve_party_ledger','w46_guest_separate_snapshot','w46_guest_disk','w47_recruited_identity_acolyte','w47_recruited_identity_swordsman','w47_recruited_identity_archer','w47_recruited_party_identity','w47_square_portrait_1280','w47_readable_back_1280','w47_square_portrait_844','w47_readable_back_844','w47_square_portrait_390','w47_readable_back_390','w47_web_heart_icons','w47_no_donation_in_town'),
+    'candidate': ('w46_candidate_party_started','w46_candidate_scheduler_started','w46_candidate_both_perks','w46_candidate_heal_and_save','w46_candidate_scheduler_preserved','w46_candidate_both_snapshots','w46_candidate_both_closed','w46_candidate_journal','w46_guest_mira_selected','w46_guest_ward_durable','w46_guest_rescue_after_party_write','w46_guest_not_permanent_party','w46_guest_preserve_party_ledger','w46_guest_separate_snapshot','w46_guest_disk','w47_recruited_identity_acolyte','w47_recruited_identity_swordsman','w47_recruited_identity_archer','w47_recruited_party_identity','w47_square_portrait_1280','w47_readable_back_1280','w47_square_portrait_844','w47_readable_back_844','w47_square_portrait_390','w47_readable_back_390','w47_web_heart_icons','w47_no_donation_in_town','w47_interaction_distant_pad_rejected','w47_interaction_lower_visible','w47_interaction_pad_rescue','w47_interaction_keyboard_join'),
     'ultimate10': tuple('w46_ultimate_job_'+job for job in ULTIMATE_JOBS)+('w46_ultimate_native_heal', 'w46_ultimate_native_ward', 'w46_ultimate_native_control', 'w46_ultimate_native_disk', 'w46_ultimate_native_shared', 'w46_ultimate_resume_spent', 'w46_ultimate_resume_no_repeat'),
     'friend8': ('w46_story8_native_start', 'w46_story8_native_snapshot', 'w46_story8_native_suspend', 'w46_story8_native_resume', 'w46_story8_native_first_clear', 'w46_story8_native_second_start', 'w46_story8_native_keepsake', 'w46_story8_native_replay', 'w46_story8_native_journal'),
     'guard8': ('w46_guard8_native_runtime', 'w46_guard8_native_three', 'w46_guard8_native_downed', 'w46_guard8_native_active_no_stack', 'w46_guard8_native_hp_debit', 'w46_guard8_native_read_only'),
@@ -118,6 +118,7 @@ REQUIRED_MARKERS = {
     'partybond': ('w46_native_start', 'w46_native_party_identity', 'w46_no_early_award', 'w46_suspend_native', 'w46_snapshot_binds_serial', 'w46_regular_party_snapshot', 'w46_native_resume', 'w46_native_existing', 'w46_resume_same_roster', 'w46_no_early_award_resume', 'w46_native_victory_points', 'w46_native_closed_serial', 'w46_replay_and_disk_points', 'w46_keeps_saved_roster', 'w46_native_journal_opens', 'w46_native_journal_saved_points', 'w46_native_journal_honest_perks', 'w46_native_journal_read_only'),
     'mira': (
         'native_kills_rescue_one_heart',
+        'w47_interaction_pad_pickup',
         'actual_midrun_guest_joins',
         'guest_native_ai_same_female_identity',
         'guest_native_ai_moves',

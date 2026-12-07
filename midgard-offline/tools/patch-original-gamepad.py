@@ -21,7 +21,7 @@ def transform(source):
     header = re.search(r"(?m)^func _input\(event: InputEvent\) -> void\s*:\n", result)
     if header is None:
         raise ValueError("Original gamepad input header changed")
-    result = result[:header.end()] + '\tif event.has_meta("svv_ui_consumed"):\n\t\tget_viewport().set_input_as_handled()\n\t\treturn\n' + result[header.end():]
+    result = result[:header.end()] + '\tif event.has_meta("svv_ui_consumed"):\n\t\tget_viewport().set_input_as_handled()\n\t\treturn\n\tif SVVUIAccess.try_friend_interaction(event, world):\n\t\tget_viewport().set_input_as_handled()\n\t\treturn\n' + result[header.end():]
     anchor = "\tvar b: int = event.button_index\n"
     if result.count(anchor) != 1:
         raise ValueError("Original gamepad button dispatcher changed")

@@ -12,6 +12,8 @@ var _fullscreen_menu_allowed: Variant = null
 var _elapsed := 0.0
 var _web_startup_reported := false
 var _reported_copy_elapsed := 0.0
+const FRIEND_INTERACTION_GROUP := "svv_friend_interaction"
+var _friend_input_held: Dictionary = {}
 # Exact display phrases reported in the owner's Shop screenshot. Do not
 # rewrite item names, payment callbacks, BBCode tags, or the store service.
 const REPORTED_SHOP_COPY := {
@@ -47,6 +49,7 @@ func _process(delta: float) -> void:
 		return
 	_elapsed = 0.0
 	var world: World = SVVAssistant._world()
+	_layout_friend_interactions()
 	_reported_copy_elapsed += 0.1
 	if _reported_copy_elapsed >= 0.5:
 		_reported_copy_elapsed = 0.0
@@ -477,3 +480,91 @@ func pad_targets(pad: Node) -> Array[Control]:
 	if is_instance_valid(toolbar) and toolbar.is_visible_in_tree():
 		targets.append_array(pad.call("_buttons_in", toolbar))
 	return targets
+
+# W47-06: one contextual adventure action for mouse, touch, keyboard and pad.
+# The adapter remains the only owner of quest eligibility and progression.
+func register_friend_interaction(panel: PanelContainer, button: Button) -> void:
+	button.add_to_group(FRIEND_INTERACTION_GROUP)
+	button.set_meta("svv_friend_adapter", weakref(panel.get_parent()))
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size.y = maxf(44.0, button.custom_minimum_size.y)
+	var hint := Label.new()
+	hint.text = "E  /  A (nút dưới) · Tương tác"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.get_parent().add_child(hint)
+	button.visibility_changed.connect(func():
+		hint.visible = button.visible
+	)
+	hint.visible = button.visible
+	# Keep the existing progress label and click action together below the
+	# camera centre, clear of the lower left/right touch controls.
+	panel.set_anchor_and_offset(SIDE_LEFT, 0.5, 0.0)
+	panel.set_anchor_and_offset(SIDE_RIGHT, 0.5, 0.0)
+	panel.set_anchor_and_offset(SIDE_TOP, 0.80, 0.0)
+	panel.set_anchor_and_offset(SIDE_BOTTOM, 0.80, 0.0)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_layout_friend_panel(panel)
+
+func _layout_friend_panel(panel: PanelContainer) -> void:
+	var half_width := minf(175.0, panel.get_viewport_rect().size.x * 0.42)
+	if is_equal_approx(panel.offset_left, -half_width) and is_equal_approx(panel.offset_right, half_width):
+		return
+	panel.offset_left = -half_width
+	panel.offset_right = half_width
+
+func _layout_friend_interactions() -> void:
+	for node in get_tree().get_nodes_in_group(FRIEND_INTERACTION_GROUP):
+		if node is Button and is_instance_valid(node.get_parent()) and node.get_parent().get_parent() is PanelContainer:
+			_layout_friend_panel(node.get_parent().get_parent() as PanelContainer)
+
+func _friend_action(world: World) -> Button:
+	if not is_instance_valid(world) or not world.running or get_tree().paused or has_modal() or window_modal_open():
+		return null
+	if not is_instance_valid(world.player) or world.player.downed:
+		return null
+	if world.menus != null and str(world.menus.mode()) != "closed":
+		return null
+	var selected: Button = null
+	for node in get_tree().get_nodes_in_group(FRIEND_INTERACTION_GROUP):
+		var button := node as Button
+		if not is_instance_valid(button) or not button.is_visible_in_tree() or button.disabled:
+			continue
+		var ref: WeakRef = button.get_meta("svv_friend_adapter", null)
+		var adapter: CanvasLayer = ref.get_ref() as CanvasLayer if ref != null else null
+		if not is_instance_valid(adapter) or not adapter.visible or adapter.get("world") != world or str(adapter.get("phase")) in ["idle", "failed", "ended"]:
+			continue
+		# The normal scheduler owns only one encounter. Never guess if multiple
+		# live actions exist, or dispatch one belonging to a stale run.
+		if selected != null:
+			return null
+		selected = button
+	return selected
+
+func try_friend_interaction(event: InputEvent, world: World) -> bool:
+	var id := ""
+	if event is InputEventJoypadButton and event.button_index == JOY_BUTTON_A:
+		id = "pad:%d" % event.device
+	elif event is InputEventKey and (event.physical_keycode == KEY_E or event.keycode == KEY_E) and not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed:
+		id = "keyboard:%d" % event.device
+	else:
+		return false
+	# Consume the matching release only if we owned its press. Holding A/E
+	# cannot trigger the next phase automatically. Leave unrelated input alone.
+	if not event.is_pressed():
+		return _friend_input_held.erase(id)
+	if _friend_input_held.has(id):
+		return true
+	if event.is_echo():
+		return false
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit:
+		return false
+	var button := _friend_action(world)
+	if button == null:
+		return false
+	_friend_input_held[id] = true
+	button.pressed.emit()
+	return true

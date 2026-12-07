@@ -990,8 +990,16 @@ func _candidate_guest_run() -> void:
 	story.call("_cancel")
 	support.set_process(false)
 	w.autopilot = false
+	await _w47_press_interaction(true)
+	_check(encounter.get("phase") == "waiting", "w47_interaction_distant_pad_rejected")
 	w.player.global_position = encounter.get("encounter_pos")
-	encounter.call("interact")
+	await _wait(0.15)
+	var button: Button = encounter.get("action")
+	var panel: PanelContainer = encounter.get("panel")
+	var view := panel.get_viewport_rect()
+	_check(button.is_visible_in_tree() and button.get_global_rect().get_center().y > view.size.y * 0.5 and view.encloses(button.get_global_rect()), "w47_interaction_lower_visible")
+	await _w47_press_interaction(true)
+	_check(encounter.get("phase") == "defend", "w47_interaction_pad_rescue")
 	if not _check(encounter.get("phase") == "defend","w46_guest_real_rescue_wave"):
 		_finish()
 		return
@@ -1022,7 +1030,9 @@ func _candidate_guest_run() -> void:
 		_finish()
 		return
 	w.player.global_position = encounter.get("encounter_pos")
-	encounter.call("interact")
+	await _wait(0.15)
+	await _w47_press_interaction(false)
+	_check(encounter.get("phase") == "guest", "w47_interaction_keyboard_join")
 	_check(encounter.get("phase") == "guest" and w.heroes.size() == 4 and not Save.setting(Quest.LEGACY_FRIENDS,[]).has("acolyte"),"w46_guest_not_permanent_party")
 	_check(Party.ultimate10_record(_state(),1).get("job") == "swordsman" and Party._record(_state())["active"]["jobs"] == jobs,"w46_guest_preserve_party_ledger")
 	_check(RunSave.save(w),"w46_guest_snapshot_saved")
@@ -1032,3 +1042,20 @@ func _candidate_guest_run() -> void:
 	Save.load_profile()
 	_check(Bonds.hearts(_state(),"acolyte") == 1 and Party.ultimate10_record(_state(),1).get("job") == "swordsman","w46_guest_disk")
 	_finish()
+
+func _w47_press_interaction(pad: bool) -> void:
+	for down in [true, false]:
+		if pad:
+			var event := InputEventJoypadButton.new()
+			event.device = 0
+			event.button_index = JOY_BUTTON_A
+			event.pressed = down
+			Input.parse_input_event(event)
+		else:
+			var event := InputEventKey.new()
+			event.keycode = KEY_E
+			event.physical_keycode = KEY_E
+			event.pressed = down
+			Input.parse_input_event(event)
+		await get_tree().process_frame
+		await get_tree().process_frame

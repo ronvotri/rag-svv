@@ -28,10 +28,6 @@ var fixture_batch_limit := 0
 func _ready() -> void:
 	layer = 8
 	panel = PanelContainer.new()
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	panel.offset_left = -175
-	panel.offset_right = 175
-	panel.offset_top = 80
 	var body := VBoxContainer.new()
 	panel.add_child(body)
 	prompt = Label.new()
@@ -43,6 +39,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
+	SVVUIAccess.register_friend_interaction(panel, action)
 	panel.hide()
 
 func _isolated() -> bool:

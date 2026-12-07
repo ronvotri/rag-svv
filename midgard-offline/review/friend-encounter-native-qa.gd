@@ -192,7 +192,11 @@ func _run() -> void:
 	world.player.global_position = first_bag.global_position + Vector3(20.0, 0.0, 0.0)
 	_check(not encounter._collect_bag(first_token) and Quest.bags(state) == 0, "distant_bag_pickup_rejected")
 	world.player.global_position = first_bag.global_position
-	if not _check(encounter._collect_bag(first_token) and Quest.bags(state) == 1, "first_real_quest_pickup"):
+	await _wait(0.15)
+	first_token = encounter._nearest_bag()
+	await _journal_press_pad(JOY_BUTTON_A)
+	_check(not first_token.is_empty() and Quest.bags(state) == 1, "w47_interaction_pad_pickup")
+	if not _check(Quest.bags(state) == 1, "first_real_quest_pickup"):
 		print("W45_NATIVE_QA REASON ", encounter.error_reason)
 		_finish()
 		return
