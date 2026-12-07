@@ -157,6 +157,7 @@ func interact() -> void:
 			guest.set_meta("svv_w45_elowen_phase", phase)
 			action.hide()
 			prompt.text = "Elowen: Hẹn gặp ở Payon Cave nhé! ♥ 1/10" if stage == "payon" else "Elowen: Từ giờ chúng ta là bạn! ♥ 2/10"
+			SVVUIAccess.expire_friend_completion(panel)
 
 func _join() -> void:
 	if world.heroes.size() >= 4:
@@ -264,7 +265,7 @@ func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> boo
 	panel.show()
 	action.hide()
 	if phase == "chapter_done":
-		prompt.text = "Elowen: Hẹn gặp ở Payon Cave nhé! ♥ 1/10" if stage == "payon" else "Elowen đang đồng hành cùng bạn. ♥ 2/10"
+		panel.hide()
 		return true
 	# Only this run's missing tokens can be spawned. Already committed
 	# deaths cannot be replayed, even if the native snapshot is older.

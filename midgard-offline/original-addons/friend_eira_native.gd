@@ -168,6 +168,7 @@ func interact() -> void:
 				guest.set_meta("svv_w45_eira_phase", phase)
 				action.hide()
 				prompt.text = "Eira: Thí nghiệm thành công rồi! Từ giờ chúng ta là bạn! ♥ 2/10"
+				SVVUIAccess.expire_friend_completion(panel)
 
 
 func _join() -> void:
@@ -279,7 +280,7 @@ func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> boo
 	panel.show()
 	action.hide()
 	if phase == "friend":
-		prompt.text = "Eira đang đồng hành cùng bạn. ♥ 2/10"
+		panel.hide()
 		return true
 	# Only this run's missing tokens can be spawned. Already committed
 	# deaths cannot be replayed, even if the native snapshot is older.

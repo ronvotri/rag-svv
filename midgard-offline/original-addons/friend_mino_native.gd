@@ -373,6 +373,7 @@ func interact() -> void:
 					_clear_objects()
 					action.hide()
 					prompt.text = "Mino: Đủ hàng rồi! Lần tới tôi mời bạn một chuyến. ♥ 2/10"
+					SVVUIAccess.expire_friend_completion(panel)
 
 func _spawn_guest(hero_record: Dictionary) -> bool:
 	var count: int = world.heroes.size()
@@ -449,7 +450,7 @@ func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> boo
 	panel.show()
 	action.hide()
 	if phase == "friend":
-		prompt.text = "Mino đang đồng hành cùng bạn. ♥ 2/10"
+		panel.hide()
 		return true
 	return _build_sites()
 

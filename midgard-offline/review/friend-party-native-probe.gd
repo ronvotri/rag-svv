@@ -997,6 +997,7 @@ func _candidate_guest_run() -> void:
 	var button: Button = encounter.get("action")
 	var panel: PanelContainer = encounter.get("panel")
 	var view := panel.get_viewport_rect()
+	print("W47_INTERACTION_LAYOUT ", JSON.stringify({"viewport":str(view), "panel":str(panel.get_global_rect()), "button":str(button.get_global_rect())}))
 	_check(button.is_visible_in_tree() and button.get_global_rect().get_center().y > view.size.y * 0.5 and view.encloses(button.get_global_rect()), "w47_interaction_lower_visible")
 	await _w47_press_interaction(true)
 	_check(encounter.get("phase") == "defend", "w47_interaction_pad_rescue")

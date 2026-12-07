@@ -345,6 +345,7 @@ func _on_death(enemy: Enemy) -> void:
 		zone.queue_free()
 		zone = null
 		prompt.text = "Alden: Tốt lắm! Từ giờ cứ gọi tôi khi cần giữ tuyến đầu. ♥ 2/10"
+		SVVUIAccess.expire_friend_completion(panel)
 	elif not row["wave_open"]:
 		_bind_wave()
 
@@ -375,7 +376,7 @@ func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> boo
 	panel.show()
 	action.hide()
 	if phase == "friend":
-		prompt.text = "Alden đang đồng hành cùng bạn. ♥ 2/10"
+		panel.hide()
 		return true
 	# Resume uses the actual restored player's map position as new center.
 	# Keep only authenticated saved quest progress, not old world nodes.

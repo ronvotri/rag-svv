@@ -370,6 +370,7 @@ func interact() -> void:
 					guest.set_meta("svv_w45_kira_phase", phase)
 					action.hide()
 					prompt.text = "Kira: Tin đã tới tay người cần. Lần sau cứ gọi tôi. ♥ 2/10"
+					SVVUIAccess.expire_friend_completion(panel)
 
 func restore_guest(w: World, snapshot: Dictionary) -> bool:
 	if phase != "idle" or not is_instance_valid(w) or not Intel.native_contract(GameData.STAGES, GameData.CLASSES, GameData.MONSTERS):
@@ -393,7 +394,7 @@ func restore_guest(w: World, snapshot: Dictionary) -> bool:
 	panel.show()
 	action.hide()
 	if phase == "friend":
-		prompt.text = "Kira đang đồng hành cùng bạn. ♥ 2/10"
+		panel.hide()
 		return true
 	return _build_objective()
 

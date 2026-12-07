@@ -170,6 +170,7 @@ func interact() -> void:
 				guest.set_meta("svv_w45_lumi_phase", phase)
 				action.hide()
 				prompt.text = "Lumi: Cục Bông khỏe rồi! Từ giờ chúng ta là bạn! ♥ 2/10"
+				SVVUIAccess.expire_friend_completion(panel)
 				injured.queue_free()
 				injured = null
 
@@ -285,7 +286,7 @@ func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> boo
 	panel.show()
 	action.hide()
 	if phase == "friend":
-		prompt.text = "Lumi đang đồng hành cùng bạn. ♥ 2/10"
+		panel.hide()
 		return true
 	# Only this run's missing tokens can be spawned. Already committed
 	# deaths cannot be replayed, even if the native snapshot is older.

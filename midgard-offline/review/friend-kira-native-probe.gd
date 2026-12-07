@@ -262,6 +262,12 @@ func _run() -> void:
 		Save.load_profile()
 		_check(encounter.phase == "friend" and Save.setting(Quest.LEGACY_FRIENDS, []).count(Intel.JOB) == 1 and Bonds.hearts(encounter.state, Intel.JOB) == 2 and Save.setting("svv_offline_party", []).is_empty(), "kira_native_report_persistent")
 		_check(RunSave.save(w) and Intel.snapshot_matches(encounter.state, RunSave.info(), Intel.STAGE), "kira_native_completed_snapshot")
+		_check(encounter.panel.visible and not encounter.action.visible, "w47_kira_completion_visible_once")
+		var was_paused := get_tree().paused
+		get_tree().paused = true
+		await _wait(4.3)
+		get_tree().paused = was_paused
+		_check(not encounter.panel.visible and encounter.phase == "friend" and is_instance_valid(encounter.guest) and w.heroes.has(encounter.guest) and Bonds.hearts(encounter.state, Intel.JOB) == 2 and Save.setting(Quest.LEGACY_FRIENDS, []).count(Intel.JOB) == 1, "w47_kira_completion_auto_hide_preserves_guest")
 		if managed:
 			_check(Quest.same(RunSave.info().get("svv_w45_schedule", {}), snapshot.get("svv_w45_schedule", {})), "kira_managed_completed_snapshot")
 	else:

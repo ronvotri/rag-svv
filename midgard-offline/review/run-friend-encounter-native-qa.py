@@ -397,6 +397,8 @@ REQUIRED_MARKERS = {
         'kira_native_final_ambush_death',
         'kira_native_report_persistent',
         'kira_native_completed_snapshot',
+        'w47_kira_completion_visible_once',
+        'w47_kira_completion_auto_hide_preserves_guest',
         'kira_managed_native_selection',
         'kira_managed_save_bound_choice',
         'kira_managed_same_decision_resume',

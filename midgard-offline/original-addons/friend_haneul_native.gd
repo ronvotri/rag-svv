@@ -345,6 +345,7 @@ func interact() -> void:
 				_clear_objects()
 				action.hide()
 				prompt.text = "Haneul: Khá lắm! Lần tới lại luyện tập cùng nhau. ♥ 2/10"
+				SVVUIAccess.expire_friend_completion(panel)
 
 func _on_death(enemy: Enemy) -> void:
 	if phase != "martial" or Trial.objective(state) != "spar" or not is_instance_valid(foe) or enemy != foe or enemy.hp > 0.0:
@@ -419,7 +420,7 @@ func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> boo
 	panel.show()
 	action.hide()
 	if phase == "friend":
-		prompt.text = "Haneul đang đồng hành cùng bạn. ♥ 2/10"
+		panel.hide()
 		return true
 	if not Trial.record(state)["pulse_id"].is_empty():
 		if not _settle("resume_cancel","",{"snapshot":snapshot}):

@@ -413,6 +413,7 @@ func interact() -> void:
 			_clear_sites()
 			action.hide()
 			prompt.text = "Riku: Bảo vật đây rồi! Lần tới lại khám phá cùng nhau nhé. ♥ 2/10"
+			SVVUIAccess.expire_friend_completion(panel)
 		elif Relic.objective(state) != objective:
 			_build_objective()
 		elif objective == "clue":
@@ -495,7 +496,7 @@ func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> boo
 	panel.show()
 	action.hide()
 	if phase == "friend":
-		prompt.text = "Riku đang đồng hành cùng bạn. ♥ 2/10"
+		panel.hide()
 		return true
 	center = w.player.global_position
 	return _build_objective()

@@ -385,6 +385,7 @@ func interact() -> void:
 					_hide_choices()
 					action.hide()
 					prompt.text = "Cole: Hợp đồng ngon lành! Lần tới đi săn tiếp nhé. ♥ 2/10"
+					SVVUIAccess.expire_friend_completion(panel)
 
 func _spawn_guest(hero_record: Dictionary) -> bool:
 	var count: int = world.heroes.size()
@@ -441,7 +442,7 @@ func restore_guest(w: World, snapshot: Dictionary, fixture: bool = false) -> boo
 	panel.show()
 	action.hide()
 	if phase == "friend":
-		prompt.text = "Cole đang đồng hành cùng bạn. ♥ 2/10"
+		panel.hide()
 		return true
 	if Bounty.record(state).get("phase") != "idle":
 		if not _settle("resume_cancel","",{"snapshot":snapshot}):

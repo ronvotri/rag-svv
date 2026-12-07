@@ -222,8 +222,8 @@ func restore_guest(w: World, bonds: Dictionary, snapshot: Dictionary) -> bool:
 	heal_cooldown = HEAL_INTERVAL
 	phase = "friend" if status == "friend" else "guest"
 	supply_started = false
-	prompt.text = "Mira: Chúng ta tiếp tục chuyến đi nhé!" if phase == "guest" else "Mira đang đồng hành cùng bạn. ♥ 2/10"
-	panel.show()
+	prompt.text = "Mira: Chúng ta tiếp tục chuyến đi nhé!"
+	panel.visible = phase != "friend"
 	action.hide()
 	return true
 
@@ -535,6 +535,7 @@ func _turn_in() -> bool:
 	phase = "friend"
 	action.hide()
 	prompt.text = "Mira: Cảm ơn bạn! Từ nay chúng ta là bạn nhé. ♥ 2/10"
+	SVVUIAccess.expire_friend_completion(panel)
 	return true
 
 

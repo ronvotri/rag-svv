@@ -498,27 +498,45 @@ func register_friend_interaction(panel: PanelContainer, button: Button) -> void:
 		hint.visible = button.visible
 	)
 	hint.visible = button.visible
-	# Keep the existing progress label and click action together below the
-	# camera centre, clear of the lower left/right touch controls.
-	panel.set_anchor_and_offset(SIDE_LEFT, 0.5, 0.0)
-	panel.set_anchor_and_offset(SIDE_RIGHT, 0.5, 0.0)
-	panel.set_anchor_and_offset(SIDE_TOP, 0.80, 0.0)
-	panel.set_anchor_and_offset(SIDE_BOTTOM, 0.80, 0.0)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	# Explicit viewport geometry: a CanvasLayer is not a Control parent.
+	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	panel.grow_horizontal = Control.GROW_DIRECTION_END
+	panel.grow_vertical = Control.GROW_DIRECTION_END
 	_layout_friend_panel(panel)
 
 func _layout_friend_panel(panel: PanelContainer) -> void:
-	var half_width := minf(175.0, panel.get_viewport_rect().size.x * 0.42)
-	if is_equal_approx(panel.offset_left, -half_width) and is_equal_approx(panel.offset_right, half_width):
+	var view := panel.get_viewport_rect()
+	var extent := view.size
+	if extent.x <= 0.0 or extent.y <= 0.0:
 		return
-	panel.offset_left = -half_width
-	panel.offset_right = half_width
+	var width := minf(350.0, extent.x * 0.84)
+	panel.size = Vector2(width, 0.0)
+	var height := panel.size.y
+	var left := maxf(0.0, (extent.x - panel.size.x) * 0.5)
+	var top := clampf(extent.y * 0.88 - height, 0.0, maxf(0.0, extent.y - height))
+	panel.position = view.position + Vector2(left, top)
 
 func _layout_friend_interactions() -> void:
 	for node in get_tree().get_nodes_in_group(FRIEND_INTERACTION_GROUP):
 		if node is Button and is_instance_valid(node.get_parent()) and node.get_parent().get_parent() is PanelContainer:
-			_layout_friend_panel(node.get_parent().get_parent() as PanelContainer)
+			var panel := node.get_parent().get_parent() as PanelContainer
+			if panel.is_visible_in_tree():
+				_layout_friend_panel(panel)
+
+# Only the UI expires; preserve the quest receipt, native guest and hearts.
+func expire_friend_completion(panel: PanelContainer) -> void:
+	if not is_instance_valid(panel):
+		return
+	var ref := weakref(panel)
+	get_tree().create_timer(4.0, true, false, true).timeout.connect(func():
+		var notice := ref.get_ref() as PanelContainer
+		if not is_instance_valid(notice):
+			return
+		var adapter := notice.get_parent()
+		if is_instance_valid(adapter) and str(adapter.get("phase")) in ["friend", "chapter_done"]:
+			notice.hide()
+	)
+
 
 func _friend_action(world: World) -> Button:
 	if not is_instance_valid(world) or not world.running or get_tree().paused or has_modal() or window_modal_open():
