@@ -5,6 +5,39 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 
 
+# Only explicit monetary-support rows, never generic "support" skills.
+DONATION_ROW = re.compile(
+    r'(?mi)^\topts\.append\(\[[^\n]*(?:ko[ -]?fi|buy me a coffee|donat(?:e|ion|ions)|donar|donaci[oó]n|ủng hộ|quyên góp|support midgard survivors|support votri valley|apoya(?:r)? a midgard|_open_support|_support_icon)[^\n]*\n(?:.*?^\t*\]\)\n)?',
+    re.S,
+)
+
+
+def remove_donation_rows(source: str) -> str:
+    # Restrict structural edits to complete menu rows, not arbitrary text
+    # in credits, item data, or gameplay skill descriptions.
+    lines = source.splitlines(keepends=True)
+    result = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if not DONATION_ROW.match(line):
+            result.append(line)
+            index += 1
+            continue
+        if line.rstrip().endswith("])"):
+            index += 1
+            continue
+        end = index + 1
+        while end < len(lines) and lines[end].startswith("\t\t"):
+            if lines[end].rstrip().endswith("])"):
+                break
+            end += 1
+        if end >= len(lines) or not lines[end].rstrip().endswith("])"):
+            raise ValueError("Unrecognized monetary-support menu row")
+        index = end + 1
+    return "".join(result)
+
+
 def apply(project: Path):
     project = project.resolve(strict=True)
     if not project.is_relative_to(ROOT / "work"):
@@ -41,7 +74,8 @@ def apply(project: Path):
             source, count = re.subn(pattern, replacement, source, count=1, flags=re.S)
             if count != 1:
                 raise ValueError("Missing native friends entry: " + name)
-        path.write_text(source, encoding="utf-8", newline="\n")
+    source = remove_donation_rows(source)
+    path.write_text(source, encoding="utf-8", newline="\n")
     town = project / "scripts/core/town.gd"
     source = town.read_text(encoding="utf-8")
     hook = '\t_hud.add_child(_hud_chan)\n'

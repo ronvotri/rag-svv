@@ -261,6 +261,19 @@ func _run() -> void:
 			menu_copy += tr(str(node.text)) + "\n"
 	_check(not menu_copy.contains("Các kênh") and not menu_copy.contains("Báo lỗi") and not menu_copy.contains("Canales") and not menu_copy.contains("Reportar un problema"), "removed_town_menu_rows_absent")
 	_check(menu_copy.contains("Discord") and menu_copy.contains("Cộng đồng Votri Valley"), "native_menu_retains_owner_discord")
+	_check(not SVVSocialCleanup.is_donation_text(menu_copy), "town_menu_no_monetary_support")
+	var fixture := Button.new()
+	fixture.text = "Ủng hộ qua Ko-fi"
+	add_child(fixture)
+	var invoked := [false]
+	fixture.pressed.connect(func(): invoked[0] = true)
+	await _wait()
+	fixture.pressed.emit()
+	_check(fixture.disabled and not fixture.visible and fixture.focus_mode == Control.FOCUS_NONE and not invoked[0], "donation_callback_disconnected")
+	fixture.show()
+	_check(not fixture.visible, "donation_button_cannot_reappear")
+	fixture.queue_free()
+	_check(not SVVSocialCleanup.is_donation_text("Hỗ trợ hồi phục · 10 tim · Sao lưu · Discord"), "friendship_and_backup_not_monetization")
 	await _shot("town-menu-cleanup")
 	world.menus.show_friends()
 	await _wait()

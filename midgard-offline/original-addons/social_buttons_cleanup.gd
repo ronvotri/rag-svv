@@ -4,6 +4,9 @@ extends Node
 ## This is event-driven (not per frame) and does not touch game/saved state.
 const DISCORD_INVITE_URL := "https://discord.gg/z36Hb9775K" # Owner-provided community invite.
 const SAVE_BUTTON_NAME := "SVVSaveBackupButton"
+# Monetary support only. Never match combat support, friendship hearts,
+# ordinary in-game currency shops, backup, Discord or author credits.
+const DONATION_HINTS := ["buy me a coffee", "buymeacoffee", "ko-fi", "ko fi", "kofi", "cafecito", "donate", "donation", "donar", "donación", "donacion", "ủng hộ", "quyên góp", "mời mình một ly cà phê", "support midgard survivors", "support votri valley", "apoya a midgard", "apoyar a midgard", "svvsupportdialog", "svvsupportcopy", "svvsupportaccount", "patreon", "paypal"]
 var _pending: bool = false
 
 
@@ -14,7 +17,7 @@ func _ready() -> void:
 
 
 func _on_node_added(node: Node) -> void:
-	if node is BaseButton:
+	if node is BaseButton or node is Window:
 		_schedule_cleanup()
 
 
@@ -35,7 +38,7 @@ func _button_hints(button: BaseButton) -> String:
 func _find_donation_button(root: Node) -> BaseButton:
 	if root is BaseButton:
 		var hints: String = _button_hints(root)
-		if "buy me a coffee" in hints or "ko-fi" in hints or str(root.name) == SAVE_BUTTON_NAME:
+		if "buy me a coffee" in hints or "mời mình một ly cà phê" in hints or "ko-fi" in hints or str(root.name) == SAVE_BUTTON_NAME:
 			return root as BaseButton
 	for child in root.get_children():
 		var match_button: BaseButton = _find_donation_button(child)
@@ -51,8 +54,60 @@ func _disconnect_original_actions(button: BaseButton) -> void:
 			button.pressed.disconnect(old_action)
 
 
+func is_donation_text(value: String) -> bool:
+	var normalized := value.to_lower()
+	for hint in DONATION_HINTS:
+		if hint in normalized:
+			return true
+	return false
+
+
+func _hide_donation_control(control: Node) -> void:
+	if not is_instance_valid(control):
+		return
+	if control is BaseButton:
+		var button := control as BaseButton
+		if str(button.name) == SAVE_BUTTON_NAME:
+			return
+		# Disabling alone is not enough: native controller or programmatic
+		# signals must not retain any payment callback.
+		for connection in button.pressed.get_connections():
+			var action: Callable = connection.get("callable", Callable())
+			if action.is_valid() and button.pressed.is_connected(action):
+				button.pressed.disconnect(action)
+		button.disabled = true
+		button.focus_mode = Control.FOCUS_NONE
+		button.hide()
+	elif control is Window:
+		(control as Window).hide()
+
+
+func _hide_donation_buttons(root: Node) -> void:
+	for node in root.find_children("*", "BaseButton", true, false):
+		var button := node as BaseButton
+		if str(button.name) != SAVE_BUTTON_NAME and is_donation_text(_button_hints(button)):
+			_hide_donation_control(button)
+			var keep_hidden := Callable(self, "_hide_donation_control").bind(button)
+			if not button.visibility_changed.is_connected(keep_hidden):
+				button.visibility_changed.connect(keep_hidden)
+	for node in root.find_children("*", "Window", true, false):
+		var window := node as Window
+		if is_donation_text(str(window.name) + " " + window.title):
+			_hide_donation_control(window)
+			var keep_hidden := Callable(self, "_hide_donation_control").bind(window)
+			if not window.visibility_changed.is_connected(keep_hidden):
+				window.visibility_changed.connect(keep_hidden)
+
+
 func _cleanup() -> void:
 	_pending = false
+	# Convert the original coffee/Discord strip first so the canonical
+	# backup toolbar can still discover its existing native anchor.
+	_cleanup_legacy_strip()
+	_hide_donation_buttons(get_tree().root)
+
+
+func _cleanup_legacy_strip() -> void:
 	var donate: BaseButton = _find_donation_button(get_tree().root)
 	if donate == null or not is_instance_valid(donate):
 		return

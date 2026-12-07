@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "app": "votri.rag-svv",
-  "sequence": 243006,
-  "version": "0.2.13-vv47",
+  "sequence": 243007,
+  "version": "0.2.13-vv47.1",
   "manifests": {
     "windows": "https://github.com/ronvotri/rag-svv/releases/latest/download/updates-windows.json",
     "android": "https://github.com/ronvotri/rag-svv/releases/latest/download/updates-android.json"

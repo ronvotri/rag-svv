@@ -927,6 +927,13 @@ func _candidate_run() -> void:
 	_check(_state()["active_run"].is_empty() and Party._record(_state())["active"].is_empty(),"w46_candidate_both_closed")
 	w.enter_town("mage")
 	await _wait(0.5)
+	w.menus.show_town_menu()
+	await _wait(0.3)
+	var menu_copy := ""
+	for node in w.menus.find_children("*", "Control", true, false):
+		if node.is_visible_in_tree() and (node is Label or node is Button):
+			menu_copy += tr(str(node.text)) + "\n"
+	_check(menu_copy.contains("Discord") and not SVVSocialCleanup.is_donation_text(menu_copy), "w47_no_donation_in_town")
 	w.menus.show_friends()
 	await _wait(0.3)
 	SVVAssistant._select_friend("acolyte")
