@@ -86,6 +86,7 @@ def build(target):
         text = preset.read_text(encoding='utf8').replace('custom_features="offline"', 'custom_features="offline,svv_native_release"')
         text = text.replace('custom_template/release=""', 'custom_template/release=' + json.dumps(str(args.templates / 'android_release.apk')))
         preset.write_text(text, encoding='utf8')
+    fullscreen = load('configure-native-fullscreen').apply(project, target)
     # Test the actual export project's native friendship scope before export.
     # Preserve existing Windows launcher and Android identity.
     w46 = load('enable-friend-native-release-wave46').prepare(args.godot, project, work, target)
@@ -104,7 +105,7 @@ def build(target):
     (output / 'NATIVE_BUILD.json').write_text(json.dumps({'commit':os.environ.get('GITHUB_SHA'),
         'target':target, 'version':release['version'], 'sequence':release['sequence'],
         'upstream':metadata['version'], 'physical_device_tested':False,
-        'save_namespace':'VotriValley/MidgardSVVMVPPreview', 'public_deploy':False, **w46}, indent=2))
+        'save_namespace':'VotriValley/MidgardSVVMVPPreview', 'public_deploy':False, **w46, **fullscreen}, indent=2))
 
 
 if __name__ == '__main__':

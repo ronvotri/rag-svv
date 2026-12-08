@@ -167,7 +167,7 @@ class Launcher {
             foreach (string key in new[]{"APPDATA","XDG_DATA_HOME","XDG_CONFIG_HOME","XDG_CACHE_HOME"}) info.EnvironmentVariables[key] = home;
         }
         info.EnvironmentVariables["SVV_WORLD_BOSS_QA_SANDBOX"] = "1";
-        info.Arguments = "-- --offline-test --no-native --offline-native-destinations --offline-mvp-menu-preview --offline-mvp-wallet-preview";
+        info.Arguments = "--fullscreen -- --offline-test --no-native --offline-native-destinations --offline-mvp-menu-preview --offline-mvp-wallet-preview";
         var game = Process.Start(info);
         for (int i=0;i<1200;i++) {
             if (File.Exists(health)) { File.Delete(health); return true; }

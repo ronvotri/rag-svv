@@ -6,6 +6,8 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ### Bàn giao Codex — ưu tiên hiện hành từ 2026-12-01
 
+- W48-03: chủ dự án chốt PC và APK mỗi lần khởi động vào toàn màn hình; Android immersive cả khi trở lại ứng dụng, PC cho đổi F11/Tùy chọn trong phiên, không đổi Save. Chỉ áp native, Web vẫn theo nút fullscreen trình duyệt.
+
 - W48-02: hiện Giftcode trực tiếp ở màn chọn nhân vật, giữ menu Prontera/L3, thay lối vào cửa hàng trang phục họa sĩ online; ẩn riêng phần Lưu trên đám mây, không xóa Sao lưu/Nạp Save hoặc Tủ ngoại hình. Dịch đúng tooltip và biển Se busca. 10 mã và thưởng không đổi.
 
 - W48-01: Giftcode cộng đồng miễn phí, 10 mã độc lập lưu biên nhận cùng Zeny/nguyên liệu, mở từ menu Prontera/L3. Không liên quan Donate, không mở khóa nội dung, không đổi namespace Save. Xem `midgard-offline/docs/WAVE48_CHECKPOINT_01.md`; QA trước khi phát hành.

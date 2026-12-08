@@ -23,6 +23,9 @@ def verify(folder, commit):
         assert proof["sequence"]==c["sequence"] and proof["version"]==c["version"]
         assert proof["native_profile"]==profile and proof["save_namespace"]==pin["save_namespace"]
         assert all(proof.get(key) is True for key in ("wave46_native_release","legacy_migration_passed","friend_integration_passed","guest_rescue_and_save_passed","friend_probes_removed"))
+        assert proof.get("native_fullscreen_startup") is True and proof.get("native_fullscreen_mode") == 3
+        assert proof.get("android_immersive_mode") is (platform == "android")
+        assert proof.get("windows_fullscreen_toggle") is (platform == "windows")
         env=json.loads((folder/("updates-"+platform+".json")).read_text())
         raw=base64.b64decode(env["payload"],validate=True)
         public.verify(base64.b64decode(env["signature"],validate=True),raw,padding.PKCS1v15(),hashes.SHA256())
