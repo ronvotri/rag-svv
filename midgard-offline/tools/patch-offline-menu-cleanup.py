@@ -86,6 +86,12 @@ def apply(project: Path):
                 '\topts.append([load("res://addons/svv_offline/giftcode.svg"), "Giftcode", "Nhập mã quà tặng cộng đồng miễn phí", func():\n'
                 '\t\tget_node("/root/SVVGiftcode").open_menu()])\n')
         source = source.replace(anchor, gift + anchor, 1)
+    cloud_hook = '\tget_node("/root/SVVUIAccess").clean_cloud_options.call_deferred(page) # SVV offline cloud UI\n'
+    if cloud_hook not in source:
+        header = re.search(r'(?m)^func _options_game\(page: VBoxContainer\)[^\n]*\n', source)
+        if header is None:
+            raise ValueError("Native Options/Game cloud UI contract changed")
+        source = source[:header.end()] + cloud_hook + source[header.end():]
     path.write_text(source, encoding="utf-8", newline="\n")
     town = project / "scripts/core/town.gd"
     source = town.read_text(encoding="utf-8")
@@ -95,5 +101,8 @@ def apply(project: Path):
         if source.count(hook) != 1:
             raise ValueError("Town channel HUD contract changed")
         source = source.replace(hook, hidden)
-    source = source.replace('Guía, personaje, canales, amigos, opciones y salir', 'Guía, personaje, amigos, opciones y salir')
+    # Exact owner-reported native tooltip/sign strings only.
+    source = source.replace('Guía, personaje, canales, amigos, opciones y salir', 'Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát')
+    source = source.replace('Guía, personaje, amigos, opciones y salir', 'Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát')
+    source = source.replace('"Se busca"', '"Đang tuyển"')
     town.write_text(source, encoding="utf-8", newline="\n")

@@ -4,6 +4,7 @@ extends Node
 var toolbar_layer: CanvasLayer
 var toolbar: GridContainer
 var discord_button: Button
+var gift_button: Button
 var _discord_source: Button
 var controller_menu: AcceptDialog
 var _controller_menu_active := false
@@ -53,8 +54,13 @@ func _process(delta: float) -> void:
 	_reported_copy_elapsed += 0.1
 	if _reported_copy_elapsed >= 0.5:
 		_reported_copy_elapsed = 0.0
-		if is_instance_valid(world) and not world.running and is_instance_valid(world.menus) and TranslationServer.get_locale().begins_with("vi"):
-			_translate_reported_menu(world.menus)
+		if is_instance_valid(world) and not world.running and is_instance_valid(world.menus):
+			if TranslationServer.get_locale().begins_with("vi"):
+				_translate_reported_menu(world.menus)
+			var options: Variant = world.menus.get("_options")
+			if is_instance_valid(options) and options is Control and options.is_visible_in_tree():
+				clean_cloud_options(options)
+			_hide_artist_store(world.menus)
 	_sync_fullscreen_control(world)
 	_report_web_startup(world)
 	if not is_instance_valid(toolbar):
@@ -66,6 +72,8 @@ func _process(delta: float) -> void:
 	toolbar.visible = world != null and not world.running and not has_modal() and not get_tree().paused
 	if toolbar.visible and world.menus != null and not str(world.menus.mode()) in ["closed", "town", "class_select"]:
 		toolbar.hide()
+	if is_instance_valid(gift_button):
+		gift_button.visible = world != null and not world.running and world.menus != null and str(world.menus.mode()) == "class_select"
 	_layout()
 	# _layout checks the real native controls, not just the class window.
 
@@ -141,6 +149,18 @@ func _install_toolbar() -> void:
 			compact.set_border_width_all(1)
 			compact.set_content_margin_all(3)
 			button.add_theme_stylebox_override(state, compact)
+	gift_button = Button.new()
+	gift_button.name = "SVVClassGiftcode"
+	gift_button.text = "Giftcode"
+	gift_button.tooltip_text = "Nhập mã quà tặng cộng đồng miễn phí"
+	gift_button.icon = preload("res://addons/svv_offline/giftcode.svg")
+	gift_button.add_theme_constant_override("icon_max_width", 18)
+	gift_button.focus_mode = Control.FOCUS_ALL
+	gift_button.pressed.connect(_open_giftcode)
+	SVVAssistant._style_toolbar_button(gift_button)
+	gift_button.add_theme_font_size_override("font_size", 12)
+	toolbar.add_child(gift_button)
+	gift_button.hide()
 	toolbar.add_child(discord_button)
 	# The native menu now owns Discord, using the owner's invite link.
 	discord_button.hide()
@@ -216,6 +236,10 @@ func _reported_ui_copy(text: String, party: bool) -> String:
 	var result: String = text
 	for english in REPORTED_SHOP_COPY:
 		result = result.replace(english, REPORTED_SHOP_COPY[english])
+	if result in ["Guía, personaje, canales, amigos, opciones y salir", "Guía, personaje, amigos, opciones y salir"]:
+		return "Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát"
+	if result == "Se busca":
+		return "Đang tuyển"
 	if result == "Shop":
 		return "Cửa hàng"
 	if result == "Artist Skins":
@@ -277,6 +301,111 @@ func _translate_reported_menu(menu: Node) -> void:
 				owner = owner.get_parent()
 
 
+
+# W48-02: retire exact publisher UI; preserve gameplay stores and local backup.
+const CLOUD_HEADINGS := ["Lưu trên đám mây", "Cloud save", "Cloud Save", "Guardado en la nube", "Guardar en la nube"]
+const CLOUD_ROWS := [
+	["Tài khoản", "Account", "Cuenta"],
+	["Tiến trình trên đám mây", "Cloud progress", "Progreso en la nube"],
+	["Tôi có mã", "I have a code", "Tengo un código"],
+]
+const ARTIST_PROMO := ["Coming soon: artist skins", "Sắp ra mắt: trang phục do họa sĩ thiết kế", "Sắp ra mắt: trang phục từ họa sĩ", "Próximamente: skins de artistas"]
+const ARTIST_BUTTONS := ["Artist Skins", "Trang phục họa sĩ", "Skins de artistas", "Skins made by artists, no AI", "Trang phục do họa sĩ thiết kế, không dùng AI"]
+
+func _open_giftcode() -> void:
+	var gift := get_node_or_null("/root/SVVGiftcode")
+	if is_instance_valid(gift):
+		gift.open_menu()
+
+func _exact_ui(raw: String, names: Array) -> bool:
+	return raw.strip_edges() in names or tr(raw).strip_edges() in names
+
+func _artist_button(button: BaseButton) -> bool:
+	return (button is Button and _exact_ui((button as Button).text, ARTIST_BUTTONS)) or _exact_ui(button.tooltip_text, ARTIST_BUTTONS)
+
+func _disconnect_service_button(button: BaseButton) -> void:
+	for connection in button.pressed.get_connections():
+		var old: Callable = connection.get("callable", Callable())
+		if old.is_valid() and button.pressed.is_connected(old):
+			button.pressed.disconnect(old)
+
+func _replace_artist_button(button: Button) -> void:
+	if button.has_meta("svv_artist_giftcode"):
+		return
+	_disconnect_service_button(button)
+	button.set_meta("svv_artist_giftcode", true)
+	button.text = "Giftcode"
+	button.tooltip_text = "Nhập mã quà tặng cộng đồng miễn phí"
+	button.icon = preload("res://addons/svv_offline/giftcode.svg")
+	button.add_theme_constant_override("icon_max_width", 18)
+	button.pressed.connect(_open_giftcode)
+
+func _cloud_group(node: Node) -> bool:
+	var hits := [false,false,false]
+	for child in node.find_children("*", "Control", true, false):
+		var raw := _reported_text(child as Control)
+		for index in range(CLOUD_ROWS.size()):
+			if _exact_ui(raw, CLOUD_ROWS[index]):
+				hits[index] = true
+	return hits.all(func(hit): return hit)
+
+func _hide_cloud_group(group: Control) -> void:
+	for node in group.find_children("*", "BaseButton", true, false):
+		var button := node as BaseButton
+		_disconnect_service_button(button)
+		button.disabled = true
+		button.focus_mode = Control.FOCUS_NONE
+	for node in group.find_children("*", "LineEdit", true, false):
+		(node as LineEdit).editable = false
+	group.hide()
+	group.set_meta("svv_offline_cloud_hidden",true)
+
+func clean_cloud_options(scope: Node) -> bool:
+	if not is_instance_valid(scope):
+		return false
+	# Match the exact cloud heading and its adjacent three-row card.
+	for node in scope.find_children("*", "Control", true, false):
+		var heading := node as Control
+		if not heading.is_visible_in_tree() or not _exact_ui(_reported_text(heading), CLOUD_HEADINGS):
+			continue
+		var branch: Node = heading
+		var parent: Node = heading.get_parent()
+		for level in range(5):
+			if parent == null:
+				break
+			for sibling in parent.get_children():
+				if sibling != branch and sibling is Control and _cloud_group(sibling):
+					_hide_cloud_group(sibling as Control)
+					heading.hide()
+					return true
+			if parent == scope:
+				break
+			branch = parent
+			parent = parent.get_parent()
+	return false
+
+func _contains_artist_promo(scope: Node) -> bool:
+	for child in scope.find_children("*", "Control", true, false):
+		var raw: String = _reported_text(child as Control)
+		if raw.is_empty():
+			continue
+		for title in ARTIST_PROMO:
+			if title in raw or title in tr(raw):
+				return true
+	return false
+
+func _hide_artist_store(menu: Node) -> void:
+	for node in get_tree().root.find_children("*", "Window", true, false):
+		var window := node as Window
+		if window.visible and _contains_artist_promo(window):
+			window.hide()
+			_open_giftcode()
+			return
+	if str(menu.call("mode")) in ["shop","artist_shop","skins_shop"] and _contains_artist_promo(menu):
+		menu.call("close")
+		_open_giftcode()
+
+
 func _native_toolbar_rects() -> Array[Rect2]:
 	var occupied: Array[Rect2] = []
 	var world: World = SVVAssistant._world()
@@ -288,14 +417,16 @@ func _native_toolbar_rects() -> Array[Rect2]:
 		var button: BaseButton = node as BaseButton
 		if not is_instance_valid(button) or not button.is_visible_in_tree() or toolbar.is_ancestor_of(button) or button.get_viewport() != get_viewport():
 			continue
-		# Exact observed labels, presentation only: preserve Shop's callback.
-		if button is Button and (button.text == "Shop" or tr(button.text) == "Shop"):
-			button.text = "Cửa hàng"
-		# Exact reported display label only; never translate cosmetic/item names.
-		if button is Button and (button.text == "Artist Skins" or tr(button.text) == "Artist Skins"):
-			button.text = "Trang phục họa sĩ"
-		if button.tooltip_text == "Skins made by artists, no AI" or tr(button.tooltip_text) == "Skins made by artists, no AI":
-			button.tooltip_text = "Trang phục do họa sĩ thiết kế, không dùng AI"
+		# Only the standalone native Shop HUD, or an explicitly artist-skin
+		# entry. Never replace NPC Kafra/Emp shops, wardrobe, or game items.
+		if button is Button and world.menus != null and str(world.menus.mode()) in ["closed", "class_select", "town"]:
+			var text: String = (button as Button).text
+			var artist: bool = _artist_button(button)
+			var hud_shop: bool = str(world.menus.mode()) == "closed" and _exact_ui(text, ["Shop","Tienda","Cửa hàng"])
+			if artist or hud_shop:
+				_replace_artist_button(button as Button)
+		if TranslationServer.get_locale().begins_with("vi"):
+			button.tooltip_text = _reported_ui_copy(button.tooltip_text, false)
 		var rect: Rect2 = _viewport_bounds(button)
 		if rect.has_area():
 			occupied.append(rect.grow(6.0))

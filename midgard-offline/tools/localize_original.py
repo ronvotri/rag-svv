@@ -86,6 +86,13 @@ SUPPLEMENTAL_UI_KEYS = (
     "Ice shards fall from the sky: they slow enemies and sometimes freeze them.",
 ) + UPGRADE_UI_KEYS_0213
 
+# Exact reported Spanish source IDs, even if en.po supplies a fallback.
+OBSERVED_OFFLINE_UI = {
+    "Guía, personaje, canales, amigos, opciones y salir": "Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát",
+    "Guía, personaje, amigos, opciones y salir": "Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát",
+    "Se busca": "Đang tuyển",
+}
+
 # Regression contract for the Collections / Sets screen reported by players.
 # These are descriptions, never names of the original Ragnarok set items.
 COLLECTION_SET_DESCRIPTION_KEYS = (
@@ -190,6 +197,7 @@ def load_translations(dictionary, extra_dictionary=None):
             if key in translations and translations[key] != value:
                 raise ValueError("Translation conflict for " + key + " in " + file.name)
             translations[key] = value
+    translations.update(OBSERVED_OFFLINE_UI)
     return translations
 
 
@@ -213,7 +221,7 @@ def localize(project, dictionary, regular_font=None, bold_font=None, extra_dicti
             preserved += 1
             output += ["msgid " + json.dumps(entry["id"], ensure_ascii=False), "msgstr " + json.dumps(vietnamese, ensure_ascii=False), ""]
             continue
-        vietnamese = translations.get(english)
+        vietnamese = OBSERVED_OFFLINE_UI.get(entry["id"], translations.get(english))
         if vietnamese is not None:
             if placeholders(english) != placeholders(vietnamese):
                 raise ValueError("Placeholder không khớp: " + english)
@@ -227,7 +235,7 @@ def localize(project, dictionary, regular_font=None, bold_font=None, extra_dicti
         output += ["msgid " + json.dumps(entry["id"], ensure_ascii=False), "msgstr " + json.dumps(vietnamese, ensure_ascii=False), ""]
     present_ids = {entry["id"] for entry in entries}
     supplemental_ui_entries = 0
-    for key in SUPPLEMENTAL_UI_KEYS:
+    for key in (*SUPPLEMENTAL_UI_KEYS, *OBSERVED_OFFLINE_UI):
         value = translations.get(key)
         if value is None or key in present_ids or key in preserve:
             continue

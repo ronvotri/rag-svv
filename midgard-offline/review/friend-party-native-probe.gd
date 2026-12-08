@@ -995,6 +995,34 @@ func _candidate_run() -> void:
 		back.grab_focus()
 		var focus_style: StyleBox=back.get_theme_stylebox("focus")
 		_check(back.get_theme_color("font_focus_color")==Color("253d74") and focus_style is StyleBoxFlat and not focus_style.draw_center and SVVAssistant.panel.get_global_rect().encloses(back.get_global_rect()),"w47_readable_back_"+str(resolution.x))
+	SVVAssistant._close()
+	root_window.size = Vector2i(1280,720)
+	w.menus.show_class_select("mage")
+	await _wait(0.6)
+	var class_gift: Button = SVVUIAccess.gift_button
+	if _check(is_instance_valid(class_gift) and class_gift.is_visible_in_tree() and not class_gift.disabled,"w48_giftcode_class_visible"):
+		class_gift.pressed.emit()
+		await _wait(0.2)
+		_check(gifts.dialog.visible and not gifts.redeem_button.disabled,"w48_giftcode_class_open")
+		gifts.dialog.hide()
+	w.menus.show_options("game")
+	await _wait(0.6)
+	var options: Variant = w.menus.get("_options")
+	var online_rows := 0
+	if is_instance_valid(options):
+		for node in options.find_children("*","Control",true,false):
+			if node.is_visible_in_tree() and SVVUIAccess._exact_ui(SVVUIAccess._reported_text(node),SVVUIAccess.CLOUD_HEADINGS):
+				online_rows += 1
+	_check(is_instance_valid(options) and options.is_visible_in_tree() and online_rows == 0,"w48_cloud_heading_removed")
+	w.menus.close_options()
+	_check(SVVUIAccess._reported_ui_copy("Se busca",false) == "Đang tuyển" and SVVUIAccess._reported_ui_copy("Guía, personaje, amigos, opciones y salir",false) == "Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát","w48_spanish_ui_copy")
+	var artist := Button.new()
+	artist.text = "Artist Skins"
+	artist.pressed.connect(func(): pass)
+	add_child(artist)
+	SVVUIAccess._replace_artist_button(artist)
+	_check(artist.text == "Giftcode" and artist.pressed.get_connections().size() == 1 and not SVVUIAccess._artist_button(artist),"w48_artist_button_replaced")
+	artist.queue_free()
 	_finish()
 
 func _candidate_guest_run() -> void:

@@ -44,7 +44,8 @@ func _run() -> void:
 			return
 		all = JSON.parse_string(JSON.stringify(planned.profile))
 		_check(Rules.plan_digest(all,digest).get("reason") == "already_claimed","no_repeat_after_json_" + str(planned.group))
-	_check(int(all.zeny) == 66000 and int(all.materials.oridecon) == 17 and int(all.materials.elunium) == 17 and int(all.materials.enriched_oridecon) == 2 and int(all.materials.enriched_elunium) == 2 and all.settings[Rules.KEY].claims.size() == 10 and all.classes == profile.classes and all.settings.music == 7,"all_rewards_bounded_and_other_fields_preserved")
+	print("GIFTCODE_QA TOTALS ", JSON.stringify({"zeny":all.zeny,"materials":all.materials,"claims":all.settings[Rules.KEY].claims.size(),"classes":all.classes,"music":all.settings.music}))
+	_check(int(all.zeny) == 66000 and int(all.materials.oridecon) == 17 and int(all.materials.elunium) == 17 and int(all.materials.enriched_oridecon) == 2 and int(all.materials.enriched_elunium) == 2 and all.settings[Rules.KEY].claims.size() == 10 and all.classes == JSON.parse_string(JSON.stringify(profile.classes)) and int(all.settings.music) == 7,"all_rewards_bounded_and_other_fields_preserved")
 	var corrupt: Dictionary = before.duplicate(true)
 	corrupt.settings[Rules.KEY] = {"schema":1,"claims":{"bad":"invalid"}}
 	_check(Rules.plan(corrupt,WELCOME).get("reason") == "invalid_receipts","corrupt_receipt_rejected")

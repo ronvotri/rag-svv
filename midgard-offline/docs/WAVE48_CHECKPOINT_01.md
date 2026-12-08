@@ -11,3 +11,7 @@ Base release 243008 (ce36f45). Owner asked 2026-12-08 for Pokémon Chuyển Sinh
 ## QA #1 correction
 
 Run 48006243237 stopped before invoking Godot rules: runner referenced sys.executable without importing sys. Restore the missing import; retain all QA gates. Independently recalculated all ten SHA-256 hashes against the exact codes supplied to the owner and Sheet; all match. No reward or code changes.
+
+## W48-02 — screenshot feedback 08/12
+
+Public remains 243008. QA #2 48032605154 passed duplicate/cap/retry but failed aggregate preservation. Independently verified all ten code SHA-256 digests and sums; no code or reward change. Normalize class comparison through same JSON roundtrip and log totals. Add Giftcode on class selector toolbar and retain town/L3; redirect identified artist storefront and hide its legacy dialog; preserve wardrobe and in-game shops. Hide only exact cloud heading and three-row card; keep local backup/import. Translate exact Spanish tooltip and Se busca sign. Require new candidate markers for class entry, actual Options heading and targeted shop/translation fixtures; actual storefront native click and physical devices not yet verified.

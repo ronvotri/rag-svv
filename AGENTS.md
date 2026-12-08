@@ -6,6 +6,8 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ### Bàn giao Codex — ưu tiên hiện hành từ 2026-12-01
 
+- W48-02: hiện Giftcode trực tiếp ở màn chọn nhân vật, giữ menu Prontera/L3, thay lối vào cửa hàng trang phục họa sĩ online; ẩn riêng phần Lưu trên đám mây, không xóa Sao lưu/Nạp Save hoặc Tủ ngoại hình. Dịch đúng tooltip và biển Se busca. 10 mã và thưởng không đổi.
+
 - W48-01: Giftcode cộng đồng miễn phí, 10 mã độc lập lưu biên nhận cùng Zeny/nguyên liệu, mở từ menu Prontera/L3. Không liên quan Donate, không mở khóa nội dung, không đổi namespace Save. Xem `midgard-offline/docs/WAVE48_CHECKPOINT_01.md`; QA trước khi phát hành.
 
 - W47-06: bảng tác vụ nhiệm vụ bạn bè nằm dưới giữa màn hình, E/A (nút dưới) tương tác theo ngữ cảnh, không nuốt điều khiển ngoài tác vụ. Thông báo hoàn thành chỉ tồn tại 4 giây; nạp Save đã hoàn thành không hiện lại. Giữ NPC, tim, Save và quy tắc không Donate. Xem `midgard-offline/docs/WAVE47_CHECKPOINT_06.md` và QA #2 trước khi tiếp tục.

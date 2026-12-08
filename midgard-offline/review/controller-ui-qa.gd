@@ -118,6 +118,11 @@ func _check_reported_menu_copy() -> void:
 	fixture.queue_free()
 
 
+func _check_gift_button_visible(button: Button) -> bool:
+	var ready := is_instance_valid(button) and button.is_visible_in_tree()
+	_check(ready, "class_giftcode_visible")
+	return ready
+
 func _ready() -> void:
 	_run.call_deferred()
 
@@ -172,6 +177,14 @@ func _run() -> void:
 		await _shot("toolbar-" + str(resolution.x) + "x" + str(resolution.y))
 	root_window.size = Vector2i(1280, 900)
 	await _wait(0.4)
+	var class_gift: Button = SVVUIAccess.gift_button
+	if _check_gift_button_visible(class_gift):
+		pad.call("_go_to", class_gift)
+		await _press(JOY_BUTTON_A)
+		var gift := get_node("/root/SVVGiftcode")
+		_check(is_instance_valid(gift.dialog) and gift.dialog.visible,"controller_A_opens_giftcode_at_class_select")
+		await _press(JOY_BUTTON_B)
+		_check(not gift.dialog.visible,"controller_B_closes_giftcode")
 	# Native resize rebuilds this widget; compare modal behavior against the
 	# current instance after viewport tests, rather than the pre-resize widget.
 	chooser = world.menus._class_win
