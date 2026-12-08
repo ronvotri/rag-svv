@@ -75,6 +75,17 @@ def apply(project: Path):
             if count != 1:
                 raise ValueError("Missing native friends entry: " + name)
     source = remove_donation_rows(source)
+    # W48: insert a free gift row beside the native Discord row. Use an
+    # authored texture and the same native menu callback contract.
+    gift_marker = '# SVV free giftcode'
+    if gift_marker not in source:
+        anchor = '\topts.append([_discord_icon(), tr("Discord"), '
+        if source.count(anchor) != 1:
+            raise ValueError("Native giftcode menu anchor changed")
+        gift = ('\t' + gift_marker + '\n'
+                '\topts.append([load("res://addons/svv_offline/giftcode.svg"), "Giftcode", "Nhập mã quà tặng cộng đồng miễn phí", func():\n'
+                '\t\tget_node("/root/SVVGiftcode").open_menu()])\n')
+        source = source.replace(anchor, gift + anchor, 1)
     path.write_text(source, encoding="utf-8", newline="\n")
     town = project / "scripts/core/town.gd"
     source = town.read_text(encoding="utf-8")

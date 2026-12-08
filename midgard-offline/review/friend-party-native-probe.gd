@@ -934,6 +934,35 @@ func _candidate_run() -> void:
 		if node.is_visible_in_tree() and (node is Label or node is Button):
 			menu_copy += tr(str(node.text)) + "\n"
 	_check(menu_copy.contains("Discord") and not SVVSocialCleanup.is_donation_text(menu_copy), "w47_no_donation_in_town")
+	var gifts := get_node_or_null("/root/SVVGiftcode")
+	if not _check(menu_copy.contains("Giftcode") and is_instance_valid(gifts), "w48_giftcode_native_menu"):
+		_finish()
+		return
+	gifts.open_menu()
+	await _wait(0.2)
+	if not _check(is_instance_valid(gifts.dialog) and gifts.dialog.visible, "w48_giftcode_dialog_open"):
+		_finish()
+		return
+	gifts.keypad_toggle.pressed.emit()
+	gifts.keypad.get_child(0).pressed.emit()
+	_check(gifts.keypad.visible and gifts.code_field.text == "A", "w48_giftcode_keypad")
+	gifts.code_field.clear()
+	var gift_zeny := int(Save.data.zeny)
+	var gift_ore := int(Save.data.get("materials",{}).get("oridecon",0))
+	var gift_elu := int(Save.data.get("materials",{}).get("elunium",0))
+	gifts.code_field.text = "  rag-prontera-mlvkenty  "
+	gifts.redeem_button.pressed.emit()
+	Save.flush()
+	Save.load_profile()
+	var gift_receipt: Dictionary = Save.setting("svv_giftcode_claims_v1",{})
+	_check(gifts.status.text.begins_with("Đã nhận:") and int(Save.data.zeny) == gift_zeny + 5000 and int(Save.data.materials.get("oridecon",0)) == gift_ore + 2 and int(Save.data.materials.get("elunium",0)) == gift_elu + 2 and gift_receipt.get("claims",{}).has("community-2026-01"), "w48_giftcode_reward_persisted")
+	gifts.code_field.text = "RAG-PRONTERA-MLVKENTY"
+	gifts.redeem_button.pressed.emit()
+	_check(gifts.status.text.contains("đã nhận mã") and int(Save.data.zeny) == gift_zeny + 5000, "w48_giftcode_duplicate_rejected")
+	gifts.code_field.text = "BAD-CODE"
+	gifts.redeem_button.pressed.emit()
+	_check(gifts.status.text == "Mã không hợp lệ." and int(Save.data.zeny) == gift_zeny + 5000, "w48_giftcode_bad_code_rejected")
+	gifts.dialog.hide()
 	w.menus.show_friends()
 	await _wait(0.3)
 	SVVAssistant._select_friend("acolyte")

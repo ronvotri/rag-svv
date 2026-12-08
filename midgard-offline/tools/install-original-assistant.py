@@ -15,6 +15,8 @@ def install(project):
     shutil.copyfile(source, destination)
     shutil.copyfile(source.parent / "ui_accessibility.gd", destination.parent / "ui_accessibility.gd")
     shutil.copyfile(source.parent / "ui_window_input.gd", destination.parent / "ui_window_input.gd")
+    for gift_name in ("giftcode_rules.gd", "giftcode_ui.gd", "giftcode.svg"):
+        shutil.copyfile(source.parent / gift_name, destination.parent / gift_name)
     import importlib.util
     spec = importlib.util.spec_from_file_location("svv_pad_patch", Path(__file__).with_name("patch-original-gamepad.py"))
     pad_patch = importlib.util.module_from_spec(spec)
@@ -154,6 +156,7 @@ def install(project):
         'SVVSaveManager="*res://addons/svv_offline/web_save_manager.gd"',
         'SVVFullscreenOptions="*res://addons/svv_offline/web_fullscreen_options.gd"',
         'SVVUIAccess="*res://addons/svv_offline/ui_accessibility.gd"',
+        'SVVGiftcode="*res://addons/svv_offline/giftcode_ui.gd"',
     ):
         if registration not in block:
             block = block.rstrip() + "\n" + registration + "\n"

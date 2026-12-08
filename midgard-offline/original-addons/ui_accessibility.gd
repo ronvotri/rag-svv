@@ -404,9 +404,9 @@ func open_controller_menu() -> bool:
 	controller_menu.confirmed.connect(_close_controller_menu)
 	var holder := VBoxContainer.new()
 	controller_menu.add_child(holder)
-	for action in ["friends", "coop", "save", "events", "options"]:
+	for action in ["friends", "coop", "save", "events", "giftcode", "options"]:
 		var button := Button.new()
-		button.text = {"friends": "Bạn bè", "coop": "Co-op cùng Wi-Fi", "save": "Sao lưu / Nạp save", "events": "Điểm đến", "options": "Tùy chọn"}[action]
+		button.text = {"friends": "Bạn bè", "coop": "Co-op cùng Wi-Fi", "save": "Sao lưu / Nạp save", "events": "Điểm đến", "giftcode": "Giftcode · Nhận quà", "options": "Tùy chọn"}[action]
 		button.set_meta("svv_controller_action", action)
 		button.custom_minimum_size = Vector2(220, 38)
 		button.disabled = action == "events" and not SVVOfflineEvents._in_town()
@@ -417,7 +417,7 @@ func open_controller_menu() -> bool:
 	_controller_menu_active = true
 	get_tree().paused = true
 	var size: Vector2 = get_viewport().get_visible_rect().size
-	controller_menu.popup_centered(Vector2i(mini(340, int(size.x - 20)), mini(250, int(size.y - 48))))
+	controller_menu.popup_centered(Vector2i(mini(340, int(size.x - 20)), mini(310, int(size.y - 48))))
 	return true
 
 func _close_controller_menu() -> void:
@@ -435,6 +435,7 @@ func _controller_action(action: String) -> void:
 		"coop": get_node("/root/SVVLocalCoop").open_menu()
 		"save": SVVSaveManager.open_button.pressed.emit()
 		"events": SVVOfflineEvents.open_button.pressed.emit()
+		"giftcode": get_node("/root/SVVGiftcode").open_menu()
 		"options":
 			var world: World = SVVAssistant._world()
 			if world != null:

@@ -6,6 +6,8 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ### Bàn giao Codex — ưu tiên hiện hành từ 2026-12-01
 
+- W48-01: Giftcode cộng đồng miễn phí, 10 mã độc lập lưu biên nhận cùng Zeny/nguyên liệu, mở từ menu Prontera/L3. Không liên quan Donate, không mở khóa nội dung, không đổi namespace Save. Xem `midgard-offline/docs/WAVE48_CHECKPOINT_01.md`; QA trước khi phát hành.
+
 - W47-06: bảng tác vụ nhiệm vụ bạn bè nằm dưới giữa màn hình, E/A (nút dưới) tương tác theo ngữ cảnh, không nuốt điều khiển ngoài tác vụ. Thông báo hoàn thành chỉ tồn tại 4 giây; nạp Save đã hoàn thành không hiện lại. Giữ NPC, tim, Save và quy tắc không Donate. Xem `midgard-offline/docs/WAVE47_CHECKPOINT_06.md` và QA #2 trước khi tiếp tục.
 
 - Quyết định chủ dự án 07/12/2026: phát hành phi thương mại, bỏ tất cả UI Donate/Ủng hộ, thông tin thanh toán và link Ko-fi khỏi game Web/PC/Android. Không đưa lại cửa sổ chuyển khoản W44, không thay bằng hình thức nhận tiền khác. Giữ ghi công, link Discord cộng đồng, Sao lưu và hỗ trợ đồng đội trong gameplay. Bỏ donate không đồng nghĩa có quyền phân phối tài nguyên gốc.

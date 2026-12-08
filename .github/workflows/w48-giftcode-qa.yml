@@ -1,0 +1,34 @@
+name: W48-01 - free giftcode atomic native QA
+on:
+  push:
+    branches: [feature/w48-01-giftcode]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  giftcode:
+    if: github.ref == 'refs/heads/feature/w48-01-giftcode'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Retrieve hash-pinned original client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python midgard-offline/tools/fetch-build-input.py
+      - name: Verify gift rules, real native menu and encrypted save persistence
+        run: python midgard-offline/review/run-friend-encounter-native-qa.py --group candidate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: w48-01-giftcode-qa
+          path: midgard-offline/work/wave45-native-qa-candidate.json
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,9 @@
+# W48-01 — Giftcode miễn phí
+
+Base release 243008 (ce36f45). Owner asked 2026-12-08 for Pokémon Chuyển Sinh-style Giftcode and ten community codes, then Web/PC/Android build.
+
+- Reference: PKMSVV feature/giftcode-qa-20261208 at 4768398ab825005f6433cf1b8e4fc8fe94f8cec6, local transaction, normalized hashed codes, receipt per reward group. Ragnarok phase 1 uses a bundled ten-entry catalogue; no remote signed catalogue, personal profile-bound codes or date expiry yet.
+- Prontera native menu Giftcode, and L3 controller menu; line entry, paste and optional in-game controller character keypad. Only out of battle, no active/pending co-op or import. No payment or donation eligibility. No code grants quests, friendship, cards, boss admissions, points, Poring/Legendary coins or other progression rewards.
+- Canonical native zeny/materials/stats + settings.svv_giftcode_claims_v1 receipt in one encrypted atomic flush; fail closed on malformed ledger, caps or failed Save. Legacy saves have no receipt ledger and are accepted. Independent codes each claim once. Plaintext welcome code in isolated QA, other nine digests only. Total 66,000 Zeny + 17 Oridecon + 17 Elunium + 2 Enriched Oridecon + 2 Enriched Elunium, balance provisional. No expiry.
+- Offline receipt is not online anti-cheat. Restoring an older external backup or running independent copies can replay old codes; current explicit Save import semantics unchanged. Keep namespace, signing identity and no-donation policy.
+- Require pure rules QA (all ten, malformed/duplicate/overflow, failed flush) and actual Godot candidate integration (menu, keypad, encrypted Save reload, duplicate/invalid). Both existing Web and native release gates require new markers. No publish until branch QA succeeds. Device keyboard/touch/controller and concurrent Web tabs require separate acceptance.
