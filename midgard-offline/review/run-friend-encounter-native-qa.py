@@ -443,7 +443,7 @@ def diagnostics(output):
         if not ("SCRIPT ERROR:" in line or "Parse Error:" in line or "Compile Error:" in line):
             continue
         nearby = "\n".join(lines[index:index+5])
-        locations = re.findall(r"res://(addons/svv_offline/(?:qa/)?(?:friend_[A-Za-z0-9_]+|wave45_load_probe)\.gd):(\d+)", nearby)
+        locations = re.findall(r"res://(addons/svv_offline/(?:qa/)?(?:friend_[A-Za-z0-9_]+|wave45_load_probe|giftcode_ui|giftcode_rules|ui_accessibility|native_fullscreen)\.gd):(\d+)", nearby)
         if not locations:
             continue
         # No full file paths, environment contents or arbitrary error logs.

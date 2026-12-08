@@ -5,6 +5,7 @@ var toolbar_layer: CanvasLayer
 var toolbar: GridContainer
 var discord_button: Button
 var gift_button: Button
+var _gift_texture: Texture2D
 var _discord_source: Button
 var controller_menu: AcceptDialog
 var _controller_menu_active := false
@@ -153,7 +154,7 @@ func _install_toolbar() -> void:
 	gift_button.name = "SVVClassGiftcode"
 	gift_button.text = "Giftcode"
 	gift_button.tooltip_text = "Nhập mã quà tặng cộng đồng miễn phí"
-	gift_button.icon = preload("res://addons/svv_offline/giftcode.svg")
+	gift_button.icon = gift_icon()
 	gift_button.add_theme_constant_override("icon_max_width", 18)
 	gift_button.focus_mode = Control.FOCUS_ALL
 	gift_button.pressed.connect(_open_giftcode)
@@ -312,6 +313,25 @@ const CLOUD_ROWS := [
 const ARTIST_PROMO := ["Coming soon: artist skins", "Sắp ra mắt: trang phục do họa sĩ thiết kế", "Sắp ra mắt: trang phục từ họa sĩ", "Próximamente: skins de artistas"]
 const ARTIST_BUTTONS := ["Artist Skins", "Trang phục họa sĩ", "Skins de artistas", "Skins made by artists, no AI", "Trang phục do họa sĩ thiết kế, không dùng AI"]
 
+func gift_icon() -> Texture2D:
+	if is_instance_valid(_gift_texture):
+		return _gift_texture
+	var img := Image.create(32,32,false,Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	# High contrast box, lid, ribbons and bow: no imported assets/fonts.
+	img.fill_rect(Rect2i(5,13,22,16),Color("#503a31"))
+	img.fill_rect(Rect2i(7,15,18,12),Color("#f4c55f"))
+	img.fill_rect(Rect2i(3,9,26,7),Color("#503a31"))
+	img.fill_rect(Rect2i(5,10,22,5),Color("#ffdf89"))
+	img.fill_rect(Rect2i(14,10,4,17),Color("#bf5361"))
+	img.fill_rect(Rect2i(8,3,7,6),Color("#bf5361"))
+	img.fill_rect(Rect2i(17,3,7,6),Color("#bf5361"))
+	img.fill_rect(Rect2i(10,5,4,2),Color("#ffdf89"))
+	img.fill_rect(Rect2i(18,5,4,2),Color("#ffdf89"))
+	img.fill_rect(Rect2i(14,7,4,3),Color("#e46d7a"))
+	_gift_texture = ImageTexture.create_from_image(img)
+	return _gift_texture
+
 func _open_giftcode() -> void:
 	var gift := get_node_or_null("/root/SVVGiftcode")
 	if is_instance_valid(gift):
@@ -336,7 +356,7 @@ func _replace_artist_button(button: Button) -> void:
 	button.set_meta("svv_artist_giftcode", true)
 	button.text = "Giftcode"
 	button.tooltip_text = "Nhập mã quà tặng cộng đồng miễn phí"
-	button.icon = preload("res://addons/svv_offline/giftcode.svg")
+	button.icon = gift_icon()
 	button.add_theme_constant_override("icon_max_width", 18)
 	button.pressed.connect(_open_giftcode)
 

@@ -197,7 +197,8 @@ def load_translations(dictionary, extra_dictionary=None):
             if key in translations and translations[key] != value:
                 raise ValueError("Translation conflict for " + key + " in " + file.name)
             translations[key] = value
-    translations.update(OBSERVED_OFFLINE_UI)
+    if dictionary.resolve() == (Path(__file__).resolve().parents[1] / "patches/vi-ui.json").resolve():
+        translations.update(OBSERVED_OFFLINE_UI)
     return translations
 
 
@@ -221,7 +222,7 @@ def localize(project, dictionary, regular_font=None, bold_font=None, extra_dicti
             preserved += 1
             output += ["msgid " + json.dumps(entry["id"], ensure_ascii=False), "msgstr " + json.dumps(vietnamese, ensure_ascii=False), ""]
             continue
-        vietnamese = OBSERVED_OFFLINE_UI.get(entry["id"], translations.get(english))
+        vietnamese = translations.get(entry["id"], translations.get(english)) if entry["id"] in OBSERVED_OFFLINE_UI else translations.get(english)
         if vietnamese is not None:
             if placeholders(english) != placeholders(vietnamese):
                 raise ValueError("Placeholder không khớp: " + english)

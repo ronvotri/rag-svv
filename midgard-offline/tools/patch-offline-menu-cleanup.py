@@ -83,7 +83,7 @@ def apply(project: Path):
         if source.count(anchor) != 1:
             raise ValueError("Native giftcode menu anchor changed")
         gift = ('\t' + gift_marker + '\n'
-                '\topts.append([load("res://addons/svv_offline/giftcode.svg"), "Giftcode", "Nhập mã quà tặng cộng đồng miễn phí", func():\n'
+                '\topts.append([get_node("/root/SVVUIAccess").gift_icon(), "Giftcode", "Nhập mã quà tặng cộng đồng miễn phí", func():\n'
                 '\t\tget_node("/root/SVVGiftcode").open_menu()])\n')
         source = source.replace(anchor, gift + anchor, 1)
     cloud_hook = '\tget_node("/root/SVVUIAccess").clean_cloud_options.call_deferred(page) # SVV offline cloud UI\n'

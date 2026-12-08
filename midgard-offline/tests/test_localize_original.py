@@ -65,6 +65,25 @@ class OriginalLocalization(unittest.TestCase):
             self.assertEqual(localized["Midgard Survivors"], "Ragnarok: Quái Vật Trỗi Dậy")
             self.assertEqual(report["supplemental_ui_entries"], 2)
 
+    def test_observed_spanish_ids_respect_supplied_dictionary_and_preserve_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "work" / "project"
+            (root / "scripts/ui").mkdir(parents=True)
+            (root / "locale").mkdir()
+            (root / "project.godot").write_text("[application]\n", encoding="utf-8")
+            (root / "scripts/ui/lang.gd").write_text('const DEFAULT: = "en"\n', encoding="utf-8")
+            (root / "locale/en.po").write_text('msgid "Se busca"\nmsgstr "Wanted"\n\n', encoding="utf-8")
+            dictionary = root / "l10n.json"
+            dictionary.write_text(json.dumps({"Se busca":"Đang tuyển"},ensure_ascii=False),encoding="utf-8")
+            report = locale.localize(root, dictionary)
+            localized = {entry["id"]: entry["en"] for entry in locale.read_po(root / "locale/vi.po")}
+            self.assertEqual(localized, {"Se busca":"Đang tuyển"})
+            self.assertEqual(report["supplemental_ui_entries"], 0)
+        project_dictionary = MODULE_PATH.parents[1] / "patches/vi-ui.json"
+        merged = locale.load_translations(project_dictionary)
+        self.assertEqual(merged["Se busca"],"Đang tuyển")
+        self.assertEqual(merged["Guía, personaje, amigos, opciones y salir"],"Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát")
+
     def test_mobile_skill_descriptions_are_translated_without_renaming_skills(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "work" / "project"
