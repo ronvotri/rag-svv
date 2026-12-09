@@ -1,3 +1,12 @@
+Ragnarok: Quái Vật Trỗi Dậy — 0.2.13-vv48.2 · Build 243010 (beta PC/Android).
+
+- Bỏ hẳn nút Cửa hàng online cạnh Nhạc trong Prontera theo yêu cầu chủ dự án; không thay bằng nút Giftcode. Chặn nút hiện trở lại và ngắt hành động mở cửa hàng cũ.
+- Giữ Giftcode tại màn chọn nhân vật, Trình đơn và L3; giữ nguyên 10 mã, thưởng, Save, Tủ ngoại hình và cửa hàng NPC.
+- Giữ cấu hình fullscreen và updater của 243009. PC/Android beta chỉ chuyển stable sau nghiệm thu; không đổi ID/khóa ký/namespace.
+- QA #6: kiểm tra nút cửa hàng native thật, thử show lại, kiểm tra Giftcode và Save, cấu hình fullscreen, Việt hóa đều PASS. Chưa nghiệm thu Web đã deploy hoặc thiết bị vật lý của build 243010.
+
+## Bản trước
+
 Ragnarok: Quái Vật Trỗi Dậy — 0.2.13-vv48.1 · Build 243009 (beta PC/Android).
 
 - Giftcode miễn phí: 10 mã, mỗi mã nhận một lần trên mỗi Save; Zeny và nguyên liệu nâng cấp. Nhập tại màn chọn nhân vật, menu Prontera hoặc L3. Hỗ trợ bàn phím tay cầm, gõ và dán mã. Không có Donate.

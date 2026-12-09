@@ -6,6 +6,8 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ### Bàn giao Codex — ưu tiên hiện hành từ 2026-12-01
 
+- W48-05: QA #6 PASS trên 9af0ed0 (nút shop native thật ẩn và không hiện lại); chuẩn bị phát hành 243010 / 0.2.13-vv48.2. Kiểm tra deploy và signed packages trước khi báo hoàn tất.
+
 - W48-05: theo yêu cầu chủ dự án, bỏ hẳn nút Cửa hàng online cạnh Nhạc ở Prontera, không dùng nút đó làm Giftcode. Giữ Giftcode màn chọn nhân vật / trình đơn / L3, Tủ ngoại hình và cửa hàng NPC. QA phải xác nhận nút HUD thật đã ẩn và không thể mở lại.
 
 - W48-04: QA #5 PASS, mốc source 73260e1; phát hành dự kiến 243009 (0.2.13-vv48.1). Chỉ báo đã public sau khi CI deploy/signatures xác nhận. Beta không tự bật stable feed. Xem checkpoint W48.
