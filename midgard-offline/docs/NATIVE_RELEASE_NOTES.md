@@ -1,3 +1,13 @@
+Ragnarok: Quái Vật Trỗi Dậy — 0.2.13-vv48.1 · Build 243009 (beta PC/Android).
+
+- Giftcode miễn phí: 10 mã, mỗi mã nhận một lần trên mỗi Save; Zeny và nguyên liệu nâng cấp. Nhập tại màn chọn nhân vật, menu Prontera hoặc L3. Hỗ trợ bàn phím tay cầm, gõ và dán mã. Không có Donate.
+- Ẩn phần lưu đám mây/liên kết tài khoản online, thay lối vào shop trang phục họa sĩ online bằng Giftcode; giữ Sao lưu/Nạp Save, Tủ ngoại hình và cửa hàng NPC.
+- Sửa tooltip Trình đơn và biển tuyển dụng còn tiếng Tây Ban Nha.
+- PC và APK mặc định fullscreen khi khởi động; PC chuyển chế độ bằng F11/Tùy chọn, Android khôi phục fullscreen khi trở lại. Web không ép fullscreen.
+- QA nhánh #5: 42 test Việt hóa, 2 test cấu hình native, toàn bộ logic Giftcode và hai phase candidate Godot PASS. Chưa nghiệm thu trên thiết bị vật lý, toàn bộ cửa hàng thực tế và trình duyệt public cần kiểm tra sau deploy. Giữ nguyên namespace, ID và khóa ký, không gỡ APK cũ; native beta chưa bật feed stable.
+
+## Bản trước
+
 Ragnarok: Quái Vật Trỗi Dậy — 0.2.13-vv47.2, PC và Android (bản chia sẻ công khai để nghiệm thu).
 
 - W47-06: đưa bảng nhiệm vụ 11 NPC xuống dưới giữa màn hình; E bàn phím / A (nút dưới) tay cầm để tương tác khi đủ điều kiện, vẫn hỗ trợ chạm và chuột. Thông báo kết bạn/chương hoàn thành tự ẩn sau 4 giây, không phát lại khi nạp Save đã hoàn tất; giữ đồng đội và số tim.

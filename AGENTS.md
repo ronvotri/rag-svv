@@ -6,6 +6,8 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ### Bàn giao Codex — ưu tiên hiện hành từ 2026-12-01
 
+- W48-04: QA #5 PASS, mốc source 73260e1; phát hành dự kiến 243009 (0.2.13-vv48.1). Chỉ báo đã public sau khi CI deploy/signatures xác nhận. Beta không tự bật stable feed. Xem checkpoint W48.
+
 - W48-03: chủ dự án chốt PC và APK mỗi lần khởi động vào toàn màn hình; Android immersive cả khi trở lại ứng dụng, PC cho đổi F11/Tùy chọn trong phiên, không đổi Save. Chỉ áp native, Web vẫn theo nút fullscreen trình duyệt.
 
 - W48-02: hiện Giftcode trực tiếp ở màn chọn nhân vật, giữ menu Prontera/L3, thay lối vào cửa hàng trang phục họa sĩ online; ẩn riêng phần Lưu trên đám mây, không xóa Sao lưu/Nạp Save hoặc Tủ ngoại hình. Dịch đúng tooltip và biển Se busca. 10 mã và thưởng không đổi.
