@@ -61,6 +61,7 @@ func _process(delta: float) -> void:
 			var options: Variant = world.menus.get("_options")
 			if is_instance_valid(options) and options is Control and options.is_visible_in_tree():
 				clean_cloud_options(options)
+			_retire_online_shop(world)
 			_hide_artist_store(world.menus)
 	_sync_fullscreen_control(world)
 	_report_web_startup(world)
@@ -349,16 +350,60 @@ func _disconnect_service_button(button: BaseButton) -> void:
 		if old.is_valid() and button.pressed.is_connected(old):
 			button.pressed.disconnect(old)
 
-func _replace_artist_button(button: Button) -> void:
-	if button.has_meta("svv_artist_giftcode"):
+# W48-05: the owner removed the entire publisher storefront HUD entry.
+# Retain the separate class-select, native town-menu and L3 gift actions.
+func _retire_artist_button(button: BaseButton) -> void:
+	if not is_instance_valid(button):
 		return
+	button.set_meta("svv_online_shop_retired",true)
 	_disconnect_service_button(button)
-	button.set_meta("svv_artist_giftcode", true)
-	button.text = "Giftcode"
-	button.tooltip_text = "Nhập mã quà tặng cộng đồng miễn phí"
-	button.icon = gift_icon()
-	button.add_theme_constant_override("icon_max_width", 18)
-	button.pressed.connect(_open_giftcode)
+	button.disabled = true
+	button.focus_mode = Control.FOCUS_NONE
+	button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.tooltip_text = ""
+	if button.visible:
+		button.hide()
+	var hide_again := Callable(self,"_keep_shop_hidden").bind(button)
+	if not button.visibility_changed.is_connected(hide_again):
+		button.visibility_changed.connect(hide_again)
+
+func _keep_shop_hidden(button: BaseButton) -> void:
+	if is_instance_valid(button) and button.visible:
+		button.hide()
+
+func _is_retired_shop_entry(button: BaseButton) -> bool:
+	return button.has_meta("svv_online_shop_retired") or button.has_meta("svv_artist_giftcode") or _artist_button(button)
+
+func retire_town_shop(hud: Node) -> void:
+	if not is_instance_valid(hud):
+		return
+	# The native town HUD is not the NPC commerce/menu subtree.
+	for node in hud.find_children("*","BaseButton",true,false):
+		var button := node as BaseButton
+		if _is_retired_shop_entry(button) or (button is Button and _exact_ui((button as Button).text,["Shop","Tienda","Cửa hàng"])):
+			_retire_artist_button(button)
+
+func _retire_online_shop(world: World) -> void:
+	if not is_instance_valid(world) or world.running or not is_instance_valid(world.menus):
+		return
+	var town: Variant = world.get("town")
+	var mode: String = str(world.menus.mode())
+	if is_instance_valid(town) and town is Node and town.is_inside_tree() and mode not in ["login","server_select","class_select","loading"]:
+		var hud: Variant = town.get("_hud")
+		if is_instance_valid(hud) and hud is Node:
+			retire_town_shop(hud)
+	# Also cover the native top-row store button in alternate HUD layers.
+	# The exact label fallback is restricted to a closed town menu and the
+	# top strip. Never match NPC shop windows, Kafra, Emp or the wardrobe.
+	if mode in ["closed","town","class_select"]:
+		for node in get_tree().root.find_children("*","BaseButton",true,false):
+			var button := node as BaseButton
+			if not is_instance_valid(button) or button.get_viewport() != get_viewport():
+				continue
+			if _is_retired_shop_entry(button):
+				_retire_artist_button(button)
+			elif mode == "closed" and is_instance_valid(town) and button is Button and button.is_visible_in_tree() and _exact_ui((button as Button).text,["Shop","Tienda","Cửa hàng"]) and _viewport_bounds(button).position.y <= 96.0:
+				_retire_artist_button(button)
 
 func _cloud_group(node: Node) -> bool:
 	var hits := [false,false,false]
@@ -419,11 +464,9 @@ func _hide_artist_store(menu: Node) -> void:
 		var window := node as Window
 		if window.visible and _contains_artist_promo(window):
 			window.hide()
-			_open_giftcode()
 			return
 	if str(menu.call("mode")) in ["shop","artist_shop","skins_shop"] and _contains_artist_promo(menu):
 		menu.call("close")
-		_open_giftcode()
 
 
 func _native_toolbar_rects() -> Array[Rect2]:
@@ -437,14 +480,7 @@ func _native_toolbar_rects() -> Array[Rect2]:
 		var button: BaseButton = node as BaseButton
 		if not is_instance_valid(button) or not button.is_visible_in_tree() or toolbar.is_ancestor_of(button) or button.get_viewport() != get_viewport():
 			continue
-		# Only the standalone native Shop HUD, or an explicitly artist-skin
-		# entry. Never replace NPC Kafra/Emp shops, wardrobe, or game items.
-		if button is Button and world.menus != null and str(world.menus.mode()) in ["closed", "class_select", "town"]:
-			var text: String = (button as Button).text
-			var artist: bool = _artist_button(button)
-			var hud_shop: bool = str(world.menus.mode()) == "closed" and _exact_ui(text, ["Shop","Tienda","Cửa hàng"])
-			if artist or hud_shop:
-				_replace_artist_button(button as Button)
+		# Shop retirement is independent of toolbar layout/modal visibility.
 		if TranslationServer.get_locale().begins_with("vi"):
 			button.tooltip_text = _reported_ui_copy(button.tooltip_text, false)
 		var rect: Rect2 = _viewport_bounds(button)

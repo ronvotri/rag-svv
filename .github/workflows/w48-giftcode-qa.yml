@@ -1,13 +1,13 @@
 name: W48-01 - free giftcode atomic native QA
 on:
   push:
-    branches: [feature/w48-01-giftcode]
+    branches: [feature/w48-01-giftcode, feature/w48-05-hide-online-shop]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   giftcode:
-    if: github.ref == 'refs/heads/feature/w48-01-giftcode'
+    if: github.ref == 'refs/heads/feature/w48-01-giftcode' || github.ref == 'refs/heads/feature/w48-05-hide-online-shop'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:

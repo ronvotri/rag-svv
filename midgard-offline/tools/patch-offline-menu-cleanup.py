@@ -101,6 +101,11 @@ def apply(project: Path):
         if source.count(hook) != 1:
             raise ValueError("Town channel HUD contract changed")
         source = source.replace(hook, hidden)
+    shop_hook = '\tget_node("/root/SVVUIAccess").retire_town_shop.call_deferred(_hud) # SVV no publisher shop HUD\n'
+    if shop_hook not in source:
+        if source.count(hidden) != 1:
+            raise ValueError("Town HUD shop retirement hook changed")
+        source = source.replace(hidden, hidden + shop_hook, 1)
     # Exact owner-reported native tooltip/sign strings only.
     source = source.replace('Guía, personaje, canales, amigos, opciones y salir', 'Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát')
     source = source.replace('Guía, personaje, amigos, opciones y salir', 'Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát')

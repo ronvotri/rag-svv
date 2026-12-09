@@ -6,6 +6,8 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ### Bàn giao Codex — ưu tiên hiện hành từ 2026-12-01
 
+- W48-05: theo yêu cầu chủ dự án, bỏ hẳn nút Cửa hàng online cạnh Nhạc ở Prontera, không dùng nút đó làm Giftcode. Giữ Giftcode màn chọn nhân vật / trình đơn / L3, Tủ ngoại hình và cửa hàng NPC. QA phải xác nhận nút HUD thật đã ẩn và không thể mở lại.
+
 - W48-04: QA #5 PASS, mốc source 73260e1; phát hành dự kiến 243009 (0.2.13-vv48.1). Chỉ báo đã public sau khi CI deploy/signatures xác nhận. Beta không tự bật stable feed. Xem checkpoint W48.
 
 - W48-03: chủ dự án chốt PC và APK mỗi lần khởi động vào toàn màn hình; Android immersive cả khi trở lại ứng dụng, PC cho đổi F11/Tùy chọn trong phiên, không đổi Save. Chỉ áp native, Web vẫn theo nút fullscreen trình duyệt.

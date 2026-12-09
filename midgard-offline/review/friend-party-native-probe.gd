@@ -926,7 +926,17 @@ func _candidate_run() -> void:
 	await _wait(0.4)
 	_check(_state()["active_run"].is_empty() and Party._record(_state())["active"].is_empty(),"w46_candidate_both_closed")
 	w.enter_town("mage")
-	await _wait(0.5)
+	await _wait(0.8)
+	var retired_shops: Array[BaseButton] = []
+	for node in get_tree().root.find_children("*","BaseButton",true,false):
+		if node.has_meta("svv_online_shop_retired"):
+			retired_shops.append(node as BaseButton)
+	_check(not retired_shops.is_empty() and retired_shops.all(func(b): return not b.is_visible_in_tree() and b.disabled and b.focus_mode == Control.FOCUS_NONE and b.pressed.get_connections().is_empty()),"w48_native_town_shop_hidden")
+	# Simulate a native HUD rebuild trying to show the retired control again.
+	for shop in retired_shops:
+		shop.show()
+	await _wait(0.2)
+	_check(not retired_shops.is_empty() and retired_shops.all(func(b): return not b.visible and b.pressed.get_connections().is_empty()),"w48_native_town_shop_stays_hidden")
 	w.menus.show_town_menu()
 	await _wait(0.3)
 	var menu_copy := ""
@@ -1020,8 +1030,8 @@ func _candidate_run() -> void:
 	artist.text = "Artist Skins"
 	artist.pressed.connect(func(): pass)
 	add_child(artist)
-	SVVUIAccess._replace_artist_button(artist)
-	_check(artist.text == "Giftcode" and artist.pressed.get_connections().size() == 1 and not SVVUIAccess._artist_button(artist),"w48_artist_button_replaced")
+	SVVUIAccess._retire_artist_button(artist)
+	_check(not artist.visible and artist.disabled and artist.focus_mode == Control.FOCUS_NONE and artist.pressed.get_connections().is_empty(),"w48_artist_button_hidden")
 	artist.queue_free()
 	_finish()
 
