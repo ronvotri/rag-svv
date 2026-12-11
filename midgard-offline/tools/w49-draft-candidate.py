@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,20 +86,35 @@ def ensure():
     verify_no_final_tag(final)
     row = find(stage, rows)
     if row is None:
-        call("release", "create", stage, "--repo", REPO, "--draft", "--prerelease", "--target", sha,
-             "--title", "PRIVATE QA - W49 243011 - DO NOT PUBLISH " + sha[:12],
-             "--notes", "Unverified staging draft for authenticated build transfer. Do not publish. No stable feed or public Web deployment.")
-        row = find(stage)
+        # The CLI's immediate release-list lookup can be briefly stale after
+        # creation. Use the authoritative create response and exact release ID.
+        payload = {"tag_name":stage,"target_commitish":sha,"draft":True,"prerelease":True,
+                   "make_latest":"false","name":"PRIVATE QA - W49 243011 - DO NOT PUBLISH "+sha[:12],
+                   "body":"Unverified staging draft for authenticated build transfer. Do not publish. No stable feed or public Web deployment."}
+        created = subprocess.run(["gh","api","--method","POST",f"repos/{REPO}/releases","--input","-"],
+            input=json.dumps(payload),text=True,capture_output=True,check=True)
+        row = json.loads(created.stdout)
+        if row["tag_name"] != stage:
+            raise ValueError("Created draft tag differs")
+        assert_draft(row,sha)
+        # Read by numeric ID, not a public tag lookup which omits drafts.
+        row = api(f"repos/{REPO}/releases/{row['id']}")
     row = assert_draft(row, sha)
     print("W49_PRIVATE_DRAFT", row["id"], stage, flush=True)
 
 
 def get_stage():
     sha, stage, final = context()
-    rows = releases()
-    if find(final, rows):
-        raise ValueError("Final candidate already exists; do not overwrite")
-    return assert_draft(find(stage, rows), sha)
+    for attempt in range(6):
+        rows = releases()
+        if find(final, rows):
+            raise ValueError("Final candidate already exists; do not overwrite")
+        row = find(stage, rows)
+        if row:
+            return assert_draft(api(f"repos/{REPO}/releases/{row['id']}"),sha)
+        if attempt != 5:
+            time.sleep(2)
+    raise ValueError("Authenticated staging draft unavailable")
 
 
 def digest(path):

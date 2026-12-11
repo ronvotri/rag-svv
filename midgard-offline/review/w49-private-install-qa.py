@@ -51,7 +51,7 @@ def main():
         previous=json.loads((installed/"previous.json").read_text())
         current=json.loads((installed/"current.json").read_text())
         assert previous["id"].startswith("243010-") and current["id"].startswith("243011-")
-        report={"signed_old_https_downloaded":True,"signed_candidate_downloaded_from_private_draft":True,
+        report={"signed_old_https_downloaded":True,"native_export_downloaded_from_private_draft":True,"candidate_wrapper_built_on_this_runner":True,
                 "signed_install_over_passed":True,"previous_retained":True,"canary_unchanged":True,
                 "old_package_sha256":sha(old/"windows-game.zip"),"new_package_sha256":sha(candidate/"windows-game.zip"),
                 "old_pointer":previous["id"],"new_pointer":current["id"],"actual_game_boot_tested":False,

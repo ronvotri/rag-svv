@@ -107,7 +107,6 @@ func _run() -> void:
 		_check(false,"live_player_created")
 		get_tree().quit(1)
 		return
-	var ids: Array[String] = ["fire_bolt","cold_bolt","soul_strike"]
 	# Use the real skill chooser and real touch event on its first option.
 	if menus.mode() != "closed":
 		await _wait()
@@ -125,12 +124,12 @@ func _run() -> void:
 	_check(_inside(equip) and _inside(options) and equip.size.y <= 44 and options.size.y <= 44,"combat_two_small_action_buttons")
 	_check(hud.find_child("MapTouch",true,false) == null and hud.find_child("PauseTouch",true,false) == null,"combat_no_obsolete_map_or_pause_buttons")
 	_check(_inside(minimap) and minimap.get_global_rect().get_center().x > get_viewport().get_visible_rect().size.x*0.5,"combat_native_minimap_visible_right")
-	var mouse: Node = world.mouse_walk
-	mouse.call("_svv_sync_joypads",[] as Array[int])
-	_check(mouse.call("_svv_sticks_available") and float(mouse.call("_svv_visible_stick_radius")) < float(mouse.call("stick_grab")),"combat_small_touch_rings")
-	mouse.call("_svv_sync_joypads",[4] as Array[int])
-	_check(not mouse.call("_svv_sticks_available") and not mouse.call("_grabs_stick",mouse.call("stick_center")),"combat_controller_hides_sticks")
-	mouse.call("_svv_sync_joypads",[] as Array[int])
-	_check(mouse.call("_svv_sticks_available"),"combat_controller_disconnect_restores_sticks")
+	var mouse := world.mouse_walk
+	mouse._svv_sync_joypads([])
+	_check(mouse._svv_sticks_available() and mouse._svv_visible_stick_radius() < MouseWalk.stick_grab(),"combat_small_touch_rings")
+	mouse._svv_sync_joypads([4])
+	_check(not mouse._svv_sticks_available() and not mouse._grabs_stick(mouse.stick_center()),"combat_controller_hides_sticks")
+	mouse._svv_sync_joypads([])
+	_check(mouse._svv_sticks_available(),"combat_controller_disconnect_restores_sticks")
 	print("W49_MOBILE_LAYOUT COMPLETE errors=",failures)
 	get_tree().quit(0 if failures == 0 else 1)

@@ -28,12 +28,14 @@ func _run() -> void:
 		updater.add_child(updater.request)
 		updater.request.request_completed.connect(updater._response)
 		updater.check(false)
-		if not await _wait_state(updater,"checking",60) or updater.state != "available" or int(updater.release.get("sequence",0)) != 243011:
+		var found: bool = await _wait_state(updater,"checking",60)
+		if not found or updater.state != "available" or int(updater.release.get("sequence",0)) != 243011:
 			print("W49_FEED FAIL ",kind," manifest ",updater.note)
 			quit(1)
 			return
 		updater._action()
-		if not await _wait_state(updater,"downloading",1800) or updater.state != "downloaded" or not updater._valid_download():
+		var finished: bool = await _wait_state(updater,"downloading",1800)
+		if not finished or updater.state != "downloaded" or not updater._valid_download():
 			print("W49_FEED FAIL ",kind," download ",updater.note)
 			quit(1)
 			return
