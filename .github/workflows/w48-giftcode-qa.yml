@@ -39,3 +39,30 @@ jobs:
           path: midgard-offline/work/wave45-native-qa-candidate.json
           if-no-files-found: ignore
           retention-days: 7
+
+  mira-items:
+    if: github.ref == 'refs/heads/feature/w49-01-friend-retry'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Retrieve hash-pinned original client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python midgard-offline/tools/fetch-build-input.py
+      - name: Verify real Mira quest drops, beacons, pickup, suspend and resume
+        run: python midgard-offline/review/run-friend-encounter-native-qa.py --group mira
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: w49-mira-items-qa
+          path: midgard-offline/work/wave45-native-qa-mira.json
+          if-no-files-found: ignore
+          retention-days: 7

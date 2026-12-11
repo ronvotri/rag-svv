@@ -1116,12 +1116,36 @@ func _candidate_guest_run() -> void:
 			var slot := live_strip.get_child(index) as TextureRect
 			live_ok = live_ok and slot.texture == SVVUIAccess.friend_heart_texture(index == 0)
 	_check(live_ok and not str(encounter.get("prompt").text).contains("♥"),"w49_live_heart_icons")
+	# A disposable physical objective fixture tests the shared visual path.
+	# Real dropped Mira bags are independently checked in the mira group.
+	var objective := Node3D.new()
+	w.run_root.add_child(objective)
+	objective.global_position = w.player.global_position + Vector3(8,0,0)
+	var beacon: Node3D = SVVUIAccess.mark_friend_objective(encounter,objective,"Túi tiếp tế",1.5)
+	var plain := Node3D.new()
+	w.run_root.add_child(plain)
+	await _wait(0.35)
+	var sign: Label3D = beacon.get_node_or_null("QuestSign") as Label3D
+	var hint: Label = panel.find_child("FriendObjectiveHint",true,false) as Label
+	_check(is_instance_valid(sign) and sign.font_size >= 44 and sign.outline_size >= 10 and sign.no_depth_test and beacon.has_node("QuestHalo") and beacon.visible and not plain.is_in_group(SVVUIAccess.FRIEND_OBJECTIVE_GROUP),"w49_objective_beacon_visible")
+	_check(is_instance_valid(hint) and hint.is_visible_in_tree() and hint.text.contains("Túi tiếp tế") and hint.text.contains(" m"),"w49_objective_distance_hint")
+	objective.queue_free()
+	plain.queue_free()
+	await _wait(0.35)
+	_check(not is_instance_valid(beacon) and not hint.visible,"w49_objective_removed_no_stale_hint")
+	var failed_object := Node3D.new()
+	w.run_root.add_child(failed_object)
+	failed_object.global_position = w.player.global_position + Vector3(8,0,0)
+	var failed_beacon: Node3D = SVVUIAccess.mark_friend_objective(encounter,failed_object,"Túi tiếp tế")
 	# Controlled failure through the real adapter, not natural combat defeat.
 	get_tree().paused = true
 	var persisted := _state()
 	encounter.call("_fail","qa_controlled_failure")
 	_check(panel.visible and not button.visible and encounter.get("phase") == "failed","w49_failure_notice_visible")
-	await _wait(9.4)
+	await _wait(0.4)
+	_check(not failed_beacon.visible and not hint.visible,"w49_objective_hidden_on_failure")
+	failed_object.queue_free()
+	await _wait(9.0)
 	_check(panel.visible,"w49_failure_notice_before_10s")
 	await _wait(1.0)
 	_check(not panel.visible and encounter.get("phase") == "failed" and Quest.same(persisted,_state()),"w49_failure_notice_hidden_no_save_change")
