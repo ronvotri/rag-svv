@@ -106,4 +106,4 @@ bộ lọc. Cửa sổ xem thẻ giữ nút Đóng ngoài vùng cuộn. Hai bả
 năng đầu trận và khi lên cấp dùng hai cột trên màn nhỏ, giữ mô tả gốc
 và cho phép kéo cuộn mà không xác nhận lựa chọn. Probe kiểm tra cả ba
 đường dẫn trên save QA riêng. Xem ảnh và log tại
-`work/w49-update/mobile-card-skill-final-qa/`.
+`work/w49-update/mobile-card-skill-acceptance/`.

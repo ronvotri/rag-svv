@@ -130,16 +130,10 @@ func _check_cards_and_skills() -> void:
 	await shot("level-up-landscape-compact")
 	await swipe_up(scroll)
 	check(scroll.scroll_vertical > 0 and menus.mode() == "level_up", "scrolling level-up choices never selects")
-	scroll.scroll_vertical = 0
-	await wait_ui()
-	var target: Button = menus._cards[1]
-	var point := target.size * Vector2(0.5, 0.30)
-	for pressed in [true, false]:
-		var touch := InputEventScreenTouch.new()
-		touch.position = get_viewport().get_final_transform() * (target.get_global_transform_with_canvas() * point)
-		touch.pressed = pressed
-		Input.parse_input_event(touch)
-		await get_tree().process_frame
+	# Read from the top again after checking the independent scroll gesture.
+	menus.show_level_up(choices, true)
+	await get_tree().create_timer(1.35, true, false, true).timeout
+	await tap(menus._cards[1], Vector2(0.43, 0.17))
 	await wait_ui()
 	check(world.player.skills.has("cold_bolt") and int(world.player.skills["cold_bolt"].level) == int(choices[1].level), "touch applies selected level-up skill")
 
