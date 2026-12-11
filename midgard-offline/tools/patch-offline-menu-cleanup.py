@@ -141,6 +141,11 @@ def apply(project: Path):
         if source.count(hidden) != 1:
             raise ValueError("Town HUD shop retirement hook changed")
         source = source.replace(hidden, hidden + shop_hook, 1)
+    shop_pill = re.search(r'(?m)^\t\t_fill_pill\(_hud_shop,[^\n]+\)\n', source)
+    if shop_pill and '# SVV retire separate publisher shop' not in source:
+        retirement = ('\t\tget_node("/root/SVVUIAccess").retire_town_shop(_hud_right, _hud_shop)'
+                      ' # SVV retire separate publisher shop\n')
+        source = source[:shop_pill.end()] + retirement + source[shop_pill.end():]
     # Exact owner-reported native tooltip/sign strings only.
     source = source.replace('Guía, personaje, canales, amigos, opciones y salir', 'Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát')
     source = source.replace('Guía, personaje, amigos, opciones y salir', 'Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát')

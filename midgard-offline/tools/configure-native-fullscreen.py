@@ -6,7 +6,10 @@ import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRATION = 'SVVNativeFullscreen="*res://addons/svv_offline/native_fullscreen.gd"'
-HOOK = '\tif OS.has_feature("windows"):\n\t\tget_node("/root/SVVNativeFullscreen").add_options_button(page)\n'
+LEGACY_HOOK = '\tif OS.has_feature("windows"):\n\t\tget_node("/root/SVVNativeFullscreen").add_options_button(page)\n'
+HOOK = ('\tvar native_fullscreen := get_node_or_null("/root/SVVNativeFullscreen")\n'
+        '\tif OS.has_feature("windows") and is_instance_valid(native_fullscreen):\n'
+        '\t\tnative_fullscreen.add_options_button(page)\n')
 
 
 def apply(project, target):
@@ -34,7 +37,9 @@ def apply(project, target):
             end = len(text)
         text = text[:end].rstrip() + "\n" + REGISTRATION + "\n" + text[end:]
     original_menu = menu.read_text(encoding="utf8")
-    if HOOK not in original_menu:
+    if LEGACY_HOOK in original_menu:
+        original_menu = original_menu.replace(LEGACY_HOOK, HOOK, 1)
+    elif HOOK not in original_menu:
         match = re.search(r'(?m)^func _options_game\(page: VBoxContainer\)[^\n]*\n', original_menu)
         if match is None:
             raise ValueError("Native Options/Game contract changed")

@@ -173,7 +173,14 @@ func _run() -> void:
 	var row: Dictionary=SVVAssistant._journal_selected()
 	var bond: Dictionary=row.get("bond",{})
 	var correct_model: bool=row.get("job","")=="acolyte" and row.get("recruited",false)==true and int(row.get("hearts",-1))==2 and int(bond.get("points",-1))==20 and row.get("action","")=="party" and row.get("action_label","")=="Rời tổ đội"
-	var correct_display: bool=SVVAssistant.panel.visible and SVVAssistant.friend_details.text.contains("♥♥♡♡♡♡♡♡♡♡[/color]  2/10 tim\n") and SVVAssistant.friend_details.text.contains("20/100 điểm tình bạn") and SVVAssistant.friend_action.text=="Rời tổ đội"
+	var hearts: HBoxContainer = SVVAssistant.friend_heart_strip
+	var correct_icons: bool = is_instance_valid(hearts) and hearts.is_visible_in_tree() and hearts.get_child_count() == 10
+	if correct_icons:
+		for index in range(10):
+			var icon := hearts.get_child(index) as TextureRect
+			correct_icons = correct_icons and is_instance_valid(icon) and icon.texture == SVVUIAccess.friend_heart_texture(index < 2)
+	var detail: String = SVVAssistant.friend_details.get_parsed_text()
+	var correct_display: bool = SVVAssistant.panel.visible and correct_icons and detail.contains("2/10 tim") and detail.contains("20/100 điểm tình bạn") and SVVAssistant.friend_action.text == "Rời tổ đội"
 	check(correct_model,"legacy_journal_two_hearts_model")
 	check(correct_model and correct_display,"legacy_journal_two_hearts")
 	check(Save.setting(BONDS,{}).is_empty(),"legacy_journal_readonly_migration")

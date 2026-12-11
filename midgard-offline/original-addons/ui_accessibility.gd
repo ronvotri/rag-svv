@@ -378,7 +378,9 @@ func _keep_shop_hidden(button: BaseButton) -> void:
 func _is_retired_shop_entry(button: BaseButton) -> bool:
 	return button.has_meta("svv_online_shop_retired") or button.has_meta("svv_artist_giftcode") or _artist_button(button)
 
-func retire_town_shop(hud: Node) -> void:
+func retire_town_shop(hud: Node, publisher_button: BaseButton = null) -> void:
+	if is_instance_valid(publisher_button):
+		_retire_artist_button(publisher_button)
 	if not is_instance_valid(hud):
 		return
 	# The native town HUD is not the NPC commerce/menu subtree.
