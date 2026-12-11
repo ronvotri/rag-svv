@@ -103,10 +103,16 @@ def native_preset(text, target):
 
 def install(project, target):
     wave = load_wave46()
-    save = project / "scripts/autoload/save.gd"
-    before = save.read_bytes()
     # Same installer and native death observer as successful Web release.
     wave.install(project, reuse_death_observer=True, release=True)
+    return enable_prepared(project, target)
+
+
+def enable_prepared(project, target):
+    """Scope an already ported friendship project for a native candidate."""
+    wave = load_wave46()
+    save = project / "scripts/autoload/save.gd"
+    before = save.read_bytes()
     config = project / "project.godot"
     text = config.read_text(encoding="utf-8")
     text = replace_once(text, wave.RELEASE_SETTING + "=true\n", NATIVE_SETTING + "=true\n")

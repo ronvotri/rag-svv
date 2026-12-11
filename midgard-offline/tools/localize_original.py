@@ -88,6 +88,8 @@ SUPPLEMENTAL_UI_KEYS = (
 
 # Exact reported Spanish source IDs, even if en.po supplies a fallback.
 OBSERVED_OFFLINE_UI = {
+    "Valkyrie's Feather: +%d%% HP and regen": "Lông Vũ Valkyrie: +%d%% HP và hồi phục",
+    "Valkyrie's Feather: +%d%% HP and regeneration, kept in your build": "Lông Vũ Valkyrie: +%d%% HP và hồi phục, lưu cùng bộ trang bị",
     "Guía, personaje, canales, amigos, opciones y salir": "Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát",
     "Guía, personaje, amigos, opciones y salir": "Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát",
     "Se busca": "Đang tuyển",
@@ -209,6 +211,10 @@ def localize(project, dictionary, regular_font=None, bold_font=None, extra_dicti
         raise ValueError("Chỉ áp dụng vào bản project cục bộ dưới thư mục work/.")
     translations = load_translations(dictionary, extra_dictionary)
     preserve = protected_names(project)
+    # Owner explicitly requested these displayed titles in the reported screens.
+    # Keep internal skill IDs and every other protected proper name unchanged.
+    if dictionary.resolve() == (Path(__file__).resolve().parents[1] / "patches/vi-ui.json").resolve():
+        preserve.difference_update({"Recognized Spell", "Mystical Amplification", "Valkyrie's Feather"})
     preserved = 0
     entries = read_po(project / "locale/en.po")
     output = ['msgid ""', 'msgstr ""', '"Content-Type: text/plain; charset=UTF-8\\n"', '"Language: vi\\n"', '"Plural-Forms: nplurals=1; plural=0;\\n"', ""]

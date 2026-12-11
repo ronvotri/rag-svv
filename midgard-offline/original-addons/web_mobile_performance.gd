@@ -1,9 +1,5 @@
 extends Node
-## Mobile Web-only adaptive raster quality. The original gameplay, map,
-## collisions, AI, saves, and native builds remain untouched.
-## Larger mobile UI via a smaller virtual canvas (~33% vs. 800x450) with
-## adaptive raster detail. Strong phones can run up to 60 FPS. Never scale
-## native builds or alter gameplay coordinates/collisions.
+## Shared mobile type sizes and Web adaptive raster quality.
 
 const HIGH_LANDSCAPE := Vector2i(600, 338)
 const MEDIUM_LANDSCAPE := Vector2i(560, 315)
@@ -16,6 +12,7 @@ const TEXT_MIN_SIZE := 15
 const TEXT_MAX_SIZE := 32
 
 var _mobile_web: bool = false
+var _mobile_text: bool = false
 var _quality: int = 2
 var _timer: float = -8.0 # Skip shader/scene startup spikes.
 var _slow_samples: int = 0
@@ -24,6 +21,8 @@ var _fast_samples: int = 0
 
 func _ready() -> void:
 	if not OS.has_feature("web"):
+		if MouseWalk.touch():
+			_enable_mobile_text()
 		return
 	# User agent decides display quality only: no network, account changes,
 	# cookies, or player-save writes. Touch tablets also qualify.
@@ -39,9 +38,7 @@ func _ready() -> void:
 		return
 	_mobile_web = true
 	Engine.max_fps = FPS_TARGET
-	# Listen for new HUD, party and popup controls after scenes load.
-	get_tree().node_added.connect(_on_ui_node_added)
-	call_deferred("_refresh_ui_text")
+	_enable_mobile_text()
 	get_window().size_changed.connect(_apply_mobile_scale)
 	_apply_mobile_scale()
 	set_process(true)
@@ -95,28 +92,33 @@ func _apply_mobile_scale() -> void:
 	window.content_scale_size = target
 	print("SVV mobile Web target: ", target, " at up to ", FPS_TARGET, " FPS")
 
-# Grow text instead of zooming the entire scene/joysticks. UI-only, mobile
-# Web-only; run on newly opened menus and HUD panels as well as the first scene.
-var _ui_refresh_queued: bool = false
+# Batch only newly added controls. Combat scene changes must not trigger
+# a full scan of all HUD, popup and world nodes.
+var _pending_controls: Array[WeakRef] = []
+
+
+func _enable_mobile_text() -> void:
+	_mobile_text = true
+	get_tree().node_added.connect(_on_ui_node_added)
+	for node in get_tree().root.find_children("*", "Control", true, false):
+		_on_ui_node_added(node)
 
 
 func _on_ui_node_added(node: Node) -> void:
-	if not _mobile_web or not (node is Control):
+	if not _mobile_text or not node is Control:
 		return
-	if not _ui_refresh_queued:
-		_ui_refresh_queued = true
-		call_deferred("_refresh_ui_text")
+	if _pending_controls.is_empty():
+		_refresh_ui_text.call_deferred()
+	_pending_controls.append(weakref(node))
 
 
 func _refresh_ui_text() -> void:
-	_ui_refresh_queued = false
-	if not _mobile_web or not is_inside_tree():
-		return
-	for node in get_tree().root.find_children("*", "Control", true, false):
-		var control: Control = node as Control
-		if _is_world_space_control(control):
-			continue
-		_apply_readable_font(control)
+	var pending := _pending_controls
+	_pending_controls = []
+	for reference in pending:
+		var control := reference.get_ref() as Control
+		if is_instance_valid(control) and not control.is_queued_for_deletion() and not _is_world_space_control(control):
+			_apply_readable_font(control)
 
 
 func _is_world_space_control(control: Control) -> bool:
@@ -162,4 +164,4 @@ func _scale_theme_font(control: Control, theme_key: String) -> void:
 
 
 func _target_text_size(original: int) -> int:
-	return clampi(int(ceil(float(original) * TEXT_SCALE)), TEXT_MIN_SIZE, TEXT_MAX_SIZE)
+	return maxi(original, clampi(int(ceil(float(original) * TEXT_SCALE)), TEXT_MIN_SIZE, TEXT_MAX_SIZE))

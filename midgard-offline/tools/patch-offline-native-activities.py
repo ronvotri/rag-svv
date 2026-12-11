@@ -136,7 +136,7 @@ def method_body(source: str, name: str) -> str:
     return source[match.start():end]
 
 
-def transform(source: str) -> str:
+def transform(source: str, nearq_source: str | None = None) -> str:
     if '"svv_native_festival_records"' in source:
         raise ValueError("Native activities already patched")
     for name, arguments in METHODS.items():
@@ -145,7 +145,11 @@ def transform(source: str) -> str:
             raise ValueError("Native activity signature changed: " + name)
     teleporter = method_body(source, "show_teleporter")
     if not all(token in teleporter for token in ("_start_training", "show_festival", "_teleport_card")):
-        raise ValueError("Native destination routes changed")
+        if ('NearqWindow.show(self, class_id)' not in teleporter or nearq_source is None
+                or not all(token in nearq_source for token in (
+                    'static func show(m, class_id: String)', 'm._start_training(class_id)',
+                    'm.show_festival()', 'm.show_world_boss(class_id)', '_tile(m,'))):
+            raise ValueError("Native destination routes changed")
     training = method_body(source, "_start_training")
     if not all(token in training for token in ("class_id", "start_run", "TRAINING_STAGE", "show_loading")):
         raise ValueError("Native training flow changed")
@@ -197,7 +201,8 @@ def quick_activity_hooks(main: str, menus: str) -> tuple[str, str]:
 def apply(project: Path) -> dict:
     path = Path(project) / "scripts/ui/menus.gd"
     original = path.read_text(encoding="utf-8")
-    changed = transform(original)
+    nearq = project / "scripts/ui/nearq_window.gd"
+    changed = transform(original, nearq.read_text(encoding="utf-8") if nearq.is_file() else None)
     path.write_text(changed, encoding="utf-8", newline="\n")
     coop_spec = importlib.util.spec_from_file_location("svv_local_coop_activities", ROOT / "patch-local-coop-activities.py")
     coop_module = importlib.util.module_from_spec(coop_spec)
@@ -205,6 +210,15 @@ def apply(project: Path) -> dict:
     coop_module.apply_menus(Path(project))
     main_path = Path(project) / "scripts/core/main.gd"
     main, menus = quick_activity_hooks(main_path.read_text(encoding="utf-8"), path.read_text(encoding="utf-8"))
+    if 'NearqWindow.show(self, class_id)' in menus:
+        modern_spec = importlib.util.spec_from_file_location("svv_modern_nearq", ROOT / "patch-modern-nearq.py")
+        modern = importlib.util.module_from_spec(modern_spec)
+        modern_spec.loader.exec_module(modern)
+        stamp_spec = importlib.util.spec_from_file_location("svv_native_destination_stamp", ROOT / "patch-native-destination-review.py")
+        stamp = importlib.util.module_from_spec(stamp_spec)
+        stamp_spec.loader.exec_module(stamp)
+        main = stamp.inject_town_class(main)
+        modern.apply(Path(project))
     main_path.write_text(main, encoding="utf-8", newline="\n")
     path.write_text(menus, encoding="utf-8", newline="\n")
     return {"native_training_preserved": True, "native_festival_build_picker_preserved": True,

@@ -14,6 +14,7 @@ func _svv_collect_branch(pickup: Variant, kind: String, by: Player = null) -> vo
 	SVVCoopActivities.credit_bloody_branch_pickup(self, pickup, kind, by)
 '''
 NAME = "_svv_collect_branch"
+QUEUED_MARKER = "# SVV queued native branch pickup credit"
 
 
 def method(source: str, name: str):
@@ -27,6 +28,10 @@ def method(source: str, name: str):
 
 
 def transform(source: str):
+    if QUEUED_MARKER in source:
+        if source.count(QUEUED_MARKER) != 1 or source.count("SVVCoopActivities.credit_bloody_branch_pickup(") != 1:
+            raise ValueError("Partial queued branch collection hook")
+        return source, {"hook_count": 1, "queued": True, "idempotent": True}
     if NAME in source:
         if source.count(WRAPPER) == 1 and source.count(NAME + "(") == 2:
             return source, {"hook_count": 1, "idempotent": True}
@@ -60,6 +65,29 @@ def transform(source: str):
         raise ValueError("Native pickup identity not unique")
     pickup = params[0]
     collect_body = source[collect.end():end]
+    if "_branch_queue.append" in collect_body:
+        # 0.3.6.1 stacks real pickups, then summons at a bounded cadence.
+        # Leave that queue and its consumer untouched. Credit the actual stack
+        # once, atomically, at collection rather than for each queue tick.
+        queue_pattern = (r'(?m)^(?P<indent>[ \t]+)for i in maxi\(1, int\('
+                         + re.escape(pickup) + r'\.get\("value", 1\)\)\):\n'
+                         r'(?P=indent)\t_branch_queue\.append\(\[str\('
+                         + re.escape(pickup) + r'\.id\), by\]\)')
+        queue_matches = list(re.finditer(queue_pattern, collect_body))
+        tick, tick_end = method(source, "_branch_tick")
+        tick_body = source[tick.end():tick_end]
+        if (len(queue_matches) != 1 or collect_body.count("_branch_queue.append") != 1
+                or "_branch_queue.pop_front()" not in tick_body
+                or len(re.findall(r"\buse_branch\s*\(", tick_body)) != 1
+                or len(re.findall(r"\buse_branch\s*\(", source)) != 2):
+            raise ValueError("Queued branch collection/consumer contract changed")
+        queue = queue_matches[0]
+        hook = ('\n' + queue.group('indent') + QUEUED_MARKER + '\n'
+                + queue.group('indent') + 'SVVCoopActivities.credit_bloody_branch_pickup(self, '
+                + pickup + ', str(' + pickup + '.id), by, maxi(1, int('
+                + pickup + '.get("value", 1))))')
+        at = collect.end() + queue.end()
+        return source[:at] + hook + source[at:], {"hook_count": 1, "queued": True, "idempotent": False}
     # Only an actual indented statement, not a comment/string or arbitrary
     # native use_branch invocation elsewhere, is accepted.
     matches = list(re.finditer(r"(?m)^[ \t]+(?:self\.)?use_branch\s*\((?=[^\n]*\S)", collect_body))

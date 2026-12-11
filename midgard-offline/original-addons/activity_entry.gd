@@ -56,16 +56,16 @@ static func plan(profile: Dictionary, activity: String, token: String, day: int)
 
 # The pickup adapter must call this only after one real native Bloody Branch
 # collection. No periodic loot scan, boss-death proxy or arbitrary drop roll.
-static func plan_pickup(profile: Dictionary, day: int) -> Dictionary:
+static func plan_pickup(profile: Dictionary, day: int, amount: Variant = 1) -> Dictionary:
 	var row: Dictionary = state(profile, day)
-	if row.is_empty() or int(row.branches) >= MAX_BRANCHES:
+	if row.is_empty() or int(row.branches) >= MAX_BRANCHES or not _whole(amount, 1, MAX_BRANCHES):
 		return {}
-	row.branches = int(row.branches) + 1
+	row.branches = mini(MAX_BRANCHES, int(row.branches) + int(amount))
 	var result: Dictionary = profile.duplicate(true)
 	result.settings[KEY] = row
 	return result
 
-static func commit(save: Node, activity: String, token: String, pickup: bool = false) -> bool:
+static func commit(save: Node, activity: String, token: String, pickup: bool = false, pickup_amount: int = 1) -> bool:
 	if not is_instance_valid(save) or save.get("_name") not in ["profile_offline", "profile_offline_test"]:
 		return false
 	var importer: Node = save.get_node_or_null("/root/SVVSaveManager")
@@ -75,7 +75,7 @@ static func commit(save: Node, activity: String, token: String, pickup: bool = f
 	if save.get("_dirty") == true or not save.get("data") is Dictionary:
 		return false
 	var previous: Dictionary = save.get("data").duplicate(true)
-	var next: Dictionary = plan_pickup(previous, today()) if pickup else plan(previous, activity, token, today())
+	var next: Dictionary = plan_pickup(previous, today(), pickup_amount) if pickup else plan(previous, activity, token, today())
 	if next.is_empty():
 		return false
 	save.set("data", next)

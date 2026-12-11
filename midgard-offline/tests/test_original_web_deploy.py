@@ -31,6 +31,7 @@ class CloudflarePagesOnlyTests(unittest.TestCase):
             # (~40 bytes), yet still forces the 100-byte PCK/WASM to split.
             # A 32-byte ceiling wrongly rejects this valid fixture HTML.
             self.assertLess((source / "index.html").stat().st_size, 64)
+            (source / "index.pck12345.tmp").write_bytes(b"unfinished" * 16)
             result = mod.stage(source, root / "deploy", "abcdef0123456",
                                limit=64, part_bytes=16)
             public = root / "deploy/public"
@@ -164,6 +165,24 @@ class CloudflarePagesOnlyTests(unittest.TestCase):
             self.assertNotEqual(pck_first[0]["path"], pck_third[0]["path"])
             self.assertEqual([p["path"] for p in pck_first[1:]],
                              [p["path"] for p in pck_third[1:]])
+
+    def test_pck_insertion_keeps_downstream_chunks_and_exact_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            pck = base / "index.pck"
+            unit = mod.PCK_MIN_PART
+            # Anchors represent stable positions within compressed assets.
+            blocks = [bytes([i]) * (unit + 97) + b"\x53\x96\xad" for i in range(1, 6)]
+            original = b"".join(blocks)
+            pck.write_bytes(original)
+            first = mod._split(pck, base / "first", "abcdef0", 3 * unit)
+            updated = b"new header" + blocks[0] + blocks[1] + blocks[1] + b"".join(blocks[2:])
+            pck.write_bytes(updated)
+            second = mod._split(pck, base / "second", "abcdef1", 3 * unit)
+            self.assertEqual(first["parts"][1:], second["parts"][2:])
+            self.assertEqual(second["parts"][1], second["parts"][2])
+            self.assertEqual(b"".join((base / "second" / item["path"]).read_bytes()
+                                      for item in second["parts"]), updated)
 
     def test_invalid_version_no_export_or_reusing_output_fails_closed(self):
         with tempfile.TemporaryDirectory() as folder:

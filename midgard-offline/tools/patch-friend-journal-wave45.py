@@ -302,6 +302,11 @@ def transform_selector(source):
     body = source[header.end():stop]
     title = "\t\tdraw_string(_font_bold, Vector2(10, y + 10), stage_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, color)\n"
     info = "\t\tdraw_string(_font, Vector2(10, y + 10), info, HORIZONTAL_ALIGNMENT_RIGHT, SIZE.x - 20, 9, color)\n"
+    ink = "color"
+    if title.replace(", color)", ", DarkUi.ink(color))") in body:
+        ink = "DarkUi.ink(color)"
+        title = title.replace(", color)", ", " + ink + ")")
+        info = info.replace(", color)", ", " + ink + ")")
     loop = "\tfor i in _ids.size():\n"
     if any(body.count(anchor) != 1 for anchor in (title, info, loop)) or "GameData.STAGES[id]" not in body:
         raise ValueError("Audited selector row anchors changed")
@@ -319,7 +324,7 @@ def transform_selector(source):
 		else:
 			draw_string(_font_bold, Vector2(10, y + 10), stage_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, color)
 '''
-    body = body.replace(info, addition + info, 1)
+    body = body.replace(info, addition.replace(", color)", ", " + ink + ")") + info, 1)
     anchor = "\tvar sel: Dictionary = GameData.STAGES[_ids[selected]]\n"
     body = replace_once(body, anchor, '\tset_meta("svv_friend_grid_counters", svv_friend_grid_counters)\n' + anchor)
     return source[:header.end()] + body + source[stop:]

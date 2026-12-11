@@ -132,6 +132,53 @@ def offline_party_bootstrap() -> str:
         '\t_build_scene()',
     ])
 
+def preserve_plaintext_run(text: str) -> str:
+    """Retain the old offline session bytes before the sealed writer takes over."""
+    replacements = {
+        '\tvar ef: = FileAccess.open_encrypted_with_pass(path(), FileAccess.READ, Save.SAVE_KEY)':
+            '\tvar ef: FileAccess = null\n\tif _svv_run_is_sealed():\n'
+            '\t\tef = FileAccess.open_encrypted_with_pass(path(), FileAccess.READ, Save.SAVE_KEY)\n'
+            '\t\tif ef == null:\n\t\t\treturn {}',
+        'static func _write(d: Dictionary) -> bool:\n':
+            'static func _write(d: Dictionary) -> bool:\n\tif not _svv_preserve_old_run():\n\t\treturn false\n',
+        'static func clear() -> void :\n':
+            'static func clear() -> void :\n\tif not _svv_preserve_old_run():\n\t\treturn\n',
+    }
+    for old, new in replacements.items():
+        if text.count(old) != 1:
+            raise ValueError('Modern suspended-run writer/reader contract changed')
+        text = text.replace(old, new, 1)
+    return text.rstrip() + '''
+
+
+static func _svv_run_is_sealed() -> bool:
+	var current := FileAccess.open(path(), FileAccess.READ)
+	return current != null and current.get_length() >= 4 and current.get_32() == 0x43454447
+
+
+static func _svv_preserve_old_run() -> bool:
+	if not FileAccess.file_exists(path()) or _svv_run_is_sealed():
+		return true
+	var bytes := FileAccess.get_file_as_bytes(path())
+	if bytes.is_empty():
+		return false
+	var hash := HashingContext.new()
+	hash.start(HashingContext.HASH_SHA256)
+	hash.update(bytes)
+	var checksum := hash.finish().hex_encode()
+	var archive := path() + ".legacy-" + checksum
+	if FileAccess.file_exists(archive):
+		return FileAccess.get_file_as_bytes(archive) == bytes
+	var pending := archive + ".tmp"
+	var target := FileAccess.open(pending, FileAccess.WRITE)
+	if target == null:
+		return false
+	target.store_buffer(bytes)
+	target.close()
+	return FileAccess.get_file_as_bytes(pending) == bytes and DirAccess.rename_absolute(pending, archive) == OK
+'''
+
+
 def patch_party_run_save(text: str) -> str:
     """Extend existing per-hero snapshots to an offline AI party."""
     if '"offline_party"' in text:
@@ -179,10 +226,18 @@ def patch_party_run_save(text: str) -> str:
     if "or w.is_coop():" not in text:
         raise ValueError("Run-save co-op guard changed")
     text = text.replace('or w.is_coop():', 'or w.net.mode != "":', 1)
-    anchor = "\tvar tmp: = path() + \".tmp\""
-    if anchor not in text:
-        raise ValueError("Run-save write anchor changed")
-    text = text.replace(anchor, '\n'.join([
+    save_header = re.search(r'(?m)^static func save\(w:\s*World\)\s*->\s*(?:void|bool)\s*:\n', text)
+    if save_header is None:
+        raise ValueError("Run-save world snapshot entry changed")
+    following = re.search(r'(?m)^static func ', text[save_header.end():])
+    save_end = save_header.end() + following.start() if following else len(text)
+    save_body = text[save_header.end():save_end]
+    # 0.3.6.1 moved the atomic file writer into _write(d). The party belongs
+    # in save(w), where the real World exists, not in that reusable writer.
+    anchor = '\treturn _write(d)' if '\treturn _write(d)' in save_body else '\tvar tmp: = path() + ".tmp"'
+    if save_body.count(anchor) != 1 or 'hero_snapshot(w)' not in save_body:
+        raise ValueError("Run-save world snapshot persistence contract changed")
+    save_body = save_body.replace(anchor, '\n'.join([
         '\tvar offline_party: Array = []',
         '\tfor offline_hero in w.heroes:',
         '\t\tif offline_hero == w.player:',
@@ -195,6 +250,9 @@ def patch_party_run_save(text: str) -> str:
         '\td["offline_party"] = offline_party',
         anchor,
     ]), 1)
+    text = text[:save_header.end()] + save_body + text[save_end:]
+    if anchor == '\treturn _write(d)':
+        text = preserve_plaintext_run(text)
     anchor = '\tw.start_run(str(d["class"]))'
     if anchor not in text:
         raise ValueError("Resume start anchor changed")

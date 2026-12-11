@@ -698,14 +698,15 @@ class OriginalLocalization(unittest.TestCase):
         self.assertNotIn("thẻ Vĩnh cửu dùng trong hệ khảm", assistant)
         self.assertNotIn("Tháp Vô Tận và tái sinh", assistant)
 
-    def test_mobile_web_readable_hud_fonts(self):
+    def test_mobile_readable_hud_fonts(self):
         """1.5x text on mobile only: preserve PC controls and world sprites."""
         script = (MODULE_PATH.parents[1] / "original-addons" /
                   "web_mobile_performance.gd").read_text(encoding="utf-8")
         self.assertIn('if not OS.has_feature("web"):', script)
         self.assertIn('if detected != true:', script)
         self.assertIn("const TEXT_SCALE := 1.5", script)
-        self.assertIn("var _ui_refresh_queued: bool", script)
+        self.assertIn("var _pending_controls: Array[WeakRef]", script)
+        self.assertIn("if MouseWalk.touch():", script)
         self.assertIn('node_added.connect(_on_ui_node_added)', script)
         self.assertIn('func _refresh_ui_text()', script)
         self.assertIn('func _is_world_space_control(control: Control)', script)

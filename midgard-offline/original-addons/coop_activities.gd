@@ -142,7 +142,7 @@ func _charge_entry(w: World) -> bool:
 # Called exclusively by the patched native _collect -> use_branch call.
 # Keep the original branch summon. Credit a ticket only for host/local NPC
 # collections in a genuine adventure; never from drop generation or kills.
-func credit_bloody_branch_pickup(w: World, pickup: Variant, branch_kind: String, by: Player) -> bool:
+func credit_bloody_branch_pickup(w: World, pickup: Variant, branch_kind: String, by: Player, amount: int = 1) -> bool:
 	if not is_instance_valid(w):
 		return false
 	var collector: bool = by == w.player and is_instance_valid(w.player)
@@ -157,7 +157,7 @@ func credit_bloody_branch_pickup(w: World, pickup: Variant, branch_kind: String,
 		_branch_world_id = w.get_instance_id()
 	if not _branch_pickups.available(pickup):
 		return false
-	if not Entry.commit(Save, "", "", true):
+	if not Entry.commit(Save, "", "", true, amount):
 		_say("Bloody Branch đã kích hoạt hiệu ứng gốc, nhưng chưa lưu được lượt săn boss.")
 		return false
 	_branch_pickups.remember(pickup)

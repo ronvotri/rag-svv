@@ -153,6 +153,7 @@ class RunSaveVersionCompatibility(unittest.TestCase):
             "static func save(w: World) -> void:",
             "\tif w.is_dead() or w.is_coop():",
             "\t\treturn",
+            "\tvar d: = hero_snapshot(w)",
             '\tvar tmp: = path() + ".tmp"',
             "",
             "static func resume(w: World, d: Dictionary) -> void:",

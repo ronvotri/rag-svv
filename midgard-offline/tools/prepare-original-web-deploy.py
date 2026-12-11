@@ -17,6 +17,11 @@ from pathlib import Path
 
 PAGES_FILE_LIMIT = 25 * 1024 * 1024
 PART_BYTES = 16 * 1024 * 1024
+# Scan for content anchors in C via the byte regex engine. The four prefixes
+# yield a hit about every 4 MiB for compressed assets. The lower bound avoids
+# tiny requests for clustered anchors and the upper bound fits Pages Free.
+PCK_ANCHOR = re.compile(rb"[\x53\xab\xc7\xed]\x96\xad")
+PCK_MIN_PART = 2 * 1024 * 1024
 MAX_FREE_FILES = 20_000
 PROJECT_NAME = "rag-svv-web"
 BUILD_NAME = "MidgardSVV-Original-Offline-Web-TEST"
@@ -75,27 +80,33 @@ def _split(source: Path, public: Path, version: str, part_bytes: int) -> dict:
     name = source.name
     full_hash = hashlib.sha256()
     pieces = []
+    content_boundaries = source.suffix == ".pck" and part_bytes > 2 * PCK_MIN_PART
     with source.open("rb") as reader:
-        index = 0
         while True:
             payload = reader.read(part_bytes)
             if not payload:
                 break
+            if content_boundaries:
+                boundary = PCK_ANCHOR.search(payload, PCK_MIN_PART)
+                if boundary is not None:
+                    cut = boundary.end()
+                    reader.seek(cut - len(payload), 1)
+                    payload = payload[:cut]
             full_hash.update(payload)
-            # Content-addressed chunk URLs survive code-only updates. If a
-            # 16 MiB piece does not change, browser/cache need not download
-            # it again when the next version of the game is published.
+            # The digest identifies the bytes, even after the chunk moves.
+            # Keep the same URL grammar for previously installed workers.
             piece_hash = hashlib.sha256(payload).hexdigest()
-            relative = f"parts/{piece_hash}/{name}/{index:04d}.bin"
+            ordinal = 0 if content_boundaries else len(pieces)
+            relative = f"parts/{piece_hash}/{name}/{ordinal:04d}.bin"
             destination = public / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(payload)
+            if not destination.exists():
+                destination.write_bytes(payload)
             pieces.append({
                 "path": relative,
                 "size": len(payload),
                 "sha256": piece_hash,
             })
-            index += 1
     if not pieces or sum(x["size"] for x in pieces) != source.stat().st_size:
         raise ValueError("Split size mismatch: " + name)
     return {
@@ -128,8 +139,9 @@ def verify_public_manifest(public: Path, manifest: dict) -> None:
     for name, asset in manifest["large_assets"].items():
         for part in asset["parts"]:
             relative = part["path"]
-            if relative in expected_files or not re.fullmatch(r"parts/[a-f0-9]{64}/[A-Za-z0-9_.-]+/[0-9]{4,}\.bin", relative):
-                raise ValueError("Unexpected or duplicate split asset path")
+            expected_prefix = f"parts/{part['sha256']}/{name}/"
+            if not relative.startswith(expected_prefix) or not re.fullmatch(r"parts/[a-f0-9]{64}/[A-Za-z0-9_.-]+/[0-9]{4,}\.bin", relative):
+                raise ValueError("Unexpected split asset path")
             path = public / relative
             if not path.is_file() or path.is_symlink() or path.stat().st_size != part["size"]:
                 raise ValueError("Staged split asset differs from manifest: " + relative)
@@ -170,6 +182,9 @@ def stage(source: Path, output: Path, version: str,
                 "game-entry-guard.js"}
     for file in files:
         name = file.name
+        # Godot may leave a pack staging file after an interrupted export.
+        if re.fullmatch(r".+\.pck\d+\.tmp", name):
+            continue
         if name == PREVIEW_MARKER:
             # Preserve the review/redistribution warning alongside the local
             # package, not in the public game asset map. Staging is NOT approval.

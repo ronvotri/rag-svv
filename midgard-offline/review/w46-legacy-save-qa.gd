@@ -123,10 +123,13 @@ func _run() -> void:
 	if not check(RunSave.exists() and same(RunSave.info(),expected.snapshot),"legacy_run_snapshot_reloaded"):
 		finish()
 		return
-	var gate: Script=load("res://addons/svv_offline/friend_playtest_scope.gd")
-	if not check(gate!=null and gate.call("active")==true,"release_scope_active"):
-		finish()
-		return
+	var modern_upgrade := args.has("--wave49-legacy-upgrade")
+	if not modern_upgrade:
+		var gate: Script=load("res://addons/svv_offline/friend_playtest_scope.gd")
+		if not check(gate!=null and gate.call("active")==true,"release_scope_active"):
+			finish()
+			return
+	var old_bytes := FileAccess.get_file_as_bytes(RunSave.path()) if modern_upgrade else PackedByteArray()
 	var w := await native_world()
 	if not check(RunSave.resume(w),"legacy_native_resume"):
 		finish()
@@ -135,6 +138,18 @@ func _run() -> void:
 	get_tree().paused=false
 	w.autopilot=false
 	if not check(await ready(w),"legacy_resume_party_ready"):
+		finish()
+		return
+	if modern_upgrade:
+		check(w.player.class_id == "mage" and w.heroes.map(func(hero): return str(hero.class_id)) == ["mage", "acolyte", "swordsman", "archer"], "modern_upgrade_restored_legacy_party")
+		check(same(stable(), expected.profile), "modern_upgrade_profile_preserved")
+		check(RunSave.save(w), "modern_upgrade_snapshot_saved")
+		var digest := HashingContext.new()
+		digest.start(HashingContext.HASH_SHA256)
+		digest.update(old_bytes)
+		var legacy_path := RunSave.path() + ".legacy-" + digest.finish().hex_encode()
+		check(not old_bytes.is_empty() and FileAccess.get_file_as_bytes(legacy_path) == old_bytes, "plaintext_snapshot_archived_byte_for_byte")
+		check(FileAccess.get_file_as_bytes(RunSave.path()).slice(0, 4) == PackedByteArray([71, 68, 69, 67]), "modern_snapshot_encrypted")
 		finish()
 		return
 	await wait(0.5)

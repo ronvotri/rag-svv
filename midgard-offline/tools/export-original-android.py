@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from android_update_identity import verify_save, verify_key, audit_apk
 
@@ -33,8 +34,12 @@ def main() -> None:
     args = parser.parse_args()
     godot = args.godot.resolve(strict=True)
     project = args.project.resolve(strict=True)
-    java_home = args.java_home.resolve(strict=True)
-    sdk = args.android_sdk.resolve(strict=True)
+    # Keep a caller's ASCII junction path on Windows. Some Android export
+    # subprocesses cannot reopen the resolved Unicode toolchain path.
+    java_home = args.java_home.absolute()
+    sdk = args.android_sdk.absolute()
+    if not java_home.is_dir() or not sdk.is_dir():
+        parser.error('Java and Android SDK toolchain directories must exist')
     keystore = args.debug_keystore.resolve(strict=True)
     output = (args.output or project.parent / 'original-builds' / 'android' / 'MidgardSVVOffline-DEBUG-TEST.apk').resolve()
     if not (project / 'project.godot').is_file():
@@ -125,6 +130,8 @@ def main() -> None:
             presets.write_text(original_presets, encoding='utf-8')
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
     output.with_suffix('.apk.sha256').write_text(digest + '  ' + output.name + '\n', encoding='utf-8')
+    # Preserve successful exports when redirected Windows stdout uses a legacy code page.
+    sys.stdout.reconfigure(errors="backslashreplace")
     print(f'Original-based private Android test APK: {output}')
     print(f'SHA256: {digest}')
     print('APK signed with the retained identity; physical-device and save-upgrade acceptance remain required.')

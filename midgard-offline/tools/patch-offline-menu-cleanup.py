@@ -38,6 +38,28 @@ def remove_donation_rows(source: str) -> str:
     return "".join(result)
 
 
+def schedule_prontera_theme(source: str) -> str:
+    marker = "# SVV 2026 Prontera seasonal cutoff"
+    if marker in source:
+        return source
+    # Use Vietnam civil time consistently on Web, Windows and Android,
+    # without depending on the machine time zone or an online clock.
+    want = re.compile(r"(?m)^\tif want and RoAssets\.map_exists\(XMAS_MAP\):$")
+    replacement = (
+        "\t" + marker + "\n"
+        "\tif want and _svv_prontera_christmas_before_cutoff() and RoAssets.map_exists(XMAS_MAP):"
+    )
+    source, count = want.subn(lambda _: replacement, source, count=1)
+    if count != 1:
+        raise ValueError("Native seasonal Prontera map selection changed")
+    return source.rstrip() + (
+        '\n\nstatic func _svv_prontera_christmas_before_cutoff(unix_seconds: float = -1.0) -> bool:\n'
+        '\tvar now := Time.get_unix_time_from_system() if unix_seconds < 0.0 else unix_seconds\n'
+        '\t# 2026-12-31 00:00:00 UTC+07 = 2026-12-30 17:00:00 UTC.\n'
+        '\treturn now < 1798650000\n'
+    )
+
+
 def apply(project: Path):
     project = project.resolve(strict=True)
     if not project.is_relative_to(ROOT / "work"):
@@ -50,7 +72,20 @@ def apply(project: Path):
         if match is None:
             raise ValueError("Prontera menu contract changed")
         block = match.group()
-        for title in ("Canales", "Reportar un problema"):
+        modern_columns = '\tvar left: = []\n\tvar right: = []\n' in block
+        if modern_columns:
+            # 0.3.6.1 separates the same native rows into two arrays. Keep
+            # every new gameplay row (Einherjar/hero swap) in a packed grid.
+            block = block.replace('\tvar left: = []\n\tvar right: = []\n', '\tvar opts: = []\n', 1)
+            interleave = ('\tvar opts: = []\n\tfor i in maxi(left.size(), right.size()):\n'
+                          '\t\topts.append(left[i] if i < left.size() else null)\n'
+                          '\t\topts.append(right[i] if i < right.size() else null)\n')
+            feedback = '\tfooter.add_child(_ro_button(tr("Reportar un problema") + "  ·  F8", func(): show_feedback(shot)))\n'
+            if block.count(interleave) != 1 or block.count(feedback) != 1:
+                raise ValueError("Modern town columns/footer contract changed")
+            block = block.replace(interleave, '', 1).replace(feedback, '', 1)
+            block = block.replace('\tleft.append(', '\topts.append(').replace('\tright.append(', '\topts.append(')
+        for title in (("Canales",) if modern_columns else ("Canales", "Reportar un problema")):
             pattern = r'\topts\.append\(\[[^\n]*tr\("' + re.escape(title) + r'"\)[^\n]*\n.*?\]\)\n'
             block, count = re.subn(pattern, "", block, count=1, flags=re.S)
             if count != 1:
@@ -110,4 +145,4 @@ def apply(project: Path):
     source = source.replace('Guía, personaje, canales, amigos, opciones y salir', 'Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát')
     source = source.replace('Guía, personaje, amigos, opciones y salir', 'Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát')
     source = source.replace('"Se busca"', '"Đang tuyển"')
-    town.write_text(source, encoding="utf-8", newline="\n")
+    town.write_text(schedule_prontera_theme(source), encoding="utf-8", newline="\n")

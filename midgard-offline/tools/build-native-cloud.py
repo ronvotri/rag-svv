@@ -67,6 +67,8 @@ def build(target):
     load('prepare-local-gameplay').prepare(Namespace(pck=pck, recovered=work / 'recovered',
         output=project, godot=args.godot, gdre=args.gdre, fonts=args.fonts, cache_project=None))
     release = json.loads((ROOT / 'config/client-updates.json').read_text())
+    if release['version'].split('-', 1)[0] != metadata['version']:
+        raise ValueError('Release version does not match the pinned native input; use the local candidate path for 0.3.6.1')
     preparer = load('prepare-original-offline')
     config = project / 'project.godot'
     config.write_text(preparer.set_setting(config.read_text(encoding='utf8'), 'application',

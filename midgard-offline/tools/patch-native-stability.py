@@ -40,6 +40,16 @@ def snapshots(source: str) -> str:
 
 
 def rail_timer(source: str) -> str:
+    native_town_name = RAIL_TIMER.replace('tr("Prontera")', 'Town.here_name()')
+    weak_town_name = WEAK_RAIL_TIMER.replace('tr("Prontera")', 'Town.here_name()')
+    if weak_town_name in source:
+        if source.count(weak_town_name) != 1 or native_town_name in source:
+            raise ValueError("Partial dynamic-town rail timer lifetime patch")
+        return source
+    if native_town_name in source:
+        if source.count(native_town_name) != 1:
+            raise ValueError("Dynamic-town confirmation timer drift")
+        return source.replace(native_town_name, weak_town_name, 1)
     if WEAK_RAIL_TIMER in source:
         if source.count(WEAK_RAIL_TIMER) != 1 or RAIL_TIMER in source:
             raise ValueError("Partial native rail timer lifetime patch")
