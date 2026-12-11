@@ -32,7 +32,7 @@ def call(*args, **kwargs):
 
 
 def api(path):
-    return json.loads(call("api", path, capture_output=True, text=True).stdout)
+    return json.loads(call("api", path, capture_output=True, text=True, encoding="utf-8").stdout)
 
 
 def context():
@@ -46,7 +46,7 @@ def context():
 
 
 def releases():
-    raw = call("api", "--paginate", "--slurp", f"repos/{REPO}/releases?per_page=100", capture_output=True, text=True).stdout
+    raw = call("api", "--paginate", "--slurp", f"repos/{REPO}/releases?per_page=100", capture_output=True, text=True, encoding="utf-8").stdout
     return [r for page in json.loads(raw) for r in page]
 
 
@@ -70,7 +70,7 @@ def verify_no_final_tag(tag):
 
 
 def call_or_missing(path):
-    proc = subprocess.run(["gh", "api", path], capture_output=True, text=True)
+    proc = subprocess.run(["gh", "api", path], capture_output=True, text=True, encoding="utf-8")
     if proc.returncode == 0:
         return json.loads(proc.stdout)
     if "(HTTP 404)" in proc.stderr:
@@ -92,7 +92,7 @@ def ensure():
                    "make_latest":"false","name":"PRIVATE QA - W49 243011 - DO NOT PUBLISH "+sha[:12],
                    "body":"Unverified staging draft for authenticated build transfer. Do not publish. No stable feed or public Web deployment."}
         created = subprocess.run(["gh","api","--method","POST",f"repos/{REPO}/releases","--input","-"],
-            input=json.dumps(payload),text=True,capture_output=True,check=True)
+            input=json.dumps(payload),text=True, encoding="utf-8",capture_output=True,check=True)
         row = json.loads(created.stdout)
         if row["tag_name"] != stage:
             raise ValueError("Created draft tag differs")
@@ -208,7 +208,7 @@ def finalize(folder):
     body = (ROOT / "docs/W49_DRAFT_RELEASE_NOTES.md").read_text(encoding="utf-8")
     body += "\n\nExact source: " + sha + "\nActions run: " + os.environ.get("GITHUB_RUN_ID","") + "\nDo not publish until owner acceptance. Stable remains disabled."
     data = json.dumps({"tag_name":final,"target_commitish":sha,"name":"Votri Valley 0.3.6.1-vv49-beta1 - PRIVATE REVIEW","body":body,"draft":True,"prerelease":True,"make_latest":"false"})
-    result = subprocess.run(["gh","api","--method","PATCH",f"repos/{REPO}/releases/{row['id']}","--input","-"],input=data,text=True,capture_output=True,check=True)
+    result = subprocess.run(["gh","api","--method","PATCH",f"repos/{REPO}/releases/{row['id']}","--input","-"],input=data,text=True, encoding="utf-8",capture_output=True,check=True)
     updated = json.loads(result.stdout)
     assert_draft(updated,sha)
     if updated["tag_name"] != final:
