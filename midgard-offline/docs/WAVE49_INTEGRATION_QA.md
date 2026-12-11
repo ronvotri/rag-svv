@@ -16,6 +16,10 @@
 - Rương Tha Hóa đã chạy thử trên client Godot, gồm chọn Hel/Valhalla và đối chiếu thưởng với nghiệp lực, điều khiển bàn phím/tay cầm mô phỏng/chuột/cảm ứng, và hai mô tả nội tại trong màn nâng kỹ năng.
 - Web build riêng đã mở đến Chọn nhân vật trong Edge mobile mô phỏng. Xoay ngang bỏ chặn đúng cách. Cache hoàn tất, mở lại khi chặn mạng vẫn vào Chọn nhân vật. Đo tại máy QA: khởi động 31,5 giây lần đầu và 24,9 giây khi mở offline. Số đo chỉ đại diện phiên thử loopback này.
 
+## Gói thử riêng
+
+Web đã stage thành thư mục Pages cục bộ. Windows đã đóng gói ZIP với launcher, PCK và thư viện WebRTC, xác minh ZIP, ký manifest và thấy tín hiệu khởi động từ chính game sau khi launcher mở. APK đã ký kèm manifest cục bộ. Các đầu ra nằm trong work/w49-integrated-builds trên ổ dự án E; GitHub chỉ lưu mã nguồn và checkpoint.
+
 ## Điều kiện phát hành
 
 Phiên QA này tách khỏi Web công khai và GitHub Releases. Các feed stable releases/latest/download/updates-windows.json và releases/latest/download/updates-android.json trả HTTP 404 lúc kiểm tra. Bản 243010 đang là pre-release. Sau khi chủ dự án duyệt và thiết bị thật đạt QA, xác minh sequence phát hành, chốt một bộ build, rồi kiểm HTTP 200, manifest ký, hash, tải thực, cập nhật tại chỗ và mở lại save trước khi báo cộng đồng.
