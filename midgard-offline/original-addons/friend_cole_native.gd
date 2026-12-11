@@ -55,7 +55,7 @@ func _ready() -> void:
 		choice.hide()
 		choices[token] = choice
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 func _scheduler_scope() -> bool:
@@ -103,6 +103,7 @@ func _fail(message: String) -> bool:
 	_hide_choices()
 	action.hide()
 	prompt.text = "Cole: Hợp đồng kết thúc. Các hợp đồng đã xác nhận vẫn được lưu."
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -384,7 +385,7 @@ func interact() -> void:
 					_clear_target()
 					_hide_choices()
 					action.hide()
-					prompt.text = "Cole: Hợp đồng ngon lành! Lần tới đi săn tiếp nhé. ♥ 2/10"
+					prompt.text = "Cole: Hợp đồng ngon lành! Lần tới đi săn tiếp nhé. 2/10 tim"
 					SVVUIAccess.expire_friend_completion(panel)
 
 func _spawn_guest(hero_record: Dictionary) -> bool:

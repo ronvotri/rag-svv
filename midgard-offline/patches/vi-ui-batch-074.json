@@ -1,14 +1,3 @@
 {
-  "Corrupt Chest": "Rương Tha Hóa",
-  "Recognized Spell": "Thấu Hiểu Phép Thuật",
-  "Mystical Amplification": "Khuếch Đại Ma Thuật",
-  "Valkyrie's Feather": "Lông Vũ Valkyrie",
-  "Wizard passive: most of your recharge speed stops shortening cooldowns and becomes skill damage. With lots of recharge (Archmage, Freya) it hits much harder; with little, SP Recovery is better.": "Nội tại Pháp sư: phần lớn tốc độ hồi chiêu không còn rút ngắn thời gian chờ mà chuyển thành sát thương kỹ năng. Khi có nhiều tốc độ hồi chiêu (Archmage, Freya), sát thương tăng mạnh; nếu có ít, nên chọn Hồi Phục SP.",
-  "Passive: your area bonus can't pass +200%, but the compressed magic multiplies your spells' damage, and every 1% of area over the cap is +1% skill damage.": "Nội tại: mức tăng phạm vi bị giới hạn ở +200%, nhưng ma lực nén sẽ nhân sát thương phép. Mỗi 1% phạm vi vượt giới hạn cho thêm +1% sát thương kỹ năng.",
-  "Poise: breaks": "Có thể phá Poise",
-  "Poise: infinite": "Poise không giới hạn",
-  "Priority": "Ưu tiên",
-  "Banishes": "Đã loại",
-  "Load build": "Nạp bộ trang bị",
-  "The damage meter (right) measures your damage per second from the first hit; «Remove dummies» stops it.": "Bảng bên phải đo sát thương mỗi giây từ đòn đầu tiên. Chọn «Xóa hình nộm» để dừng."
+  "You provoke every monster around, MVPs and Satan Morroc included: they chase you, aim their mechanics at you and take more damage from everyone (it grows like your buffs); you gain a little defense meanwhile. It deals no damage: the pacts don't count it as an attack skill.": "Khiêu khích mọi quái xung quanh, kể cả MVP và Satan Morroc: chúng đuổi theo bạn, nhắm các cơ chế tấn công vào bạn và chịu thêm sát thương từ mọi người (mức tăng tỉ lệ theo các buff của bạn). Bạn được tăng nhẹ phòng thủ trong thời gian đó. Không gây sát thương; khế ước không tính đây là kỹ năng tấn công."
 }

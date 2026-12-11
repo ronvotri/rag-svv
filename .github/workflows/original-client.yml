@@ -9,7 +9,7 @@ on:
         options: [windows, web, android]
   push:
     # Web staging and Wave 45 QA branches run dedicated workflows.
-    branches-ignore: [fix/corrupt-input-vi-20261211, upgrade/upstream-0.2.7-web, release/ragnarok-web, feature/offline-cards-unique-npc-wave34, feature/unified-destinations-wave35, feature/wave35-native-upstream-0213, feature/offline-wifi-coop, feature/ui-polish-wave36, feature/web-browser-acceptance-wave36, feature/localization-0213-wave37, feature/town-ui-final-wave37, feature/coop-ui-wave38, feature/quick-party-wave39, feature/boss-cards-wave40, feature/activity-progression-wave40, feature/activity-entry-wave41, feature/activity-balance-wave42, feature/wave45-map-friend-encounters, feature/wave46-friendship-bonds, 'qa/wave45-*']
+    branches-ignore: [integration/w49-ui-community, fix/corrupt-input-vi-20261211, upgrade/upstream-0.2.7-web, release/ragnarok-web, feature/offline-cards-unique-npc-wave34, feature/unified-destinations-wave35, feature/wave35-native-upstream-0213, feature/offline-wifi-coop, feature/ui-polish-wave36, feature/web-browser-acceptance-wave36, feature/localization-0213-wave37, feature/town-ui-final-wave37, feature/coop-ui-wave38, feature/quick-party-wave39, feature/boss-cards-wave40, feature/activity-progression-wave40, feature/activity-entry-wave41, feature/activity-balance-wave42, feature/wave45-map-friend-encounters, feature/wave46-friendship-bonds, 'qa/wave45-*']
     paths:
       - 'midgard-offline/original-addons/**'
       - 'midgard-offline/patches/**'
