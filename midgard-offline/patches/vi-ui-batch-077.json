@@ -77,5 +77,16 @@
   "Builds": "Bộ trang bị",
   "+6% movement speed, +4% dodge.": "+6% tốc độ di chuyển, +4% né tránh.",
   "Each class's Rebirths: bonuses for your whole account": "Tái Sinh từng nghề để tăng chỉ số chung.",
-  "What your starting gear, cards, dishes, pet and pacts add": "Chỉ số từ trang bị, thẻ, món ăn, pet và khế ước."
+  "What your starting gear, cards, dishes, pet and pacts add": "Chỉ số từ trang bị, thẻ, món ăn, pet và khế ước.",
+  "+60% chance of a double hit on melee and firearm basic attacks. It adds up with Double Attack and Chain Action (past 100%, triple hits) and, like theirs, every extra hit triggers procs.": "+60% tỉ lệ đánh đôi khi đánh thường cận chiến hoặc bắn súng. Cộng dồn với Double Attack và Chain Action. Vượt 100% sẽ đánh ba lần. Mỗi đòn thêm đều có thể kích hoạt hiệu ứng.",
+  "Arsenal": "Vũ khí",
+  "Position": "Vị trí",
+  "Poise": "Chống choáng",
+  "All slots": "Mọi ô",
+  "Chips": "Chip",
+  "Only my class": "Theo nghề",
+  "Mark mode": "Chế độ đánh dấu",
+  "Saves it all: gear, cards, table, pet, pacts, prayers, Plagiarism, banishes and priority": "Lưu trang bị, thẻ, món ăn, thú cưng, khế ước, lời cầu nguyện, kỹ năng sao chép và thứ tự ưu tiên.",
+  "NONE SAVED YET": "Chưa lưu bộ nào",
+  "Saved builds  %d / %d": "Bộ đã lưu %d / %d"
 }

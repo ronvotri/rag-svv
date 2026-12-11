@@ -86,6 +86,75 @@ func _check_general_town() -> void:
 	check(panel.scroll_vertical > 0 and menus.mode() == "town_menu", "town menu scroll does not select")
 	menus.close()
 
+func _check_hub_pages() -> void:
+	var menus = world.menus
+	var root: Control = menus._root
+	var entries: Array = [
+		["HeroSheetTouchScroll", func(): menus.show_hero_sheet("swordsman")],
+		["BuildManagerTouchScroll", func(): menus.show_build_manager("swordsman")],
+		["LoadoutTouchScroll", func(): menus.show_loadout("swordsman")],
+		["ProfileTouchScroll", func(): menus.show_char_make("swordsman")],
+		["GrayPactsTouchScroll", func(): menus.show_pacts("swordsman")],
+	]
+	for entry in entries:
+		entry[1].call()
+		await wait_ui()
+		var page := root.find_child(entry[0], true, false) as ScrollContainer
+		check(page != null and in_view(page) and page.get_global_transform().get_scale().x >= 0.90,
+			str(entry[0]) + " is readable without shrinking the desktop layout")
+		if page != null:
+			print("MOBILE_PROGRESSION hub ", entry[0], " rect=", page.get_global_rect(), " scale=", page.get_global_transform().get_scale())
+		if page != null and entry[0] == "GrayPactsTouchScroll":
+			var copy := text_on(page)
+			check(menus._cutin_art == null and copy.contains("Cộng dồn với Double Attack"),
+				"Gray uses a light inline portrait and translated pact copy")
+		await shot(str(entry[0]))
+		menus.close()
+		await get_tree().process_frame
+
+	for npc_entry in [["Kafra", func(): menus.show_kafra()], ["Valkyrie", func(): menus.show_valkyrie_talk()]]:
+		npc_entry[1].call()
+		await wait_ui()
+		check(is_instance_valid(menus._ro_window_root) and in_view(menus._ro_window_root)
+			and menus._cutin_art == null, str(npc_entry[0]) + " fits in mobile view without a large side portrait")
+		await shot("npc-" + str(npc_entry[0]))
+		menus.close()
+		await get_tree().process_frame
+
+func _check_controller_overlay() -> void:
+	var touch_pad := world.mouse_walk
+	var move_pos := touch_pad.stick_center()
+	touch_pad._svv_sync_joypads([])
+	check(touch_pad._svv_sticks_available() and touch_pad._grabs_stick(move_pos), "touch sticks available without a controller")
+	touch_pad._stick = true
+	touch_pad._move_finger = 0
+	touch_pad._cam_finger = 1
+	touch_pad._svv_sync_joypads([4, 5])
+	check(not touch_pad._svv_sticks_available() and not touch_pad._grabs_stick(move_pos)
+		and not touch_pad._cam_stick_on() and not touch_pad._stick
+		and touch_pad._move_finger == -1 and touch_pad._cam_finger == -1,
+		"connecting controllers hides both sticks and releases active touches")
+	await wait_ui()
+	await shot("battle-controller-landscape")
+	touch_pad._svv_sync_joypads([5])
+	check(not touch_pad._svv_sticks_available(), "one remaining controller keeps both sticks hidden")
+	touch_pad._svv_on_joypad_connection_changed(5, false)
+	check(touch_pad._svv_sticks_available() and touch_pad._grabs_stick(move_pos), "disconnect restores the touch sticks")
+
+func _check_desktop_hud() -> void:
+	check(not MouseWalk.touch() and world.mouse_walk._pad == null, "PC uses desktop input and no touch overlay")
+	get_window().size = Vector2i(1100, 620)
+	world.start_run("mage")
+	await wait_ui()
+	var hud = world.hud
+	check(hud._basic.size == Vector2(280, 120) and hud._basic._button_rect(1).size == Vector2(64, 20),
+		"PC keeps the original info plate and icon hitboxes")
+	check(hud._time_window.visible and hud._root.find_child("PauseTouch", true, false) == null,
+		"PC keeps the visible minimap and native pause button")
+	await shot("desktop-hud")
+	print("DESKTOP_HUD COMPLETE errors=", failures)
+	get_tree().quit(0 if failures == 0 else 1)
+
 func _check_general_battle() -> void:
 	var menus = world.menus
 	menus.close()
@@ -115,13 +184,14 @@ func _check_general_battle() -> void:
 	check(coverage < 0.18, "default combat overlay leaves over 82 percent of the screen clear")
 	check(world.mouse_walk._svv_visible_stick_radius() < MouseWalk.stick_r() and MouseWalk.stick_grab() > MouseWalk.stick_r(), "joystick visual rings are smaller than the active touch zones")
 	await shot("battle-hud-landscape-compact")
+	await _check_controller_overlay()
 	await tap(map_button)
 	await wait_ui()
 	check(map_panel.visible and in_view(map_panel), "tap opens the map within the display")
 	await shot("battle-map-open-landscape-compact")
 	await tap(map_button)
 	await wait_ui()
-	check(not map_panel.visible, "tap closes the map again")
+	check(not world.hud._svv_map_open, "tap closes the map again")
 	await tap(pause_button)
 	await wait_ui()
 	var panel := menus._root.find_child("PauseTouchScroll", true, false) as ScrollContainer
@@ -230,6 +300,9 @@ func _run() -> void:
 	get_tree().root.add_child(world)
 	await wait_ui()
 	Lang.set_language("vi")
+	if OS.get_cmdline_user_args().has("--desktop-hud-qa"):
+		await _check_desktop_hud()
+		return
 	world.enter_town("super_novice")
 	await wait_ui()
 	world.menus.close()
@@ -296,6 +369,7 @@ func _run() -> void:
 		await shot("wings-owned-landscape-compact")
 	check(SVVWebMobilePerformance._target_text_size(12, false) == 16, "general mobile font has a 16px floor")
 	await _check_general_town()
+	await _check_hub_pages()
 	await _check_cards_and_skills()
 	await _check_general_battle()
 	print("MOBILE_PROGRESSION COMPLETE errors=", failures)

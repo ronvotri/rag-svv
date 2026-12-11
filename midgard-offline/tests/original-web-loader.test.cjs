@@ -222,6 +222,7 @@ test('mobile fullscreen requests landscape and supports manual rotation fallback
   };
   const win = {
     innerWidth: 390, innerHeight: 830, handlers: {},
+    navigator: { userAgent: 'Android Mobile', platform: 'Linux', maxTouchPoints: 5 },
     matchMedia() { return { matches: coarse }; },
     addEventListener(name, cb) { this.handlers[name] = cb; }
   };
@@ -251,9 +252,10 @@ test('mobile fullscreen requests landscape and supports manual rotation fallback
   assert.equal(button.style.display, 'none', 'fullscreen play has no floating control');
   await button.handlers.click(event);
   assert.deepEqual(calls, ['landscape', 'canvas focus', 'unlock']);
-  win.innerWidth = 390; win.innerHeight = 830; coarse = false;
+  win.innerWidth = 390; win.innerHeight = 830;
+  win.navigator = { userAgent: 'Windows NT', platform: 'Win32', maxTouchPoints: 5 };
   win.handlers.resize();
-  assert.equal(hint.style.display, 'none', 'desktop is not gated by window shape');
+  assert.equal(hint.style.display, 'none', 'a touchscreen PC is not gated by window shape');
   assert.equal(canvas.inert, false);
 });
 

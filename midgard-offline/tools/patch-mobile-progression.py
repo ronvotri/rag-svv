@@ -210,7 +210,7 @@ def patch_wings(text):
 		refresh.call()
 	(go if can else back).grab_focus.call_deferred()'''),
         ('box.custom_minimum_size.x = 400', 'box.custom_minimum_size.x = 0 if touch_ui() else 400'),
-        ('left.add_child(stage)', 'left.add_child(stage)\n\t\tstage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER'),
+        ('left.add_child(stage)', 'left.add_child(stage)\n\t\tif mobile:\n\t\t\tstage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER'),
         ('pill.custom_minimum_size.y = 34', 'pill.custom_minimum_size.y = 44'),
     )
     for old, new in changes:

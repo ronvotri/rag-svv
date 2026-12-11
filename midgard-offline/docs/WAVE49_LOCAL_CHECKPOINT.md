@@ -124,3 +124,22 @@ chọn kỹ năng, mở/đóng bản đồ và trở lại trận sau khi tạm 
 cảnh thử 520×293 logic, các khung đục được đo chiếm khoảng 17% khung
 hình, chưa tính cần ảo trong suốt. Ảnh và log ở
 `work/w49-update/mobile-clear-combat-final-qa/`.
+
+## Menu nhân vật, NPC và tay cầm trên mobile
+
+Chỉ số, Bộ trang bị, Kho đồ và Hồ sơ trên mobile có vùng cuộn và
+nút thao tác riêng. Kho đồ có hai mục Trang bị và Kho đồ. Bộ trang bị
+giữ cuộn ngang cho các bảng rộng để chữ không bị thu quá nhỏ. Menu NPC
+mobile dùng chân dung nhỏ trong hộp thoại. Gray gộp nhóm khế ước vào
+danh sách chọn. Bổ sung bản dịch mô tả và các nhãn còn sót thấy trong ảnh.
+
+Khi Godot báo có tay cầm, mobile ẩn hai cần ảo và xóa thao tác kéo cần
+đang dở. Nút kỹ năng cảm ứng vẫn dùng được. Hai cần hiện lại khi ngắt
+thiết bị cuối cùng. Chỉ điện thoại và máy tính bảng nhận bố cục Web
+mobile. PC có màn cảm ứng vẫn dùng bố cục PC.
+
+`work/w49-update/mobile-hub-acceptance/` có ảnh và nhật ký của Chỉ số,
+Bộ trang bị, Kho đồ, Hồ sơ, Gray, Kafra và Valkyrie. Kiểm tra tay cầm
+dùng danh sách thiết bị mô phỏng trong Godot. Kiểm tra riêng
+`work/w49-update/controller-desktop-qa/` xác nhận HUD PC giữ bảng thông
+tin, hitbox và minimap kiểu cũ.

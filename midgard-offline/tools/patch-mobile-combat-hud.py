@@ -118,12 +118,53 @@ func _draw_stick(c: Vector2, off: Vector2, held: bool) -> void :
 	_pad.draw_circle(c + travel, STICK_KNOB * stick_k() * 0.75, Color(1, 1, 1, 0.65 if held else 0.24))""")
 
 
+def controller_visibility(text):
+    if "func _svv_sync_joypads(" in text:
+        return text
+    for old, new in (
+        ('func _grabs_stick(p: Vector2) -> bool:', '''var _svv_controller_connected := false
+
+func _svv_sync_joypads(pads: Array[int]) -> void:
+	_svv_controller_connected = not pads.is_empty()
+	if _svv_controller_connected:
+		_stick = false
+		_move_finger = -1
+		_cam_finger = -1
+	if is_instance_valid(_pad):
+		_pad.queue_redraw()
+
+func _svv_on_joypad_connection_changed(_device: int, _connected: bool) -> void:
+	_svv_sync_joypads(Input.get_connected_joypads())
+
+func _svv_sticks_available() -> bool:
+	return not _svv_controller_connected
+
+func _grabs_stick(p: Vector2) -> bool:
+	if not _svv_sticks_available():
+		return false'''),
+        ('return _stick_shown() and not _talking() and world.camera_turns()',
+         'return _svv_sticks_available() and _stick_shown() and not _talking() and world.camera_turns()'),
+        ('layer.add_child(_pad)', """layer.add_child(_pad)
+		Input.joy_connection_changed.connect(_svv_on_joypad_connection_changed)
+		_svv_sync_joypads(Input.get_connected_joypads())"""),
+        ('if _stick:\n\t\t_draw_stick', 'if _svv_sticks_available() and _stick:\n\t\t_draw_stick'),
+        ('elif not _talking() and not hidden:', 'elif _svv_sticks_available() and not _talking() and not hidden:'),
+        ('if _move_finger >= 0 and stick_free()', 'if _svv_sticks_available() and _move_finger >= 0 and stick_free()'),
+        ("matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches",
+         r"/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || "
+         r"(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)"),
+    ):
+        text = once(text, old, new)
+    return text
+
+
 def apply(project: Path):
     ui = project / "scripts/ui"
     if not (ui / "einherjar_hall.gd").is_file():
         return
     stick_path = project / "scripts/core/mouse_walk.gd"
-    stick_path.write_text(sticks(stick_path.read_text(encoding="utf8")), encoding="utf8", newline="\n")
+    stick_source = sticks(stick_path.read_text(encoding="utf8"))
+    stick_path.write_text(controller_visibility(stick_source), encoding="utf8", newline="\n")
     for name, transform in (("ro_basic_window", basic), ("hud", hud)):
         path = ui / f"{name}.gd"
         source = path.read_text(encoding="utf8")

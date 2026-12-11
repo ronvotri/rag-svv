@@ -17,7 +17,7 @@ function boot(touch) {
     documentElement:{requestFullscreen(){doc.fullscreenElement=doc.documentElement; events.fullscreenchange();return Promise.resolve();}},
     exitFullscreen(){doc.fullscreenElement=null;events.fullscreenchange();return Promise.resolve();}
   };
-  const win = {matchMedia:()=>({matches:touch}),innerHeight:390,innerWidth:844,addEventListener(k,v){winEvents[k]=v;}};
+  const win = {navigator: {userAgent: touch ? 'Android Mobile' : 'Windows NT', platform: touch ? 'Linux' : 'Win32'}, matchMedia:()=>({matches:touch}),innerHeight:390,innerWidth:844,addEventListener(k,v){winEvents[k]=v;}};
   vm.runInNewContext(script,{window:win,document:doc,screen:{orientation:{addEventListener(){}}},console});
   return {doc,win,events,winEvents,button:elements['svv-fullscreen']};
 }

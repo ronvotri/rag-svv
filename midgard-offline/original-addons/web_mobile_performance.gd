@@ -31,7 +31,7 @@ func _ready() -> void:
 	var detected: Variant = JavaScriptBridge.eval(
 		"Boolean((navigator.userAgentData && navigator.userAgentData.mobile) || " +
 		"/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || " +
-		"(navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) <= 1024))"
+		"(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))"
 	)
 	if detected != true:
 		# Letterbox non-16:9 browser/fullscreen windows instead of cropping

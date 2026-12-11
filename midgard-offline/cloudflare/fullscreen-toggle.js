@@ -36,7 +36,7 @@
     const mobile = () => {
       const ua = window.navigator;
       return !!(ua?.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(ua?.userAgent || '') ||
-        window.matchMedia?.('(pointer: coarse)').matches);
+        (ua?.platform === 'MacIntel' && ua.maxTouchPoints > 1));
     };
     // Preserve the selection-screen right lane. Outside selection, a small
     // touch-only recovery control at the top center avoids the minimap.

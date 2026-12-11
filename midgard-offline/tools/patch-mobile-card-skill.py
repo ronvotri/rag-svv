@@ -181,7 +181,8 @@ func _svv_keep_pick_visible(card: Control, scroll: ScrollContainer) -> void:
 		win.body.add_child(row)'''),
         ('Vector2(138, 185)', 'Vector2(96, 128) if mobile else Vector2(138, 185)'),
         ('info.custom_minimum_size.x = 236', '''info.custom_minimum_size.x = 0 if mobile else 236
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL'''),
+	if mobile:
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL'''),
         ('info.add_child(_ro_text(tr(card.name), 14, Color.BLACK, true))', '''var name_label := _ro_text(tr(card.name), 14, Color.BLACK, true)
 	if mobile:
 		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
