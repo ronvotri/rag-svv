@@ -46,7 +46,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 func _scheduler_scope() -> bool:
@@ -93,6 +93,7 @@ func _fail(message: String) -> bool:
 		npc = null
 	action.hide()
 	prompt.text = "Riku: Tạm dừng ở đây. Những manh mối và cột mốc đã hoàn thành vẫn được lưu."
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -412,7 +413,7 @@ func interact() -> void:
 			guest.set_meta("svv_w45_riku_phase",phase)
 			_clear_sites()
 			action.hide()
-			prompt.text = "Riku: Bảo vật đây rồi! Lần tới lại khám phá cùng nhau nhé. ♥ 2/10"
+			prompt.text = "Riku: Bảo vật đây rồi! Lần tới lại khám phá cùng nhau nhé. 2/10 tim"
 			SVVUIAccess.expire_friend_completion(panel)
 		elif Relic.objective(state) != objective:
 			_build_objective()

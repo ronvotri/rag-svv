@@ -48,7 +48,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 func _scheduler_scope() -> bool:
@@ -93,6 +93,7 @@ func _fail(message: String) -> bool:
 		npc = null
 	action.hide()
 	prompt.text = "Kira: Chuyến này dừng ở đây. Mật thư đã giải mã vẫn được lưu."
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -369,7 +370,7 @@ func interact() -> void:
 					phase = "friend"
 					guest.set_meta("svv_w45_kira_phase", phase)
 					action.hide()
-					prompt.text = "Kira: Tin đã tới tay người cần. Lần sau cứ gọi tôi. ♥ 2/10"
+					prompt.text = "Kira: Tin đã tới tay người cần. Lần sau cứ gọi tôi. 2/10 tim"
 					SVVUIAccess.expire_friend_completion(panel)
 
 func restore_guest(w: World, snapshot: Dictionary) -> bool:

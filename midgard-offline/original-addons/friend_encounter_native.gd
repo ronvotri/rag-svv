@@ -62,7 +62,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 # Do not guess a publisher method signature or spawn into an invalid tile.
@@ -103,6 +103,7 @@ func _fail(reason: String) -> bool:
 	if is_instance_valid(npc):
 		npc.queue_free()
 		npc = null
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func begin(w: World, bonds: Dictionary, serial: int, scheduled: bool = false) -> bool:
@@ -534,7 +535,7 @@ func _turn_in() -> bool:
 		return false
 	phase = "friend"
 	action.hide()
-	prompt.text = "Mira: Cảm ơn bạn! Từ nay chúng ta là bạn nhé. ♥ 2/10"
+	prompt.text = "Mira: Cảm ơn bạn! Từ nay chúng ta là bạn nhé. 2/10 tim"
 	SVVUIAccess.expire_friend_completion(panel)
 	return true
 
@@ -587,7 +588,7 @@ func _quest_tick(delta: float) -> void:
 		prompt.text = "Mira bị hạ gục. Hãy bảo vệ đồng đội!"
 		action.hide()
 		return
-	prompt.text = "Tiếp tế cho Mira — Hạ quái %d/3 · Túi %d/3 · ♥ 1/10" % [Quest.kills(state), Quest.bags(state)]
+	prompt.text = "Tiếp tế cho Mira — Hạ quái %d/3 · Túi %d/3 · 1/10 tim" % [Quest.kills(state), Quest.bags(state)]
 	var nearby := _nearest_bag()
 	if not nearby.is_empty():
 		action.text = "Nhặt túi tiếp tế"

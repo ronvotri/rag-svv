@@ -46,7 +46,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 func _scheduler_scope() -> bool:
@@ -91,6 +91,7 @@ func _fail(message: String) -> bool:
 	_clear_objects()
 	action.hide()
 	prompt.text = "Mino: Chuyến hàng tạm dừng. Hàng đã giao vẫn còn nguyên."
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -372,7 +373,7 @@ func interact() -> void:
 					guest.set_meta("svv_w45_mino_phase",phase)
 					_clear_objects()
 					action.hide()
-					prompt.text = "Mino: Đủ hàng rồi! Lần tới tôi mời bạn một chuyến. ♥ 2/10"
+					prompt.text = "Mino: Đủ hàng rồi! Lần tới tôi mời bạn một chuyến. 2/10 tim"
 					SVVUIAccess.expire_friend_completion(panel)
 
 func _spawn_guest(hero_record: Dictionary) -> bool:

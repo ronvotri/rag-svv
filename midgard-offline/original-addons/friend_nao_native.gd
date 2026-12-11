@@ -46,7 +46,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 func _scheduler_scope() -> bool:
@@ -78,6 +78,7 @@ func _fail(message: String) -> bool:
 		waypoint.queue_free()
 		waypoint = null
 	prompt.text = "Hộ tống tạm dừng. Tiến độ đã lưu; hãy gặp lại Nao chuyến sau."
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -372,7 +373,7 @@ func _process(delta: float) -> void:
 			tracker.clear()
 			waypoint.queue_free()
 			waypoint = null
-			prompt.text = "Nao: Cảm ơn nhé! Lần sau chắc tôi không lạc nữa đâu! ♥ 2/10"
+			prompt.text = "Nao: Cảm ơn nhé! Lần sau chắc tôi không lạc nữa đâu! 2/10 tim"
 			completion_notice_left = COMPLETION_NOTICE_SECONDS
 		else:
 			_show_next()

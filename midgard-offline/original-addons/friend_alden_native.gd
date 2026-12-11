@@ -47,7 +47,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 func _scheduler_scope() -> bool:
@@ -97,6 +97,7 @@ func _fail(message: String) -> bool:
 	elif float(failure_evidence.get("guest_distance",0.0)) > Defense.RADIUS:
 		why = "Alden đã rời vùng phòng thủ."
 	prompt.text = why + " Các đợt đã giữ được lưu lại. Hãy gặp Alden chuyến sau."
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -344,7 +345,7 @@ func _on_death(enemy: Enemy) -> void:
 		action.hide()
 		zone.queue_free()
 		zone = null
-		prompt.text = "Alden: Tốt lắm! Từ giờ cứ gọi tôi khi cần giữ tuyến đầu. ♥ 2/10"
+		prompt.text = "Alden: Tốt lắm! Từ giờ cứ gọi tôi khi cần giữ tuyến đầu. 2/10 tim"
 		SVVUIAccess.expire_friend_completion(panel)
 	elif not row["wave_open"]:
 		_bind_wave()

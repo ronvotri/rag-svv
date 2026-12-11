@@ -6,6 +6,8 @@ var toolbar: GridContainer
 var discord_button: Button
 var gift_button: Button
 var _gift_texture: Texture2D
+var _friend_heart_full: Texture2D
+var _friend_heart_empty: Texture2D
 var _discord_source: Button
 var controller_menu: AcceptDialog
 var _controller_menu_active := false
@@ -671,11 +673,67 @@ func pad_targets(pad: Node) -> Array[Control]:
 
 # W47-06: one contextual adventure action for mouse, touch, keyboard and pad.
 # The adapter remains the only owner of quest eligibility and progression.
-func register_friend_interaction(panel: PanelContainer, button: Button) -> void:
+# W49: actual generated textures, no font or BBCode image dependencies.
+func _make_friend_heart(filled: bool) -> Texture2D:
+	var pixels := ["............",".###....###.","#####..#####","############","############",".##########.",".##########.","..########..","...######...","....####....",".....##.....","............"]
+	var image := Image.create(24,24,false,Image.FORMAT_RGBA8)
+	image.fill(Color.TRANSPARENT)
+	for y in range(1,11):
+		for x in range(12):
+			if pixels[y][x] != "#":
+				continue
+			var edge: bool = x == 0 or x == 11 or pixels[y][x-1] != "#" or pixels[y][x+1] != "#" or pixels[y-1][x] != "#" or pixels[y+1][x] != "#"
+			var color: Color = Color("#ffd0dc") if edge else (Color("#f05a82") if filled else Color("#4a3548"))
+			image.fill_rect(Rect2i(x*2,y*2,2,2),color)
+	return ImageTexture.create_from_image(image)
+
+func friend_heart_texture(filled: bool) -> Texture2D:
+	if not is_instance_valid(_friend_heart_full):
+		_friend_heart_full = _make_friend_heart(true)
+	if not is_instance_valid(_friend_heart_empty):
+		_friend_heart_empty = _make_friend_heart(false)
+	return _friend_heart_full if filled else _friend_heart_empty
+
+func make_friend_heart_strip(value: int = 0) -> HBoxContainer:
+	var strip := HBoxContainer.new()
+	strip.name = "FriendHeartStrip"
+	strip.alignment = BoxContainer.ALIGNMENT_CENTER
+	strip.add_theme_constant_override("separation",1)
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for index in range(10):
+		var slot := TextureRect.new()
+		slot.name = "Heart"+str(index+1)
+		slot.custom_minimum_size = Vector2(12,12)
+		slot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		slot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		slot.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		strip.add_child(slot)
+	set_friend_hearts(strip,value)
+	return strip
+
+func set_friend_hearts(strip: HBoxContainer, value: int) -> void:
+	if not is_instance_valid(strip):
+		return
+	var count := clampi(value,0,10)
+	if strip.get_meta("svv_heart_count",-1) == count:
+		return
+	strip.set_meta("svv_heart_count",count)
+	for i in range(10):
+		var slot := strip.get_child(i) as TextureRect
+		slot.texture = friend_heart_texture(i < count)
+
+func register_friend_interaction(panel: PanelContainer, button: Button, job: String = "") -> void:
 	button.add_to_group(FRIEND_INTERACTION_GROUP)
 	button.set_meta("svv_friend_adapter", weakref(panel.get_parent()))
 	button.focus_mode = Control.FOCUS_NONE
 	button.custom_minimum_size.y = maxf(44.0, button.custom_minimum_size.y)
+	if not job.is_empty():
+		var strip := make_friend_heart_strip()
+		button.get_parent().add_child(strip)
+		button.get_parent().move_child(strip,button.get_index())
+		button.set_meta("svv_heart_strip",weakref(strip))
+		button.set_meta("svv_heart_job",job)
 	var hint := Label.new()
 	hint.text = "E  /  A (nút dưới) · Tương tác"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -709,7 +767,34 @@ func _layout_friend_interactions() -> void:
 		if node is Button and is_instance_valid(node.get_parent()) and node.get_parent().get_parent() is PanelContainer:
 			var panel := node.get_parent().get_parent() as PanelContainer
 			if panel.is_visible_in_tree():
+				var ref: Variant = node.get_meta("svv_heart_strip",null)
+				var adapter := panel.get_parent()
+				if ref is WeakRef and is_instance_valid(adapter):
+					var strip := ref.get_ref() as HBoxContainer
+					var state: Variant = adapter.get("state")
+					if is_instance_valid(strip) and state is Dictionary:
+						var friends: Variant = state.get("friends",{})
+						var row: Variant = friends.get(str(node.get_meta("svv_heart_job","")),{}) if friends is Dictionary else {}
+						set_friend_hearts(strip,clampi(floori(float(row.get("points",0))/10.0),0,10) if row is Dictionary else 0)
 				_layout_friend_panel(panel)
+
+# Expire the terminal failure notice in ten real seconds without touching
+# the checkpoint. Repeated callbacks never extend the timeout.
+func expire_friend_failure(panel: PanelContainer, failed_phase: String = "failed") -> void:
+	if not is_instance_valid(panel) or not panel.visible or panel.has_meta("svv_failure_notice_phase"):
+		return
+	panel.set_meta("svv_failure_notice_phase",failed_phase)
+	var ref := weakref(panel)
+	get_tree().create_timer(10.0,true,false,true).timeout.connect(func():
+		var notice := ref.get_ref() as PanelContainer
+		if not is_instance_valid(notice):
+			return
+		var adapter := notice.get_parent()
+		if is_instance_valid(adapter) and str(adapter.get("phase")) == failed_phase:
+			notice.hide()
+		else:
+			notice.remove_meta("svv_failure_notice_phase")
+	)
 
 # Only the UI expires; preserve the quest receipt, native guest and hearts.
 func expire_friend_completion(panel: PanelContainer) -> void:
