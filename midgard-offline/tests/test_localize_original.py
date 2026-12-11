@@ -116,7 +116,11 @@ class OriginalLocalization(unittest.TestCase):
         merged = locale.load_translations(root / "vi-ui.json")
         self.assertEqual(len(batch), 81)
         for english, vietnamese in batch.items():
-            self.assertNotEqual(english, vietnamese)
+            if english == "Plagiarism  %d / %d":
+                # Name and numeric counter are intentionally language-neutral.
+                self.assertEqual(english, vietnamese)
+            else:
+                self.assertNotEqual(english, vietnamese)
             self.assertEqual(merged[english], vietnamese)
             self.assertEqual(locale.placeholders(english), locale.placeholders(vietnamese))
             self.assertEqual(english.count("%%"), vietnamese.count("%%"))

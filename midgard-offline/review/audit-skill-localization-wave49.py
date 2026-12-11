@@ -29,6 +29,8 @@ OBSERVED = {
     "Sword Mastery": "Passive: more basic attack damage",
 }
 MAX_REVIEW = 160
+# Exact skill name plus numeric counter; not untranslated prose.
+NEUTRAL_SKILL_LABELS = {"Plagiarism  %d / %d"}
 
 
 def load(path):
@@ -133,6 +135,7 @@ def audit(sources, entries, dictionary, protected, supplemental):
             add(english, "catalog:passive_prefix", explicit=True)
 
     missing, aliases, verified = [], [], 0
+    neutral = []
     for english, where in sorted(refs.items()):
         if english in protected:
             continue
@@ -144,7 +147,9 @@ def audit(sources, entries, dictionary, protected, supplemental):
             "contexts": sorted(where)[:5],
             "catalog_matched": bool(src_ids),
         }
-        if not value or value == english:
+        if english in NEUTRAL_SKILL_LABELS and value == english:
+            neutral.append(record)
+        elif not value or value == english:
             missing.append(record)
         elif not src_ids and english not in supplemental:
             # A raw literal with an authored translation but no en.po
@@ -181,6 +186,7 @@ def audit(sources, entries, dictionary, protected, supplemental):
         "translated_candidates": verified,
         "untranslated_candidates": len(missing),
         "runtime_alias_review_candidates": len(aliases),
+        "neutral_skill_labels": neutral,
         "observed": observed,
         "missing": missing[:MAX_REVIEW],
         "alias_review": aliases[:MAX_REVIEW],
