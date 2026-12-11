@@ -276,7 +276,7 @@ func _build_objective() -> bool:
 	sign.material_override = material
 	sign.position.y = 0.2
 	site.add_child(sign)
-	_label(site, "! Mật thư %d/3" % (Intel.record(state)["decoded"].size() + 1) if objective == "decode" else "! Điểm giao nhận", 1.4)
+	SVVUIAccess.mark_friend_objective(self,site,"Mật thư %d/3" % (Intel.record(state)["decoded"].size() + 1) if objective == "decode" else "Điểm giao nhận",1.8,false)
 	if objective == "decode":
 		return tracker.bind(serial, site_token, site.get_instance_id(), world.player.get_instance_id(), guest.get_instance_id(), found)
 	if objective == "ambush":

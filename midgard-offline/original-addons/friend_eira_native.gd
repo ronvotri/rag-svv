@@ -363,13 +363,7 @@ func _spawn_crystals() -> bool:
 		mesh.material_override = material
 		mesh.position.y = 0.3
 		crystal.add_child(mesh)
-		var label := Label3D.new()
-		label.text = "◆ Tinh thể ma lực"
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.font_size = 28
-		label.pixel_size = 0.005
-		label.position.y = 0.8
-		crystal.add_child(label)
+		SVVUIAccess.mark_friend_objective(self,crystal,"Tinh thể ma lực",1.5)
 		crystals[token] = crystal
 	return true
 

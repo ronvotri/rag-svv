@@ -384,13 +384,7 @@ func _spawn_herbs() -> bool:
 		mesh.material_override = material
 		mesh.position.y = 0.3
 		herb.add_child(mesh)
-		var label := Label3D.new()
-		label.text = "◆ Thảo dược chữa thương"
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.font_size = 28
-		label.pixel_size = 0.005
-		label.position.y = 0.8
-		herb.add_child(label)
+		SVVUIAccess.mark_friend_objective(self,herb,"Thảo dược chữa thương",1.5)
 		herbs[token] = herb
 	return true
 
@@ -438,11 +432,5 @@ func _spawn_injured() -> bool:
 	if not injured.sprite is Sprite3D or injured.sprite.texture == null:
 		return _fail("injured_sprite_incomplete")
 	injured.global_position = at
-	var label := Label3D.new()
-	label.text = "! Cục Bông bị thương"
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 28
-	label.pixel_size = 0.005
-	label.position = Vector3(0, 1.2, 0)
-	injured.add_child(label)
+	SVVUIAccess.mark_friend_objective(self,injured,"Cục Bông bị thương",1.7,false)
 	return true

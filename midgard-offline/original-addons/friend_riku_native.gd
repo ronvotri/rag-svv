@@ -250,11 +250,11 @@ func _mark(token: String, kind: String, at: Vector3) -> Node3D:
 	if kind == "tablet":
 		_box(node,Vector3(0.9,1.35,0.32),Vector3(0,0.68,0),Color("9e927b"))
 		_box(node,Vector3(1.1,0.16,0.48),Vector3(0,0.08,0),Color("665f54"))
-		_label(node,"◇ Bia đá cổ",1.65)
+		SVVUIAccess.mark_friend_objective(self,node,"Bia đá cổ",2.0)
 	elif kind == "seal":
 		_box(node,Vector3(0.8,0.24,0.8),Vector3(0,0.12,0),Color("bda171"))
 		var symbol: String = str(Relic.SEALS[token])
-		_label(node,symbol,0.9)
+		SVVUIAccess.mark_friend_objective(self,node,symbol,1.5,false)
 		var mesh := MeshInstance3D.new()
 		var ring := TorusMesh.new()
 		ring.inner_radius = 0.35
@@ -273,7 +273,7 @@ func _mark(token: String, kind: String, at: Vector3) -> Node3D:
 		_box(node,Vector3(1.0,0.55,0.7),Vector3(0,0.28,0),Color("7a502e"))
 		_box(node,Vector3(1.05,0.22,0.75),Vector3(0,0.66,0),Color("c5a24f"))
 		_box(node,Vector3(0.19,0.23,0.08),Vector3(0,0.48,0.39),Color("e7d592"))
-		_label(node,"◆ Rương bảo vật",1.35)
+		SVVUIAccess.mark_friend_objective(self,node,"Rương bảo vật",1.7)
 	return node
 
 func _make_chamber() -> void:
@@ -291,7 +291,7 @@ func _make_chamber() -> void:
 	mesh.material_override = material
 	mesh.position.y = 0.12
 	chamber.add_child(mesh)
-	_label(chamber,"◆ Gian bảo vật",1.25)
+	SVVUIAccess.mark_friend_objective(self,chamber,"Gian bảo vật",1.7,false)
 
 func _sync_seals() -> void:
 	var prefix: Array = Relic.record(state)["prefix"]
@@ -304,6 +304,7 @@ func _sync_seals() -> void:
 		var material: StandardMaterial3D = node.get_meta("seal_material")
 		material.albedo_color = Color("79d6a8") if prefix.has(token) else Color("b49bdb")
 		material.emission = material.albedo_color
+		SVVUIAccess.set_friend_objective_hint(node,not prefix.has(token))
 
 func _spawn_guardian() -> bool:
 	var at: Variant = _point_near(center,3.0)

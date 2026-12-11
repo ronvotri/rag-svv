@@ -273,13 +273,7 @@ func _show_next() -> bool:
 	mesh.material_override = material
 	mesh.position.y = 0.12
 	waypoint.add_child(mesh)
-	var label := Label3D.new()
-	label.text = "◆ Điểm tập kết %d/3" % (4 - Escort.remaining(state).size())
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 30
-	label.pixel_size = 0.006
-	label.position.y = 1.1
-	waypoint.add_child(label)
+	SVVUIAccess.mark_friend_objective(self,waypoint,"Điểm tập kết %d/3" % (4 - Escort.remaining(state).size()),1.7,false)
 	return true
 
 func restore_guest(w: World, snapshot: Dictionary) -> bool:

@@ -293,7 +293,7 @@ func _test_retry(native: Dictionary, classes: Dictionary) -> void:
 	var ended := Scheduler.plan_finish(profile,state,1,"prontera",false)
 	if not _check(ended.get("ok",false),"retry_mira_failed_finish"):
 		return
-	var saved := ended.state
+	var saved: Dictionary = ended.state
 	var all_hits := true
 	for roll in range(100):
 		var again := Scheduler.plan_start(ended.profile,saved,2,ctx,roll,0)

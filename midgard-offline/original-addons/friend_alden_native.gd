@@ -260,13 +260,7 @@ func _show_zone() -> void:
 	mesh.material_override = material
 	mesh.position.y = 0.15
 	zone.add_child(mesh)
-	var label := Label3D.new()
-	label.text = "◆ Phòng tuyến Alden"
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 32
-	label.pixel_size = 0.007
-	label.position.y = 1.2
-	zone.add_child(label)
+	SVVUIAccess.mark_friend_objective(self,zone,"Phòng tuyến Alden",1.7,false)
 
 func _bind_wave() -> bool:
 	var row := Defense.record(state)
