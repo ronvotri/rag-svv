@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         target: [web, windows, android]
     steps:

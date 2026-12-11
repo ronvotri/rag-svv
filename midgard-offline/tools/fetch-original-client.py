@@ -8,6 +8,8 @@ An outer ZIP may be repacked, but the pinned PCK size, CRC and SHA-256 must matc
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 from html.parser import HTMLParser
 import http.cookiejar
@@ -17,6 +19,7 @@ import re
 import shutil
 import struct
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -61,13 +64,31 @@ def request(opener, url, *, data=None, headers=None):
     if not allowed_url(url):
         raise ValueError("Unsupported official-download URL.")
     options = {"User-Agent": USER_AGENT, **(headers or {})}
-    try:
-        return opener.open(urllib.request.Request(url, data=data, headers=options), timeout=60)
-    except urllib.error.HTTPError as error:
-        # HTTPError includes an expiring signed URL in its repr; expose only code.
-        raise ValueError(f"Official download HTTP {error.code}; no login or paywall bypass attempted.") from None
-    except urllib.error.URLError:
-        raise ValueError("Could not reach the official free download endpoint.") from None
+    for retry_delay in (30, 60, 120, None):
+        try:
+            return opener.open(urllib.request.Request(url, data=data, headers=options), timeout=60)
+        except urllib.error.HTTPError as error:
+            if error.code == 429 and retry_delay is not None:
+                retry_after = error.headers.get("Retry-After", "")
+                try:
+                    if retry_after.isdecimal():
+                        retry_delay = max(retry_delay, int(retry_after))
+                    elif retry_after:
+                        retry_at = parsedate_to_datetime(retry_after)
+                        if retry_at.tzinfo is None:
+                            retry_at = retry_at.replace(tzinfo=timezone.utc)
+                        retry_delay = max(retry_delay, (retry_at - datetime.now(timezone.utc)).total_seconds())
+                except ValueError:
+                    pass
+                if retry_delay <= 300:
+                    error.close()
+                    print(f"Official download rate limited. Waiting {retry_delay:.0f}s before retry.", flush=True)
+                    time.sleep(retry_delay)
+                    continue
+            # HTTPError can contain an expiring signed URL. Report only the status.
+            raise ValueError(f"Official download HTTP {error.code}; no login or paywall bypass attempted.") from None
+        except urllib.error.URLError:
+            raise ValueError("Could not reach the official free download endpoint.") from None
 
 
 class PageFields(HTMLParser):
