@@ -25,12 +25,22 @@ func _tap(control: Control) -> void:
 		await get_tree().process_frame
 	await _wait()
 
+func _canvas_rect(c: Control) -> Rect2:
+	var xf := c.get_global_transform_with_canvas()
+	return Rect2(xf * Vector2.ZERO,Vector2.ZERO).expand(xf * c.size)
+
 func _inside(c: Control) -> bool:
 	if not is_instance_valid(c) or not c.is_visible_in_tree():
 		return false
-	var xf := c.get_global_transform_with_canvas()
-	var rect := Rect2(xf * Vector2.ZERO,Vector2.ZERO).expand(xf * c.size)
-	return get_viewport().get_visible_rect().grow(2).encloses(rect)
+	return get_viewport().get_visible_rect().grow(2).encloses(_canvas_rect(c))
+
+func _inside_scroll(c: Control, scroll: ScrollContainer) -> bool:
+	return _inside(c) and _inside(scroll) and _canvas_rect(scroll).grow(2).encloses(_canvas_rect(c))
+
+func _geometry(c: Control) -> String:
+	if not is_instance_valid(c):
+		return "missing"
+	return "%s visible=%s" % [str(_canvas_rect(c)), str(c.is_visible_in_tree())]
 
 func _button(root: Node, label: String) -> Button:
 	for child in root.find_children("*","Button",true,false):
@@ -85,7 +95,36 @@ func _run() -> void:
 			var left := frame.find_child("WardrobeCharacterPreview",true,false) as Control
 			var filters := frame.find_child("WardrobeTouchFilters",true,false) as Control
 			var toggle := _button(frame,"Bộ lọc")
-			_check(_inside(left) and is_instance_valid(toggle) and _inside(toggle) and left.get_global_rect().get_center().x < toggle.get_global_rect().get_center().x,"wardrobe_preview_left_filter_right")
+			# The two-column HBox can stretch to the entire scrollable grid height.
+			# Require the actual preview and toggle to fit in the visible scroll
+			# viewport, not the offscreen bottom of their scrollable column.
+			var preview := left.get_child(0) as Control if is_instance_valid(left) and left.get_child_count() > 0 else null
+			var options := left.get_child(1) as ScrollContainer if is_instance_valid(left) and left.get_child_count() > 1 else null
+			print("W49_MOBILE_LAYOUT GEOMETRY viewport=",get_viewport().get_visible_rect()," scroll=",_geometry(scroll)," left=",_geometry(left)," preview=",_geometry(preview)," toggle=",_geometry(toggle)," options=",_geometry(options))
+			var position_ok := false
+			if is_instance_valid(left) and left.is_visible_in_tree() and _inside_scroll(preview,scroll) and _inside_scroll(toggle,scroll):
+				var left_rect := _canvas_rect(left)
+				var scroll_rect := _canvas_rect(scroll)
+				var preview_rect := _canvas_rect(preview)
+				var toggle_rect := _canvas_rect(toggle)
+				position_ok = left_rect.position.x >= scroll_rect.position.x - 2.0 and left_rect.end.x <= toggle_rect.position.x + 2.0 and preview_rect.position.x >= left_rect.position.x - 2.0 and preview_rect.end.x <= left_rect.end.x + 2.0
+			_check(position_ok,"wardrobe_preview_left_filter_right")
+			# The lower controls may scroll, but must be reachable without
+			# leaving the left column or the outer scroll viewport.
+			var options_ok := false
+			if is_instance_valid(options) and options.is_visible_in_tree() and is_instance_valid(scroll):
+				scroll.ensure_control_visible(options)
+				await _wait()
+				var options_rect := _canvas_rect(options)
+				var visible_rect := _canvas_rect(scroll).intersection(get_viewport().get_visible_rect())
+				var exposed := options_rect.intersection(visible_rect)
+				var column_rect := _canvas_rect(left)
+				options_ok = options_rect.size.x > 0.0 and options_rect.size.y > 0.0 and options_rect.position.x >= column_rect.position.x - 2.0 and options_rect.end.x <= column_rect.end.x + 2.0 and exposed.size.x >= options_rect.size.x - 2.0 and exposed.size.y >= minf(options_rect.size.y,visible_rect.size.y) - 2.0
+				print("W49_MOBILE_LAYOUT GEOMETRY options_reachable=",_geometry(options)," exposed=",exposed)
+				scroll.scroll_vertical = 0
+				scroll.scroll_horizontal = 0
+				await _wait()
+			_check(options_ok,"wardrobe_left_options_scroll_reachable")
 			_check(is_instance_valid(filters) and not filters.visible,"wardrobe_filter_collapsed")
 			if is_instance_valid(toggle) and is_instance_valid(filters):
 				await _tap(toggle)
