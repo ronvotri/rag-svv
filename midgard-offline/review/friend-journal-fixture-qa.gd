@@ -1490,7 +1490,14 @@ func _orc_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
 	profile = receipt.profile
 	state = receipt.state
 	_check(Scheduler.plan_finish(profile,state,1,"orc",false).get("status") == "closed","orc_schedule_alden_finish_idempotent")
-	receipt = Scheduler.plan_start(profile,state,2,ctx,0,1)
+	# W49 retry priority supersedes a fresh NPC lottery while Alden is eligible.
+	var retry_alden := Scheduler.plan_start(profile,state,2,ctx,99,1)
+	_check(retry_alden.get("ok",false) and retry_alden.decision.job == Defense.JOB and Defense.record(retry_alden.state).cleared == 1,"orc_schedule_known_alden_priority_preserves_wave")
+	# Independently exercise Mino on a map context where Alden is unavailable.
+	# A preview plan does not commit retry_alden or mutate the actual profile.
+	var mino_only := ctx.duplicate(true)
+	mino_only["enabled_jobs"] = [Cargo.JOB]
+	receipt = Scheduler.plan_start(profile,state,2,mino_only,0,1)
 	if not _check(receipt.get("ok",false) and receipt.decision.job == Cargo.JOB and Cargo.record(receipt.state).returned.is_empty(),"orc_schedule_mino_selected_next_run"):
 		return
 	profile = receipt.profile
@@ -1523,7 +1530,18 @@ func _orc_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
 	profile = receipt.profile
 	state = receipt.state
 	_check(Defense.record(state).cleared == 1 and Bonds.hearts(state,Defense.JOB) == 1 and Bonds.hearts(state,Cargo.JOB) == 1 and profile.settings[Quest.LEGACY_FRIENDS].is_empty(),"orc_schedule_two_quest_records_independent")
-	receipt = Scheduler.plan_start(profile,state,3,ctx,0,1)
+	# Both NPCs are now known and incomplete: oldest offer first, then Mino.
+	receipt = Scheduler.plan_start(profile,state,3,ctx,99,1)
+	if not _check(receipt.get("ok",false) and receipt.decision.job == Defense.JOB and Defense.record(receipt.state).cleared == 1,"orc_schedule_retry_rotation_alden"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Scheduler.plan_finish(profile,state,3,"orc",false)
+	if not _check(receipt.get("ok",false),"orc_schedule_retry_rotation_close"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Scheduler.plan_start(profile,state,4,ctx,99,0)
 	_check(receipt.get("ok",false) and receipt.decision.job == Cargo.JOB and Cargo.ground_tokens(receipt.state).size() == 2,"orc_schedule_return_for_remaining_cargo")
 
 
