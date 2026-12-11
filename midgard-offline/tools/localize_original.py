@@ -67,7 +67,7 @@ UPGRADE_UI_KEYS_0213 = (
 # Add these keys to vi.po as well so tr("Guest") does not fall back to English.
 SUPPLEMENTAL_UI_KEYS = (
     "Guest", "Guest mode", "Guest account", "Play as guest",
-    "Continue as guest", "Midgard Survivors",
+    "Continue as guest", "Midgard Survivors", "View card", "Card filters and sets",
     # Skill descriptions exposed by the mobile level-up UI. The names of
     # skills remain English; only explanatory prose is localized.
     "Passive: more sword damage on basic attacks.",

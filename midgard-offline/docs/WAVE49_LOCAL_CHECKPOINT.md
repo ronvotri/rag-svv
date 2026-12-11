@@ -82,3 +82,28 @@ Các patch upstream, tài nguyên khôi phục, khóa, save, gói cài và log
 đều giữ ở kho cục bộ. Pipeline Cloud vẫn pin 0.2.13; cần chuyển chuỗi
 nguồn trước khi merge vào nhánh phát hành. Không kích hoạt phát hành
 từ checkpoint ứng viên.
+
+## Điện Einherjar và Lông vũ Valkyrie trên mobile
+
+Batch 077 dịch các phần Điện, hạng và danh hiệu, cửa sổ Lông vũ Valkyrie,
+và một số chữ còn sót trong Bộ sưu tập. Tên riêng Sword Wings, Endless Tower và Naght Sieger
+theo bộ thuật ngữ hiện hành. Cài qua `tools/install-original-assistant.py`.
+
+Mobile dùng màn ngang. Điện xem từng nghề bằng nút lớn, bảng chi tiết
+cuộn riêng và thanh công cụ tạm ẩn. Cửa sổ Valkyrie giữ nút Quay lại ngoài
+vùng cuộn, kể cả khi đã có cánh và hiện danh sách nâng cấp. Web chặn tương
+tác với canvas ở chiều dọc và hiện hướng dẫn xoay. APK 243011 xác nhận
+màn chơi đã khai báo hướng ngang trong AndroidManifest.
+
+Probe `review/mobile-progression-qa.gd` chạy Godot 4.7.2 với `--offline-test
+--touch --mobile-progression-qa`. Phiên `work/w49-update/mobile-progression-landscape-qa`
+qua hai cỡ màn ngang 720×405 và 600×338, gồm chạm đổi nghề, cuộn,
+kiểm tra chữ Việt, đóng Điện và quay lại từ Valkyrie. Save và ảnh QA
+nằm trong thư mục thử cục bộ.
+
+Bộ sưu tập Thẻ dùng danh sách chọn mục gọn, có nút Xem thẻ và thu gọn
+bộ lọc. Cửa sổ xem thẻ giữ nút Đóng ngoài vùng cuộn. Hai bảng chọn kỹ
+năng đầu trận và khi lên cấp dùng hai cột trên màn nhỏ, giữ mô tả gốc
+và cho phép kéo cuộn mà không xác nhận lựa chọn. Probe kiểm tra cả ba
+đường dẫn trên save QA riêng. Xem ảnh và log tại
+`work/w49-update/mobile-card-skill-final-qa/`.

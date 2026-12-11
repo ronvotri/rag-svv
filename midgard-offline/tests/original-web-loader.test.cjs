@@ -207,9 +207,11 @@ test('mobile fullscreen requests landscape and supports manual rotation fallback
       addEventListener(name, handler) { this.handlers[name] = handler; }
     };
   }
+  const canvas = { inert: false, focus() { calls.push("canvas focus"); } };
+  let coarse = true;
   const doc = {
     readyState: 'complete', fullscreenElement: null, handlers: {},
-    getElementById() { return null; },
+    getElementById(id) { return id === "canvas" ? canvas : null; },
     createElement() { const node = element(); created.push(node); return node; },
     addEventListener(name, handler) { this.handlers[name] = handler; },
     body: { appendChild() {} },
@@ -220,7 +222,7 @@ test('mobile fullscreen requests landscape and supports manual rotation fallback
   };
   const win = {
     innerWidth: 390, innerHeight: 830, handlers: {},
-    matchMedia() { return { matches: true }; },
+    matchMedia() { return { matches: coarse }; },
     addEventListener(name, cb) { this.handlers[name] = cb; }
   };
   const orientation = {
@@ -234,19 +236,25 @@ test('mobile fullscreen requests landscape and supports manual rotation fallback
   assert.ok(button && hint);
   assert.match(button.innerHTML, /<svg/);
   assert.equal(button.style.right, '12px');
+  assert.equal(hint.style.display, 'grid', 'the rotate gate is visible from first paint');
+  assert.equal(canvas.inert, true, 'portrait blocks game canvas input');
   win._svvSetFullscreenMenu(false);
-  assert.equal(button.style.display, 'none', 'native HUD and modals have no floating fullscreen overlay');
-  win._svvSetFullscreenMenu(true);
   assert.equal(button.style.display, 'block', 'character selection can enter fullscreen');
   const event = { preventDefault() {}, stopPropagation() {} };
   await button.handlers.click(event);
   assert.deepEqual(calls, ['landscape']);
-  assert.equal(hint.style.display, 'block', 'portrait remains visible until device rotates');
+  assert.equal(hint.style.display, 'grid', 'portrait remains visible until device rotates');
   win.innerWidth = 830; win.innerHeight = 390;
   win.handlers.resize();
   assert.equal(hint.style.display, 'none');
+  assert.equal(canvas.inert, false);
+  assert.equal(button.style.display, 'none', 'fullscreen play has no floating control');
   await button.handlers.click(event);
-  assert.deepEqual(calls, ['landscape', 'unlock']);
+  assert.deepEqual(calls, ['landscape', 'canvas focus', 'unlock']);
+  win.innerWidth = 390; win.innerHeight = 830; coarse = false;
+  win.handlers.resize();
+  assert.equal(hint.style.display, 'none', 'desktop is not gated by window shape');
+  assert.equal(canvas.inert, false);
 });
 
 test('bootstrap has bounded worker startup and a non-save-deleting recovery action', () => {

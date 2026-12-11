@@ -83,7 +83,7 @@ func _apply_mobile_scale() -> void:
 		landscape = MEDIUM_LANDSCAPE
 	elif _quality == 0:
 		landscape = LOW_LANDSCAPE
-	var target: Vector2i = Vector2i(landscape.y, landscape.x) if window.size.y > window.size.x else landscape
+	var target: Vector2i = landscape
 	if window.content_scale_mode == Window.CONTENT_SCALE_MODE_VIEWPORT and window.content_scale_size == target:
 		return
 	# Keep all HUD and edge controls visible on wide, notched phones.

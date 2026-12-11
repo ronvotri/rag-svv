@@ -133,16 +133,15 @@ class CloudInputs(unittest.TestCase):
         self.assertIn("JavaScriptBridge.eval(", addon)
         self.assertIn("CONTENT_SCALE_MODE_VIEWPORT", addon)
         self.assertIn("CONTENT_SCALE_ASPECT_KEEP", addon)
-        # The Web optimizer now rotates the selected viewport dynamically
-        # and permits up to 60 FPS instead of hardcoding the old 450x800/30.
-        # Keep test expectations in sync with the adaptive quality policy.
+        # All adaptive quality levels use the landscape gameplay viewport.
         self.assertIn("HIGH_LANDSCAPE := Vector2i(600, 338)", addon)
         self.assertIn("MEDIUM_LANDSCAPE := Vector2i(560, 315)", addon)
         self.assertIn("LOW_LANDSCAPE := Vector2i(520, 293)", addon)
         self.assertIn("FPS_TARGET := 60", addon)
         self.assertIn("Engine.max_fps = FPS_TARGET", addon)
-        self.assertIn("Vector2i(landscape.y, landscape.x)", addon)
-        self.assertIn("if window.size.y > window.size.x else landscape", addon)
+        self.assertIn("window.content_scale_size = target", addon)
+        self.assertIn("var target: Vector2i = landscape", addon)
+        self.assertNotIn("Vector2i(landscape.y, landscape.x)", addon)
         self.assertIn("Engine.get_frames_per_second()", addon)
         self.assertNotIn("Engine.max_fps = 30", addon)
 

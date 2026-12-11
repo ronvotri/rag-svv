@@ -25,18 +25,19 @@
     hint.id = 'svv-landscape-hint';
     hint.setAttribute('role', 'status');
     hint.setAttribute('aria-live', 'polite');
-    hint.textContent = 'Hãy xoay ngang điện thoại để chơi. Nếu máy không tự xoay, bật Tự động xoay trong cài đặt nhanh hoặc mở bằng Chrome.';
+    hint.textContent = 'Xoay ngang điện thoại để chơi. Nếu màn hình chưa xoay, hãy bật Tự động xoay.';
     Object.assign(hint.style, {
-      position: 'fixed', left: '12px', right: '12px', bottom: '24px',
-      zIndex: '2147483646', padding: '12px 18px', borderRadius: '10px',
-      background: 'rgba(12,28,32,.93)', border: '1px solid rgba(255,255,255,.6)',
-      color: '#fff', font: '500 15px/1.5 system-ui,sans-serif',
-      textAlign: 'center', pointerEvents: 'none', display: 'none'
+      position: 'fixed', inset: '0', zIndex: '2147483646', padding: '48px 24px',
+      background: '#14252b', color: '#fff', font: '600 20px/1.5 system-ui,sans-serif',
+      textAlign: 'center', placeItems: 'center', touchAction: 'none', display: 'none'
     });
-    let attemptedLandscape = false;
     let menuAllowsFullscreen = true;
     let hasEnteredFullscreen = false;
-    const mobile = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const mobile = () => {
+      const ua = window.navigator;
+      return !!(ua?.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(ua?.userAgent || '') ||
+        window.matchMedia?.('(pointer: coarse)').matches);
+    };
     // Preserve the selection-screen right lane. Outside selection, a small
     // touch-only recovery control at the top center avoids the minimap.
     const positionButton = () => {
@@ -59,12 +60,18 @@
       // Switching apps, notifications and Android navigation can end
       // browser fullscreen without leaving the running Godot adventure.
       // Never let the last HUD/menu flag hide the mobile recovery action.
-      button.hidden = enabled || !(menuAllowsFullscreen || (mobile() && hasEnteredFullscreen));
+      const rotate = mobile() && portrait();
+      button.hidden = enabled || !(rotate || menuAllowsFullscreen || (mobile() && hasEnteredFullscreen));
       button.style.display = button.hidden ? 'none' : 'block';
       button.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
       button.title = 'Toàn màn hình và xoay ngang';
       button.setAttribute('aria-label', button.title);
-      hint.style.display = attemptedLandscape && (menuAllowsFullscreen || hasEnteredFullscreen) && mobile() && portrait() ? 'block' : 'none';
+      hint.style.display = rotate ? 'grid' : 'none';
+      const canvas = document.getElementById('canvas');
+      if (canvas && canvas.inert !== rotate) {
+        canvas.inert = rotate;
+        if (!rotate) canvas.focus({ preventScroll: true });
+      }
     };
     // Keep the original selection-only behavior until a touch user has
     // actually entered fullscreen. Thereafter recover it with a real tap.
@@ -94,11 +101,9 @@
             try { screen.orientation.unlock(); } catch (_) { /* Browser may reject. */ }
           }
           await document.exitFullscreen();
-          attemptedLandscape = false;
         } else if (document.documentElement.requestFullscreen) {
           // A real tap supplies the user activation required by Android Chrome.
           await document.documentElement.requestFullscreen();
-          attemptedLandscape = mobile();
           if (mobile() && screen.orientation &&
               typeof screen.orientation.lock === 'function') {
             try {
@@ -108,17 +113,14 @@
             }
           }
         } else {
-          attemptedLandscape = mobile();
           console.info('Ragnarok: fullscreen is unavailable in this browser.');
         }
       } catch (error) {
-        attemptedLandscape = mobile();
         console.warn('Ragnarok fullscreen unavailable:', error);
       }
       sync();
     });
     document.addEventListener('fullscreenchange', () => {
-      if (!document.fullscreenElement) attemptedLandscape = false;
       sync();
     });
     window.addEventListener('resize', sync, { passive: true });

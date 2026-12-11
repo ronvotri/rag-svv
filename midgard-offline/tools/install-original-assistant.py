@@ -24,7 +24,7 @@ def install(project):
     pad_patch.apply(project)
     for own_name in ("local_coop", "local_coop_code", "coop_rewards", "activity_entry", "coop_activities", "boss_card_picker", "raid_phase_rules", "raid_phase_encounter", "branch_pickup_rules", "emp_objectives", "raid_boss_profiles", "local_lan_pairing"):
         shutil.copyfile(source.parent / (own_name + ".gd"), destination.parent / (own_name + ".gd"))
-    for tool_name in ("patch-corrupt-chest-input", "patch-mobile-input", "patch-local-coop-party", "patch-local-coop-activities", "patch-raid-phases", "patch-bloody-branch-pickup", "install-webrtc-native", "patch-local-activity-gameplay", "patch-native-stability", "patch-client-updates", "patch-offline-menu-cleanup"):
+    for tool_name in ("patch-corrupt-chest-input", "patch-mobile-input", "patch-mobile-progression", "patch-mobile-card-skill", "patch-local-coop-party", "patch-local-coop-activities", "patch-raid-phases", "patch-bloody-branch-pickup", "install-webrtc-native", "patch-local-activity-gameplay", "patch-native-stability", "patch-client-updates", "patch-offline-menu-cleanup"):
         coop_spec = importlib.util.spec_from_file_location(tool_name.replace("-", "_"), Path(__file__).with_name(tool_name + ".py"))
         coop_tool = importlib.util.module_from_spec(coop_spec)
         coop_spec.loader.exec_module(coop_tool)
