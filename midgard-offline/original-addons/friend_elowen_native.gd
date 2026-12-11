@@ -39,7 +39,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 func _isolated() -> bool:
@@ -59,6 +59,7 @@ func _fail(message: String) -> bool:
 	phase = "failed"
 	action.hide()
 	prompt.text = "Cuộc săn tạm dừng. Hãy thử lại ở chuyến sau."
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -156,7 +157,7 @@ func interact() -> void:
 			phase = "chapter_done"
 			guest.set_meta("svv_w45_elowen_phase", phase)
 			action.hide()
-			prompt.text = "Elowen: Hẹn gặp ở Payon Cave nhé! ♥ 1/10" if stage == "payon" else "Elowen: Từ giờ chúng ta là bạn! ♥ 2/10"
+			prompt.text = "Elowen: Hẹn gặp ở Payon Cave nhé! 1/10 tim" if stage == "payon" else "Elowen: Từ giờ chúng ta là bạn! 2/10 tim"
 			SVVUIAccess.expire_friend_completion(panel)
 
 func _join() -> void:

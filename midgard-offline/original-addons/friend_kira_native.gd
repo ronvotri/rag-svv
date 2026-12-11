@@ -48,7 +48,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 func _scheduler_scope() -> bool:
@@ -93,6 +93,7 @@ func _fail(message: String) -> bool:
 		npc = null
 	action.hide()
 	prompt.text = "Kira: Chuyến này dừng ở đây. Mật thư đã giải mã vẫn được lưu."
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -275,7 +276,7 @@ func _build_objective() -> bool:
 	sign.material_override = material
 	sign.position.y = 0.2
 	site.add_child(sign)
-	_label(site, "! Mật thư %d/3" % (Intel.record(state)["decoded"].size() + 1) if objective == "decode" else "! Điểm giao nhận", 1.4)
+	SVVUIAccess.mark_friend_objective(self,site,"Mật thư %d/3" % (Intel.record(state)["decoded"].size() + 1) if objective == "decode" else "Điểm giao nhận",1.8,false)
 	if objective == "decode":
 		return tracker.bind(serial, site_token, site.get_instance_id(), world.player.get_instance_id(), guest.get_instance_id(), found)
 	if objective == "ambush":
@@ -369,7 +370,7 @@ func interact() -> void:
 					phase = "friend"
 					guest.set_meta("svv_w45_kira_phase", phase)
 					action.hide()
-					prompt.text = "Kira: Tin đã tới tay người cần. Lần sau cứ gọi tôi. ♥ 2/10"
+					prompt.text = "Kira: Tin đã tới tay người cần. Lần sau cứ gọi tôi. 2/10 tim"
 					SVVUIAccess.expire_friend_completion(panel)
 
 func restore_guest(w: World, snapshot: Dictionary) -> bool:

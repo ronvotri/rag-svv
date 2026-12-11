@@ -279,13 +279,11 @@ static func _safe(text: String) -> String:
 static func detail_text(row: Dictionary, entries: Array, force_heart_icons: bool = false) -> String:
 	var text := "[color=#ffdc89][b]" + _safe(str(row["name"])) + "[/b][/color] · " + _safe(str(row["job_label"])) + "\n"
 	text += rarity_label(str(row["rarity"])) + " · " + _safe(str(row["status_label"])) + "\n"
-	if OS.has_feature("web") or force_heart_icons:
-		# Missing resources must never bring back unsupported Unicode glyphs.
-		if ResourceLoader.exists(HEART_ICON_FILLED, "Texture2D") and ResourceLoader.exists(HEART_ICON_EMPTY, "Texture2D"):
-			text += heart_icon_markup(int(row["hearts"])) + "  "
-		text += str(row["hearts"]) + "/10 tim\n"
-	else:
-		text += "[color=#ff9eac]" + hearts_text(int(row["hearts"])) + "[/color]  " + str(row["hearts"]) + "/10 tim\n"
+	# Actual journal uses a generated TextureRect strip on every platform.
+	# Keep forced legacy markup only for fixture compatibility.
+	if force_heart_icons and ResourceLoader.exists(HEART_ICON_FILLED,"Texture2D") and ResourceLoader.exists(HEART_ICON_EMPTY,"Texture2D"):
+		text += heart_icon_markup(int(row["hearts"])) + "  "
+	text += str(row["hearts"]) + "/10 tim\n"
 	text += friendship_text(row.get("bond", {}))
 	var support: Dictionary = row.get("support6", {})
 	if not support.is_empty():

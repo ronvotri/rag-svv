@@ -186,6 +186,7 @@ func _run() -> void:
 	_test_guest_party_rebase(native,classes)
 	_test_elowen()
 	_test_scheduler(native, classes)
+	_test_retry(native, classes)
 	_eira_rules(native, classes)
 	_lumi_rules(native, classes)
 	_eira_schedule_rules(native, classes)
@@ -274,6 +275,46 @@ func _schedule_context(native: Dictionary, classes: Dictionary, stage: String) -
 
 func _schedule_profile(state: Dictionary, legacy: Array = [], old: Dictionary = {}) -> Dictionary:
 	return {"settings":{Quest.KEY:state, Quest.LEGACY_FRIENDS:legacy, "svv_offline_party":[], "svv_friend_quests":old, "untouched":42}, "other_root":true}
+
+func _test_retry(native: Dictionary, classes: Dictionary) -> void:
+	var state := Bonds.fresh()
+	var profile := _schedule_profile(state)
+	var ctx := _schedule_context(native,classes,"prontera")
+	var first := Scheduler.plan_start(profile,state,1,ctx,99,0)
+	if not _check(first.get("ok",false) and first.decision.job == "acolyte","retry_mira_first"):
+		return
+	state = first.state
+	Bonds.complete_rescue(state,1,"acolyte")
+	Bonds.accept_quest(state,"acolyte")
+	Quest.start(state,1)
+	Quest.record_kill(state,1,Quest.TOKENS[0])
+	Quest.collect(state,1,Quest.TOKENS[0])
+	profile = _schedule_profile(state)
+	var ended := Scheduler.plan_finish(profile,state,1,"prontera",false)
+	if not _check(ended.get("ok",false),"retry_mira_failed_finish"):
+		return
+	var saved: Dictionary = ended.state
+	var all_hits := true
+	for roll in range(100):
+		var again := Scheduler.plan_start(ended.profile,saved,2,ctx,roll,0)
+		all_hits = all_hits and again.get("ok",false) and again.get("decision",{}).get("job") == "acolyte" and Quest.bags(again.state) == 1 and Bonds.hearts(again.state,"acolyte") == 1
+	_check(all_hits,"retry_mira_all_rolls_old_save_preserves_bag")
+	var full := ctx.duplicate(true)
+	full["hero_count"] = 4
+	full["companion_jobs"] = ["mage","thief","merchant"]
+	var blocked := Scheduler.plan_start(ended.profile,saved,2,full,99,0)
+	_check(blocked.get("ok",false) and blocked.decision.job == "","retry_full_party_still_blocked")
+	var other := Bonds.fresh()
+	other["friends"]["swordsman"] = {"status":"quest","points":10}
+	other["friends"]["merchant"] = {"status":"met","points":10}
+	var bindings := {"swordsman":"orc","merchant":"orc","ninja":"orc"}
+	var valid := {"orc":true}
+	var draw := Bonds.begin_run(other,1,"orc",bindings,valid,99,0,true)
+	var first_job: String = draw.get("job","")
+	Bonds.finish_run(other,1,false)
+	draw = Bonds.begin_run(other,2,"orc",bindings,valid,99,0,true)
+	_check(first_job in ["swordsman","merchant"] and draw.get("job","") in ["swordsman","merchant"] and draw.get("job") != first_job,"retry_known_npcs_rotate")
+	_check(Bonds.hearts(other,"ninja") == 0,"retry_unknown_npc_no_free_hearts")
 
 func _test_scheduler(native: Dictionary, classes: Dictionary) -> void:
 	var state := Bonds.fresh()
@@ -1449,7 +1490,14 @@ func _orc_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
 	profile = receipt.profile
 	state = receipt.state
 	_check(Scheduler.plan_finish(profile,state,1,"orc",false).get("status") == "closed","orc_schedule_alden_finish_idempotent")
-	receipt = Scheduler.plan_start(profile,state,2,ctx,0,1)
+	# W49 retry priority supersedes a fresh NPC lottery while Alden is eligible.
+	var retry_alden := Scheduler.plan_start(profile,state,2,ctx,99,1)
+	_check(retry_alden.get("ok",false) and retry_alden.decision.job == Defense.JOB and Defense.record(retry_alden.state).cleared == 1,"orc_schedule_known_alden_priority_preserves_wave")
+	# Independently exercise Mino on a map context where Alden is unavailable.
+	# A preview plan does not commit retry_alden or mutate the actual profile.
+	var mino_only := ctx.duplicate(true)
+	mino_only["enabled_jobs"] = [Cargo.JOB]
+	receipt = Scheduler.plan_start(profile,state,2,mino_only,0,1)
 	if not _check(receipt.get("ok",false) and receipt.decision.job == Cargo.JOB and Cargo.record(receipt.state).returned.is_empty(),"orc_schedule_mino_selected_next_run"):
 		return
 	profile = receipt.profile
@@ -1482,7 +1530,18 @@ func _orc_schedule_rules(native: Dictionary, classes: Dictionary) -> void:
 	profile = receipt.profile
 	state = receipt.state
 	_check(Defense.record(state).cleared == 1 and Bonds.hearts(state,Defense.JOB) == 1 and Bonds.hearts(state,Cargo.JOB) == 1 and profile.settings[Quest.LEGACY_FRIENDS].is_empty(),"orc_schedule_two_quest_records_independent")
-	receipt = Scheduler.plan_start(profile,state,3,ctx,0,1)
+	# Both NPCs are now known and incomplete: oldest offer first, then Mino.
+	receipt = Scheduler.plan_start(profile,state,3,ctx,99,1)
+	if not _check(receipt.get("ok",false) and receipt.decision.job == Defense.JOB and Defense.record(receipt.state).cleared == 1,"orc_schedule_retry_rotation_alden"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Scheduler.plan_finish(profile,state,3,"orc",false)
+	if not _check(receipt.get("ok",false),"orc_schedule_retry_rotation_close"):
+		return
+	profile = receipt.profile
+	state = receipt.state
+	receipt = Scheduler.plan_start(profile,state,4,ctx,99,0)
 	_check(receipt.get("ok",false) and receipt.decision.job == Cargo.JOB and Cargo.ground_tokens(receipt.state).size() == 2,"orc_schedule_return_for_remaining_cargo")
 
 

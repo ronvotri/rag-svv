@@ -47,7 +47,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 func _scheduler_scope() -> bool:
@@ -97,6 +97,7 @@ func _fail(message: String) -> bool:
 	elif float(failure_evidence.get("guest_distance",0.0)) > Defense.RADIUS:
 		why = "Alden đã rời vùng phòng thủ."
 	prompt.text = why + " Các đợt đã giữ được lưu lại. Hãy gặp Alden chuyến sau."
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -259,13 +260,7 @@ func _show_zone() -> void:
 	mesh.material_override = material
 	mesh.position.y = 0.15
 	zone.add_child(mesh)
-	var label := Label3D.new()
-	label.text = "◆ Phòng tuyến Alden"
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 32
-	label.pixel_size = 0.007
-	label.position.y = 1.2
-	zone.add_child(label)
+	SVVUIAccess.mark_friend_objective(self,zone,"Phòng tuyến Alden",1.7,false)
 
 func _bind_wave() -> bool:
 	var row := Defense.record(state)
@@ -344,7 +339,7 @@ func _on_death(enemy: Enemy) -> void:
 		action.hide()
 		zone.queue_free()
 		zone = null
-		prompt.text = "Alden: Tốt lắm! Từ giờ cứ gọi tôi khi cần giữ tuyến đầu. ♥ 2/10"
+		prompt.text = "Alden: Tốt lắm! Từ giờ cứ gọi tôi khi cần giữ tuyến đầu. 2/10 tim"
 		SVVUIAccess.expire_friend_completion(panel)
 	elif not row["wave_open"]:
 		_bind_wave()

@@ -1,0 +1,38 @@
+name: W49-03 - skill localization review
+on:
+  push:
+    branches: [feature/w49-03-skill-l10n]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  skill-audit:
+    if: github.ref == 'refs/heads/feature/w49-03-skill-l10n'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify translation dictionaries, placeholders and audit parser
+        run: |
+          python -m unittest discover -s midgard-offline/tests -p 'test_localize_original.py'
+          python midgard-offline/review/audit-skill-localization-wave49.py --self-test
+      - name: Retrieve hash-pinned original client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python midgard-offline/tools/fetch-build-input.py
+      - name: Audit actual recovered skill descriptions
+        run: python midgard-offline/review/audit-skill-localization-wave49.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: w49-skill-localization-review
+          path: midgard-offline/work/w49-skill-localization-review.json
+          if-no-files-found: ignore
+          retention-days: 7

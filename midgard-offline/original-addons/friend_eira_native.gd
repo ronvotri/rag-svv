@@ -40,7 +40,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 func _scheduler_scope() -> bool:
@@ -64,6 +64,7 @@ func _fail(message: String) -> bool:
 	phase = "failed"
 	action.hide()
 	prompt.text = "Thí nghiệm tạm dừng. Hãy thử lại ở chuyến sau."
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -167,7 +168,7 @@ func interact() -> void:
 				phase = "friend"
 				guest.set_meta("svv_w45_eira_phase", phase)
 				action.hide()
-				prompt.text = "Eira: Thí nghiệm thành công rồi! Từ giờ chúng ta là bạn! ♥ 2/10"
+				prompt.text = "Eira: Thí nghiệm thành công rồi! Từ giờ chúng ta là bạn! 2/10 tim"
 				SVVUIAccess.expire_friend_completion(panel)
 
 
@@ -362,13 +363,7 @@ func _spawn_crystals() -> bool:
 		mesh.material_override = material
 		mesh.position.y = 0.3
 		crystal.add_child(mesh)
-		var label := Label3D.new()
-		label.text = "◆ Tinh thể ma lực"
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.font_size = 28
-		label.pixel_size = 0.005
-		label.position.y = 0.8
-		crystal.add_child(label)
+		SVVUIAccess.mark_friend_objective(self,crystal,"Tinh thể ma lực",1.5)
 		crystals[token] = crystal
 	return true
 
