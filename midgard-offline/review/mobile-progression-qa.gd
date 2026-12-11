@@ -69,6 +69,87 @@ func button_with(root: Node, value: String) -> Button:
 			return button
 	return null
 
+func _check_general_town() -> void:
+	var menus = world.menus
+	menus.show_town_menu()
+	await wait_ui()
+	var panel := menus._root.find_child("TownMenuTouchScroll", true, false) as ScrollContainer
+	var grid := panel.get_child(0) as GridContainer if panel != null else null
+	check(panel != null and grid != null and in_view(panel), "town menu fits in landscape")
+	if panel == null or grid == null:
+		return
+	var tile := grid.get_child(0) as Button
+	check(tile.size.y >= 50 and in_view(tile), "town menu tile has a large visible target")
+	check(button_with(menus._root, "Đóng") != null, "town menu keeps a fixed close button")
+	await shot("town-menu-landscape-compact")
+	await swipe_up(panel)
+	check(panel.scroll_vertical > 0 and menus.mode() == "town_menu", "town menu scroll does not select")
+	menus.close()
+
+func _check_general_battle() -> void:
+	var menus = world.menus
+	menus.close()
+	get_tree().paused = false
+	await wait_ui()
+	var hud: Control = world.hud._basic
+	var hud_root: Control = world.hud._root
+	var pause_button := hud_root.find_child("PauseTouch", true, false) as Button
+	var map_button := hud_root.find_child("MapTouch", true, false) as Button
+	var equip := hud_root.find_child("EquipTouch", true, false) as Button
+	var map_panel: Control = world.hud._time_window
+	check(hud.size.y <= 50 and in_view(hud), "combat health and mana use a compact strip")
+	check(not map_panel.visible, "minimap is closed by default during combat")
+	check(pause_button != null and equip != null and map_button != null, "combat actions are present")
+	if pause_button == null or equip == null or map_button == null:
+		return
+	check(in_view(pause_button) and in_view(map_button) and in_view(equip)
+		and pause_button.size.y >= 44 and equip.size.y >= 44 and map_button.size.y >= 44,
+		"combat buttons are reachable on a small landscape display")
+	var occupied := hud.get_global_rect().get_area() + pause_button.get_global_rect().get_area()
+	occupied += equip.get_global_rect().get_area() + map_button.get_global_rect().get_area()
+	var skills: Control = world.hud._skill_window
+	if skills.visible:
+		occupied += skills.get_global_rect().get_area()
+	var coverage := occupied / get_viewport().get_visible_rect().get_area()
+	print("MOBILE_PROGRESSION geometry opaque_overlay_fraction=", coverage)
+	check(coverage < 0.18, "default combat overlay leaves over 82 percent of the screen clear")
+	check(world.mouse_walk._svv_visible_stick_radius() < MouseWalk.stick_r() and MouseWalk.stick_grab() > MouseWalk.stick_r(), "joystick visual rings are smaller than the active touch zones")
+	await shot("battle-hud-landscape-compact")
+	await tap(map_button)
+	await wait_ui()
+	check(map_panel.visible and in_view(map_panel), "tap opens the map within the display")
+	await shot("battle-map-open-landscape-compact")
+	await tap(map_button)
+	await wait_ui()
+	check(not map_panel.visible, "tap closes the map again")
+	await tap(pause_button)
+	await wait_ui()
+	var panel := menus._root.find_child("PauseTouchScroll", true, false) as ScrollContainer
+	var resume := menus._root.find_child("ResumeTouch", true, false) as Button
+	check(panel != null and resume != null and in_view(panel) and in_view(resume), "HUD tap opens a readable pause panel")
+	if panel != null:
+		print("MOBILE_PROGRESSION geometry pause=", panel.get_global_rect())
+	if panel == null or resume == null:
+		return
+	check(resume.size.y >= 44, "resume remains large and outside the scroll area")
+	await shot("pause-landscape-compact")
+	await swipe_up(panel)
+	check(panel.scroll_vertical > 0 and menus.mode() == "pause", "pause settings scroll without closing")
+	await tap(resume)
+	await wait_ui()
+	check(not get_tree().paused, "resume tap returns to battle")
+
+func _check_skill_row(cards: Array, viewport_area: Rect2, label: String) -> void:
+	check(cards.size() >= 3, label + " has three choices")
+	if cards.size() < 3:
+		return
+	var first: Rect2 = cards[0].get_global_rect()
+	var middle: Rect2 = cards[1].get_global_rect()
+	var last: Rect2 = cards[2].get_global_rect()
+	check(absf(first.position.y - last.position.y) < 2.0 and first.end.x <= middle.position.x
+		and middle.end.x <= last.position.x and last.end.x <= viewport_area.end.x + 1.0,
+		label + " keeps three separate targets on the first row")
+
 func _check_cards_and_skills() -> void:
 	var menus = world.menus
 	var root: Control = menus._root
@@ -106,14 +187,15 @@ func _check_cards_and_skills() -> void:
 	check(scroll != null and in_view(scroll), "starting skill choices fit")
 	if scroll == null:
 		return
+	_check_skill_row(menus._cards, scroll.get_global_rect(), "starting skills")
 	await shot("starting-skill-landscape-compact")
 	await swipe_up(scroll)
 	check(scroll.scroll_vertical > 0 and selected.is_empty(), "scrolling starting skills never selects")
 	scroll.scroll_vertical = 0
 	await wait_ui()
-	await tap(menus._cards[1], Vector2(0.5, 0.30))
+	await tap(menus._cards[2], Vector2(0.5, 0.30))
 	await wait_ui()
-	check(selected == ["cold_bolt"], "tap chooses requested starting skill once")
+	check(selected == ["soul_strike"], "tap chooses requested starting skill once")
 
 	world.player.pending_levels = 1
 	var choices: Array = []
@@ -127,15 +209,16 @@ func _check_cards_and_skills() -> void:
 	if scroll == null:
 		return
 	check(scroll.scroll_vertical == 0, "level-up opens with skill names at top")
+	_check_skill_row(menus._cards, scroll.get_global_rect(), "level-up skills")
 	await shot("level-up-landscape-compact")
 	await swipe_up(scroll)
 	check(scroll.scroll_vertical > 0 and menus.mode() == "level_up", "scrolling level-up choices never selects")
 	# Read from the top again after checking the independent scroll gesture.
 	menus.show_level_up(choices, true)
 	await get_tree().create_timer(1.35, true, false, true).timeout
-	await tap(menus._cards[1], Vector2(0.43, 0.17))
+	await tap(menus._cards[2], Vector2(0.43, 0.17))
 	await wait_ui()
-	check(world.player.skills.has("cold_bolt") and int(world.player.skills["cold_bolt"].level) == int(choices[1].level), "touch applies selected level-up skill")
+	check(world.player.skills.has("soul_strike") and int(world.player.skills["soul_strike"].level) == int(choices[2].level), "touch applies selected level-up skill")
 
 func _run() -> void:
 	if Save._name != "profile_offline_test" or not OS.get_cmdline_user_args().has("--mobile-progression-qa"):
@@ -211,6 +294,9 @@ func _run() -> void:
 		await swipe_up(owned)
 		check(owned.scroll_vertical > 0, "touch scrolls owned wings upgrades")
 		await shot("wings-owned-landscape-compact")
+	check(SVVWebMobilePerformance._target_text_size(12, false) == 16, "general mobile font has a 16px floor")
+	await _check_general_town()
 	await _check_cards_and_skills()
+	await _check_general_battle()
 	print("MOBILE_PROGRESSION COMPLETE errors=", failures)
 	get_tree().quit(0 if failures == 0 else 1)

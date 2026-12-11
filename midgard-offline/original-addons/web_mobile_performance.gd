@@ -6,10 +6,12 @@ const MEDIUM_LANDSCAPE := Vector2i(560, 315)
 const LOW_LANDSCAPE := Vector2i(520, 293)
 const FPS_TARGET := 60
 const SAMPLE_SECONDS := 5.0
-# Fit more copy in landscape while protecting the smallest phone labels.
+# Dense progression screens use the compact sizes approved for their cards.
 const TEXT_SCALE := 0.75
 const TEXT_MIN_SIZE := 14
 const TEXT_MAX_SIZE := 24
+const GENERAL_TEXT_SCALE := 1.18
+const GENERAL_TEXT_MIN_SIZE := 16
 
 var _mobile_web: bool = false
 var _mobile_text: bool = false
@@ -137,31 +139,43 @@ func _is_world_space_control(control: Control) -> bool:
 func _apply_readable_font(control: Control) -> void:
 	if control.has_meta("svv_mobile_text_scaled"):
 		return
+	var compact := _uses_compact_text(control)
 	if control is Label:
 		var label: Label = control as Label
 		if label.label_settings != null and label.label_settings.font_size > 0:
 			# LabelSettings outrank theme overrides; duplicate to avoid changing
 			# shared fonts/theme resources and native platform appearance.
 			var style: LabelSettings = label.label_settings.duplicate() as LabelSettings
-			style.font_size = _target_text_size(style.font_size)
+			style.font_size = _target_text_size(style.font_size, compact)
 			label.label_settings = style
 		else:
-			_scale_theme_font(control, "font_size")
+			_scale_theme_font(control, "font_size", compact)
 	elif control is RichTextLabel:
 		for key in ["normal_font_size", "bold_font_size", "italics_font_size", "bold_italics_font_size", "mono_font_size"]:
-			_scale_theme_font(control, key)
+			_scale_theme_font(control, key, compact)
 	elif control is Button or control is CheckBox or control is CheckButton or control is OptionButton or control is MenuButton or control is LinkButton or control is LineEdit or control is TextEdit or control is ItemList or control is Tree or control is TabBar:
-		_scale_theme_font(control, "font_size")
+		_scale_theme_font(control, "font_size", compact)
 	else:
 		return
 	control.set_meta("svv_mobile_text_scaled", true)
 
 
-func _scale_theme_font(control: Control, theme_key: String) -> void:
+func _uses_compact_text(control: Control) -> bool:
+	var node: Node = control
+	while node is Control:
+		if node.has_meta("svv_compact_mobile_text"):
+			return true
+		node = node.get_parent()
+	return false
+
+
+func _scale_theme_font(control: Control, theme_key: String, compact: bool) -> void:
 	var original: int = control.get_theme_font_size(theme_key)
 	if original > 0:
-		control.add_theme_font_size_override(theme_key, _target_text_size(original))
+		control.add_theme_font_size_override(theme_key, _target_text_size(original, compact))
 
 
-func _target_text_size(original: int) -> int:
+func _target_text_size(original: int, compact: bool = true) -> int:
+	if not compact:
+		return maxi(original, clampi(roundi(float(original) * GENERAL_TEXT_SCALE), GENERAL_TEXT_MIN_SIZE, 28))
 	return clampi(roundi(float(original) * TEXT_SCALE), TEXT_MIN_SIZE, TEXT_MAX_SIZE)

@@ -53,7 +53,7 @@ func _svv_keep_pick_visible(card: Control, scroll: ScrollContainer) -> void:
 		holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		scroll.add_child(holder)
 		var grid := GridContainer.new()
-		grid.columns = 2 if choices.size() > 1 else 1
+		grid.columns = clampi(choices.size(), 1, 3)
 		grid.add_theme_constant_override("h_separation", 8)
 		grid.add_theme_constant_override("v_separation", 8)
 		row = grid
@@ -64,7 +64,7 @@ func _svv_keep_pick_visible(card: Control, scroll: ScrollContainer) -> void:
 		row = strip
 	holder.add_child(row)'''),
         ('_cards.clear()\n', '''if mobile:
-		card_w = floorf((minf(680.0, _view_width() - 58.0) - 30.0) / float((row as GridContainer).columns))
+		card_w = floorf((minf(680.0, _view_width() - 58.0) - 38.0) / float((row as GridContainer).columns))
 	_cards.clear()
 '''),
         ('var tallest: = 300.0', 'var tallest: = 0.0 if mobile else 300.0'),
@@ -105,7 +105,7 @@ func _svv_keep_pick_visible(card: Control, scroll: ScrollContainer) -> void:
 		subtitle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var room: = _view_width() - 120.0'''),
         ('if crowded:\n', '''if mobile:
-		card_w = floorf((minf(680.0, _view_width() - 58.0) - 44.0) / 2.0)
+		card_w = floorf((minf(680.0, _view_width() - 58.0) - 44.0) / 3.0)
 		scroll = _svv_mobile_picker_scroll(col, "StartingSkillScroll", 152.0 if cancel.is_valid() else 106.0)
 		holder = VBoxContainer.new()
 		holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -124,7 +124,7 @@ func _svv_keep_pick_visible(card: Control, scroll: ScrollContainer) -> void:
     ))
     text = edit(text, "_start_row", (
         ('var per_line: = ceili(ids.size() / float(ceili(ids.size() / float(fits))))',
-         'var per_line: = 2 if touch_ui() else ceili(ids.size() / float(ceili(ids.size() / float(fits))))'),
+         'var per_line: = 3 if touch_ui() else ceili(ids.size() / float(ceili(ids.size() / float(fits))))'),
     ))
     text = edit(text, "_start_card", (
         ('if last:\n\t\t\ttop.mouse_filter', 'if last and touch_ui():\n\t\t\tcol.add_child(top)\n\t\telif last:\n\t\t\ttop.mouse_filter'),

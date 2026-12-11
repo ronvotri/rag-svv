@@ -545,7 +545,7 @@ func _layout() -> void:
 		toolbar.columns = columns
 		for child in toolbar.get_children():
 			if child is Button:
-				child.custom_minimum_size = Vector2(96, 28)
+				child.custom_minimum_size = Vector2(100, 44) if MouseWalk.touch() else Vector2(96, 28)
 				child.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		toolbar.reset_size()
 		toolbar.size = toolbar.get_combined_minimum_size()

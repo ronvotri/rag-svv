@@ -103,12 +103,24 @@ nằm trong thư mục thử cục bộ.
 
 Bộ sưu tập Thẻ dùng danh sách chọn mục gọn, có nút Xem thẻ và thu gọn
 bộ lọc. Cửa sổ xem thẻ giữ nút Đóng ngoài vùng cuộn. Hai bảng chọn kỹ
-năng đầu trận và khi lên cấp dùng hai cột trên màn nhỏ, giữ mô tả gốc
+năng đầu trận và khi lên cấp dùng ba cột trên màn nhỏ, giữ mô tả gốc
 và cho phép kéo cuộn mà không xác nhận lựa chọn. Probe kiểm tra cả ba
 đường dẫn trên save QA riêng. Xem ảnh và log tại
 `work/w49-update/mobile-card-skill-acceptance/`.
 
-Chữ mobile được thu gọn theo phản hồi, từ hệ số 1,5 xuống 0,75, với sàn
-14 và trần 24 theo đơn vị giao diện Godot. Vùng chạm vẫn theo kích thước
+Nhóm màn thẻ, kỹ năng và tiến độ dùng cỡ chữ gọn với sàn 14 và trần 24
+theo đơn vị giao diện Godot. Vùng chạm vẫn theo kích thước
 các nút. Phiên `work/w49-update/mobile-compact-text-qa/` kiểm tra lại các
 màn trên với cỡ chữ mới.
+
+Các màn mobile còn lại dùng cỡ chữ chung có sàn 16. Trình đơn Prontera
+cuộn riêng danh sách chức năng và giữ nút Đóng. Thanh Điểm đến, Bạn bè và
+Sao lưu có vùng chạm cao 44, dùng cơ chế tìm chỗ trống quanh HUD hiện có.
+Trong trận, HUD mobile có thanh HP/SP gọn, cùng nút Trang bị, Tạm dừng
+và Bản đồ. Bản đồ và trạng thái chi tiết mở theo yêu cầu. Vòng cần ảo
+vẽ nhỏ và mờ hơn, giữ vùng nhận chạm hiện có. Cửa sổ tạm dừng cuộn nội
+dung bên dưới nút Tiếp tục. Phiên QA chạm vào ô thứ ba ở cả hai bảng
+chọn kỹ năng, mở/đóng bản đồ và trở lại trận sau khi tạm dừng. Trong
+cảnh thử 520×293 logic, các khung đục được đo chiếm khoảng 17% khung
+hình, chưa tính cần ảo trong suốt. Ảnh và log ở
+`work/w49-update/mobile-clear-combat-final-qa/`.
