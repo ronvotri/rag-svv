@@ -1,4 +1,4 @@
-name: W49 candidate - Godot 0.3.6.1
+name: W49 candidate - Godot 0.3.6.1 (private draft only)
 
 on:
   push:
@@ -10,12 +10,36 @@ on:
 
 permissions:
   contents: read
+concurrency:
+  group: w49-private-candidate
+  cancel-in-progress: false
 
 jobs:
-  candidate:
+  reserve:
     if: github.ref_name == 'integration/w49-ui-community'
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Reserve a commit-scoped private staging draft, never a public tag
+        run: python midgard-offline/tools/w49-draft-candidate.py ensure
+  candidate:
+    needs: reserve
+    if: github.ref_name == 'integration/w49-ui-community'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -39,8 +63,9 @@ jobs:
         working-directory: midgard-offline
         run: |
           python -m pip install cryptography
-          python -m py_compile tools/*.py review/build-local-mvp-web-preview.py
+          python -m py_compile tools/*.py review/*.py
           python -m unittest discover -s tests -p 'test_*.py'
+          node --test tests/*.test.cjs
       - name: Reconstruct the exact W49 publisher input
         working-directory: midgard-offline
         run: |
@@ -58,7 +83,11 @@ jobs:
           python -m pip install playwright==1.51.0
           python -m playwright install --with-deps chromium
           python review/run-live-web-qa.py --expected "$GITHUB_SHA" --browser \
-            --local-package "$RUNNER_TEMP/w49-pages/public" --output "$RUNNER_TEMP/w49-browser.json"
+            --local-package "$RUNNER_TEMP/w49-pages/public" --output "$RUNNER_TEMP/W49_BROWSER_QA.json"
+          cp work/controller-ui-report.json "$RUNNER_TEMP/W49_CONTROLLER_QA.json"
+          cp work/w49-mobile-ui-report.json "$RUNNER_TEMP/W49_MOBILE_QA.json"
+          python tools/w49-draft-candidate.py pack-web --pages "$RUNNER_TEMP/w49-pages" --output "$RUNNER_TEMP/W49-Web-preview.zip"
+          python tools/w49-draft-candidate.py upload "$RUNNER_TEMP/W49-Web-preview.zip" "$RUNNER_TEMP/W49_BROWSER_QA.json" "$RUNNER_TEMP/W49_CONTROLLER_QA.json" "$RUNNER_TEMP/W49_MOBILE_QA.json"
       - name: Load retained Android signing identity
         if: matrix.target == 'android'
         working-directory: midgard-offline
@@ -82,11 +111,165 @@ jobs:
         if: matrix.target != 'web'
         working-directory: midgard-offline
         run: python tools/build-native-cloud.py --target "${{ matrix.target }}" --publisher-version 0.3.6.1
+      - name: Retain signed APK and pinned identity only in private draft
+        if: matrix.target == 'android'
+        working-directory: midgard-offline
+        env:
+          SIGN_PEM: ${{ secrets.SVV_UPDATE_SIGNING_KEY_PEM }}
+        run: |
+          python - <<'PY'
+          import os, subprocess, sys
+          from pathlib import Path
+          key=Path(os.environ["RUNNER_TEMP"])/"w49-release.pem"
+          key.write_text(os.environ["SIGN_PEM"]);key.chmod(0o600)
+          out=Path("work/native-cloud/android/artifacts")
+          try:
+              subprocess.run([sys.executable,"tools/client-update-release.py","sign","--platform","android",
+                  "--package",str(out/"VotriValley-Android.apk"),"--key",str(key),"--sequence","243011",
+                  "--version","0.3.6.1-vv49-beta1","--output",str(out/"updates-android.json"),
+                  "--url","https://github.com/ronvotri/rag-svv/releases/download/native-client-243011/VotriValley-Android.apk"],check=True)
+          finally:
+              key.unlink(missing_ok=True)
+          PY
+          python tools/w49-draft-candidate.py upload work/native-cloud/android/artifacts/VotriValley-Android.apk work/native-cloud/android/artifacts/updates-android.json work/native-cloud/android/artifacts/ANDROID_UPDATE_IDENTITY.json work/native-cloud/android/artifacts/NATIVE_BUILD.json
+      - name: Transfer exact Windows export privately to launcher job
+        if: matrix.target == 'windows'
+        working-directory: midgard-offline
+        run: |
+          cp work/native-cloud/windows/artifacts/NATIVE_BUILD.json "$RUNNER_TEMP/WINDOWS_NATIVE_BUILD.json"
+          python tools/w49-draft-candidate.py upload work/native-cloud/windows/artifacts/windows-game-export.zip "$RUNNER_TEMP/WINDOWS_NATIVE_BUILD.json"
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: always()
         with:
           name: w49-${{ matrix.target }}-qa
           path: |
-            ${{ runner.temp }}/w49-browser.json
+            ${{ runner.temp }}/W49_BROWSER_QA.json
+            ${{ runner.temp }}/W49_CONTROLLER_QA.json
+            ${{ runner.temp }}/W49_MOBILE_QA.json
+            midgard-offline/work/controller-ui-report.json
+            midgard-offline/work/w49-mobile-ui-report.json
             midgard-offline/work/native-cloud/${{ matrix.target }}/artifacts/NATIVE_BUILD.json
-          if-no-files-found: error
+            midgard-offline/work/native-cloud/${{ matrix.target }}/artifacts/ANDROID_UPDATE_IDENTITY.json
+          if-no-files-found: ignore
+          retention-days: 30
+  windows:
+    needs: [reserve, candidate]
+    if: ${{ !cancelled() && needs.reserve.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - name: Retrieve authenticated Windows native export
+        shell: pwsh
+        run: |
+          python midgard-offline/tools/w49-draft-candidate.py download --folder midgard-offline/work/native-input windows-game-export.zip WINDOWS_NATIVE_BUILD.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import json,os,pathlib; p=json.loads(pathlib.Path('midgard-offline/work/native-input/WINDOWS_NATIVE_BUILD.json').read_text()); assert p['commit']==os.environ['GITHUB_SHA'] and p['sequence']==243011 and p['upstream']=='0.3.6.1'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive midgard-offline/work/native-input/windows-game-export.zip midgard-offline/work/native-game
+      - name: Wrap candidate with retained signed launcher
+        env:
+          SIGN_PEM: ${{ secrets.SVV_UPDATE_SIGNING_KEY_PEM }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -c "import os,pathlib; p=pathlib.Path('midgard-offline/work/native-signing'); p.mkdir(parents=True); (p/'release.pem').write_text(os.environ['SIGN_PEM'])"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          try {
+            python midgard-offline/review/run-client-updater-qa.py
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python midgard-offline/tools/build-native-update-package.py --game-dir midgard-offline/work/native-game --output midgard-offline/work/native-package/PC --key midgard-offline/work/native-signing/release.pem
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item midgard-offline/work/native-signing/release.pem -Force -ErrorAction SilentlyContinue
+          }
+          New-Item -ItemType Directory midgard-offline/work/native-release | Out-Null
+          Compress-Archive midgard-offline/work/native-package/PC/* midgard-offline/work/native-release/VotriValley-PC.zip -CompressionLevel Fastest
+          Copy-Item midgard-offline/work/native-package/PC-game.zip midgard-offline/work/native-release/windows-game.zip
+          Copy-Item midgard-offline/work/native-package/PC-updates-windows.json midgard-offline/work/native-release/updates-windows.json
+      - name: Validate exact signed old and new packages through actual launcher
+        shell: pwsh
+        run: |
+          python midgard-offline/review/w49-private-install-qa.py --candidate midgard-offline/work/native-release --output midgard-offline/work/native-release/W49_WINDOWS_INSTALL_QA.json
+      - name: Retain wrapped PC and signed updater envelope only in private draft
+        shell: pwsh
+        run: |
+          python midgard-offline/tools/w49-draft-candidate.py upload midgard-offline/work/native-release/VotriValley-PC.zip midgard-offline/work/native-release/windows-game.zip midgard-offline/work/native-release/updates-windows.json midgard-offline/work/native-release/W49_WINDOWS_INSTALL_QA.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: w49-launcher-qa
+          path: midgard-offline/work/native-release/W49_WINDOWS_INSTALL_QA.json
+          if-no-files-found: ignore
+          retention-days: 30
+  verify-draft:
+    needs: [candidate, windows]
+    if: needs.candidate.result == 'success' && needs.windows.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - name: Retrieve exact same-commit candidate set from private draft
+        run: |
+          python midgard-offline/tools/w49-draft-candidate.py download --folder "$RUNNER_TEMP/verified" VotriValley-PC.zip windows-game.zip updates-windows.json WINDOWS_NATIVE_BUILD.json VotriValley-Android.apk updates-android.json ANDROID_UPDATE_IDENTITY.json NATIVE_BUILD.json W49-Web-preview.zip W49_BROWSER_QA.json W49_CONTROLLER_QA.json W49_MOBILE_QA.json W49_WINDOWS_INSTALL_QA.json
+          python midgard-offline/tools/verify-native-release-package.py --folder "$RUNNER_TEMP/verified" --commit "$GITHUB_SHA"
+      - name: Test real updater download and verification using an isolated signed HTTPS feed
+        env:
+          SIGN_PEM: ${{ secrets.SVV_UPDATE_SIGNING_KEY_PEM }}
+        run: |
+          python midgard-offline/review/w49-private-feed-qa.py --folder "$RUNNER_TEMP/verified" --output "$RUNNER_TEMP/verified/W49_FEED_QA.json"
+      - name: Verify final package set and prepare SHA-256 and release draft
+        run: |
+          python - <<'PY'
+          import os,json,hashlib,zipfile
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"verified"
+          sha=os.environ["GITHUB_SHA"]
+          browser=json.loads((root/"W49_BROWSER_QA.json").read_text())
+          assert browser["browser_startup_passed"] and browser["browser_offline_restart_passed"]
+          for name in ["W49_CONTROLLER_QA.json","W49_MOBILE_QA.json","W49_FEED_QA.json"]:
+              assert json.loads((root/name).read_text())["passed"]
+          install=json.loads((root/"W49_WINDOWS_INSTALL_QA.json").read_text())
+          assert install["signed_install_over_passed"] and install["canary_unchanged"] and install["previous_retained"]
+          with zipfile.ZipFile(root/"W49-Web-preview.zip") as web:
+              assert web.testzip() is None and json.loads(web.read("manifest.json"))["version"]==sha
+          report={"commit":sha,"sequence":243011,"version":"0.3.6.1-vv49-beta1","candidate_packages_verified":True,"signed_native_manifests_verified":True,"private_signed_feed_passed":True,"web_browser_offline_passed":True,"windows_launcher_install_over_passed":True,"physical_android_update_tested":False,"physical_wifi_tested":False,"browser_real_save_upgrade_tested":False,"stable_enabled":False,"public_web_deployed":False}
+          (root/"W49_CLOUD_QA.json").write_text(json.dumps(report,indent=2)+"\n")
+          with (root/"SHA256SUMS.txt").open("w") as out:
+              for path in sorted(root.iterdir()):
+                  if path.name=="SHA256SUMS.txt": continue
+                  with path.open("rb") as stream: digest=hashlib.file_digest(stream,"sha256").hexdigest()
+                  out.write(digest+"  "+path.name+"\n")
+          PY
+          python midgard-offline/tools/w49-draft-candidate.py upload "$RUNNER_TEMP/verified/W49_FEED_QA.json" "$RUNNER_TEMP/verified/W49_CLOUD_QA.json" "$RUNNER_TEMP/verified/SHA256SUMS.txt"
+          python midgard-offline/tools/w49-draft-candidate.py finalize --folder "$RUNNER_TEMP/verified"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: w49-final-verification-reports
+          path: |
+            ${{ runner.temp }}/verified/W49_FEED_QA.json
+            ${{ runner.temp }}/verified/W49_CLOUD_QA.json
+            ${{ runner.temp }}/verified/SHA256SUMS.txt
+          if-no-files-found: ignore
+          retention-days: 30
