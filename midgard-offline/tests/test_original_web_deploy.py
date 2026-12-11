@@ -184,6 +184,52 @@ class CloudflarePagesOnlyTests(unittest.TestCase):
             self.assertEqual(b"".join((base / "second" / item["path"]).read_bytes()
                                       for item in second["parts"]), updated)
 
+    def test_live_web_manifest_accepts_both_chunk_address_formats(self):
+        from copy import deepcopy
+        qa_file = Path(__file__).resolve().parents[1] / "review/run-live-web-qa.py"
+        qa_spec = importlib.util.spec_from_file_location("live_web_qa", qa_file)
+        qa = importlib.util.module_from_spec(qa_spec)
+        qa_spec.loader.exec_module(qa)
+        version = "a" * 40
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pck = root / "index.pck"
+            wasm = root / "index.wasm"
+            unit = mod.PCK_MIN_PART
+            block = b"x" * (unit + 97) + b"\x53\x96\xad"
+            pck.write_bytes(block * 2 + b"tail")
+            wasm.write_bytes(b"123456")
+            modern = mod._split(pck, root / "modern", version, 3 * unit)
+            legacy = mod._split(pck, root / "legacy", version, unit)
+            fixed = mod._split(wasm, root / "wasm", version, 3)
+            self.assertEqual(len(modern["parts"]), 3)
+            self.assertEqual(modern["parts"][0], modern["parts"][1])
+            manifest = {
+                "schema": 1, "version": version,
+                "static_assets": [{"name": name, "size": 1, "sha256": "b" * 64}
+                                  for name in sorted(qa.REQUIRED)],
+                "large_assets": {"index.pck": modern, "index.wasm": fixed},
+            }
+            qa.validate_map(manifest, version)
+            older = deepcopy(manifest)
+            older["large_assets"]["index.pck"] = legacy
+            qa.validate_map(older, version)
+            # Mixed ordinals, malformed paths, wrong digest and wrong asset
+            # names must still fail; fixed-size WASM keeps positional ordinals.
+            mutations = [
+                ("index.pck", 2, modern["parts"][2]["path"].replace("0000.bin", "0002.bin")),
+                ("index.wasm", 1, fixed["parts"][1]["path"].replace("0001.bin", "0000.bin")),
+                ("index.pck", 0, "../bad"),
+                ("index.pck", 0, f"parts/{'c' * 64}/index.pck/0000.bin"),
+                ("index.pck", 0, modern["parts"][0]["path"].replace("/index.pck/", "/index.wasm/")),
+            ]
+            for name, index, path in mutations:
+                with self.subTest(name=name, index=index, path=path):
+                    invalid = deepcopy(manifest)
+                    invalid["large_assets"][name]["parts"][index]["path"] = path
+                    with self.assertRaisesRegex(ValueError, "invalid content-addressed chunk path"):
+                        qa.validate_map(invalid, version)
+
     def test_invalid_version_no_export_or_reusing_output_fails_closed(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

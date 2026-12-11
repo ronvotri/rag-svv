@@ -95,12 +95,21 @@ def validate_map(manifest, expected):
         require(isinstance(parts, list) and 0 < len(parts) <= 4096 and
                 isinstance(asset.get("sha256"), str) and HEX.fullmatch(asset["sha256"]),
                 "invalid binary part map")
+        # New PCK content boundaries intentionally use ordinal zero for
+        # every digest so an unchanged chunk keeps its URL after relocation.
+        # Preserve legacy positional maps, but reject mixed path conventions.
+        content_paths = name.endswith(".pck") and all(
+            isinstance(row, dict) and row.get("path") == f"parts/{row.get('sha256')}/{name}/0000.bin"
+            for row in parts
+        )
         total = 0
         for index, row in enumerate(parts):
+            require(isinstance(row, dict), "invalid chunk metadata")
             digest, size = row.get("sha256"), row.get("size")
             require(isinstance(digest, str) and HEX.fullmatch(digest) and
                     type(size) is int and 0 < size <= MAX_FILE, "invalid chunk metadata")
-            require(row.get("path") == f"parts/{digest}/{name}/{index:04d}.bin",
+            ordinal = 0 if content_paths else index
+            require(row.get("path") == f"parts/{digest}/{name}/{ordinal:04d}.bin",
                     "invalid content-addressed chunk path")
             total += size
         require(type(asset.get("size")) is int and total == asset["size"],
