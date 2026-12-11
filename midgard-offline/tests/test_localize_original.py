@@ -699,12 +699,14 @@ class OriginalLocalization(unittest.TestCase):
         self.assertNotIn("Tháp Vô Tận và tái sinh", assistant)
 
     def test_mobile_readable_hud_fonts(self):
-        """1.5x text on mobile only: preserve PC controls and world sprites."""
+        """Bound landscape mobile font sizes without scaling the controls."""
         script = (MODULE_PATH.parents[1] / "original-addons" /
                   "web_mobile_performance.gd").read_text(encoding="utf-8")
         self.assertIn('if not OS.has_feature("web"):', script)
         self.assertIn('if detected != true:', script)
-        self.assertIn("const TEXT_SCALE := 1.5", script)
+        self.assertIn("const TEXT_SCALE := 0.75", script)
+        self.assertIn("const TEXT_MIN_SIZE := 14", script)
+        self.assertIn("const TEXT_MAX_SIZE := 24", script)
         self.assertIn("var _pending_controls: Array[WeakRef]", script)
         self.assertIn("if MouseWalk.touch():", script)
         self.assertIn('node_added.connect(_on_ui_node_added)', script)

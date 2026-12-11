@@ -151,6 +151,8 @@ func _run() -> void:
 	await wait_ui()
 	world.menus.close()
 	check(MouseWalk.touch(), "native touch mode enabled")
+	check(SVVWebMobilePerformance._target_text_size(32) == 24
+		and SVVWebMobilePerformance._target_text_size(16) == 14, "mobile scales large type and keeps a readable floor")
 	for compact in [false, true]:
 		var mode := "landscape-compact" if compact else "landscape"
 		var screen := Vector2i(600, 338) if compact else Vector2i(720, 405)

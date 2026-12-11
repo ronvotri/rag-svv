@@ -6,10 +6,10 @@ const MEDIUM_LANDSCAPE := Vector2i(560, 315)
 const LOW_LANDSCAPE := Vector2i(520, 293)
 const FPS_TARGET := 60
 const SAMPLE_SECONDS := 5.0
-# Text-only readability target. Gameplay coordinates and PC visuals stay intact.
-const TEXT_SCALE := 1.5
-const TEXT_MIN_SIZE := 15
-const TEXT_MAX_SIZE := 32
+# Fit more copy in landscape while protecting the smallest phone labels.
+const TEXT_SCALE := 0.75
+const TEXT_MIN_SIZE := 14
+const TEXT_MAX_SIZE := 24
 
 var _mobile_web: bool = false
 var _mobile_text: bool = false
@@ -164,4 +164,4 @@ func _scale_theme_font(control: Control, theme_key: String) -> void:
 
 
 func _target_text_size(original: int) -> int:
-	return maxi(original, clampi(int(ceil(float(original) * TEXT_SCALE)), TEXT_MIN_SIZE, TEXT_MAX_SIZE))
+	return clampi(roundi(float(original) * TEXT_SCALE), TEXT_MIN_SIZE, TEXT_MAX_SIZE)

@@ -107,3 +107,8 @@ năng đầu trận và khi lên cấp dùng hai cột trên màn nhỏ, giữ m
 và cho phép kéo cuộn mà không xác nhận lựa chọn. Probe kiểm tra cả ba
 đường dẫn trên save QA riêng. Xem ảnh và log tại
 `work/w49-update/mobile-card-skill-acceptance/`.
+
+Chữ mobile được thu gọn theo phản hồi, từ hệ số 1,5 xuống 0,75, với sàn
+14 và trần 24 theo đơn vị giao diện Godot. Vùng chạm vẫn theo kích thước
+các nút. Phiên `work/w49-update/mobile-compact-text-qa/` kiểm tra lại các
+màn trên với cỡ chữ mới.

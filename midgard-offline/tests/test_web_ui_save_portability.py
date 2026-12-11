@@ -71,7 +71,7 @@ class TestOfflineWebSaveAndUI(unittest.TestCase):
     def test_mobile_text_and_fullscreen_bounds(self):
         perf = (ADDONS / "web_mobile_performance.gd").read_text(encoding="utf-8")
         safe = (ADDONS / "web_map_safe_fit.gd").read_text(encoding="utf-8")
-        self.assertIn("const TEXT_SCALE := 1.5", perf)
+        self.assertIn("const TEXT_SCALE := 0.75", perf)
         self.assertIn("Window.CONTENT_SCALE_ASPECT_KEEP", perf)
         self.assertNotIn("Window.CONTENT_SCALE_ASPECT_EXPAND", perf)
         self.assertIn("EDGE_PADDING := 18.0", safe)
