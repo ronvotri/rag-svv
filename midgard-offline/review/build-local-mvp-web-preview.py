@@ -87,20 +87,26 @@ def run(args, timeout=900):
     subprocess.run([str(x) for x in args], check=True, timeout=timeout)
 
 
+def candidate_pin(version):
+    reviewed = (load("prepare-w49-publisher").PIN if version == "0.3.6.1" else
+                json.loads((ROOT / "review/upstream-0.2.13-update.json").read_text(encoding="utf-8"))["observed_merged_pck"])
+    return {"pck_size": reviewed["size"], "pck_sha256": reviewed["sha256"]}
+
+
 def build(args):
     cloud = load("cloud-build-original")
     pin = json.loads((ROOT / "review/upstream-0.2.11-pin.json").read_text(encoding="utf-8"))
     candidate = bool(getattr(args, "upstream_candidate", False))
+    publisher_version = getattr(args, "publisher_version", "0.2.13")
     friend_release = bool(getattr(args, "wave46_release", False))
     isolated_playtest = bool(getattr(args, "wave46_playtest", False))
     if friend_release and isolated_playtest:
         raise ValueError("Select exactly one W46 export scope")
     friend_playtest = friend_release or isolated_playtest
     if friend_playtest and not candidate:
-        raise ValueError("Wave46 requires the reviewed 0.2.13 candidate")
+        raise ValueError("Wave46 requires a reviewed publisher candidate")
     if candidate:
-        update = json.loads((ROOT / "review/upstream-0.2.13-update.json").read_text(encoding="utf-8"))
-        pin = {"pck_size": update["observed_merged_pck"]["size"], "pck_sha256": update["observed_merged_pck"]["sha256"]}
+        pin = candidate_pin(publisher_version)
     config = json.loads((ROOT / "config/cloud-tools.json").read_text(encoding="utf-8"))
     if args.pck.stat().st_size != pin["pck_size"] or cloud.digest(args.pck) != pin["pck_sha256"]:
         raise ValueError("Local PCK differs from the explicitly selected reviewed bytes")
@@ -132,16 +138,19 @@ def build(args):
             print("LOCAL_MVP_PREPARE_STEP native_activities", flush=True)
             load("patch-offline-native-activities").apply(project)
             patcher = load("patch-native-destination-review")
-            patch_file(project / "scripts/ui/menus.gd", patcher.inject)
-            patch_file(project / "scripts/core/main.gd", patcher.inject_town_class)
-            contract = load("audit-native-destinations").inspect(recovered)["selected_native_menu"]
+            if publisher_version == "0.3.6.1":
+                contract = patcher.verify_modern(project)
+            else:
+                patch_file(project / "scripts/ui/menus.gd", patcher.inject)
+                patch_file(project / "scripts/core/main.gd", patcher.inject_town_class)
+                contract = load("audit-native-destinations").inspect(recovered)["selected_native_menu"]
             if contract is None:
                 raise ValueError("Candidate destination contract changed")
             (project / "addons/svv_offline/native_destination_review.json").write_text(json.dumps(contract), encoding="utf-8")
             config_path = project / "project.godot"
             config_path.write_text(load("prepare-original-offline").set_setting(
                 config_path.read_text(encoding="utf-8"), "application", "config/version",
-                '"0.2.13-offline-beta"'), encoding="utf-8")
+                json.dumps(publisher_version + "-offline-beta")), encoding="utf-8")
         print("LOCAL_MVP_PREPARE_STEP assets", flush=True)
         load("install-start-background").install(project)
         cloud.configure_android_texture_import(project)
@@ -367,10 +376,29 @@ def build(args):
             for line in markers:
                 print(line,flush=True)
             required = ("party_started","scheduler_started","both_perks","heal_and_save","scheduler_preserved","both_snapshots","both_closed","journal")
-            w47_required = ("w47_recruited_identity_acolyte","w47_recruited_identity_swordsman","w47_recruited_identity_archer","w47_recruited_party_identity","w47_square_portrait_1280","w47_readable_back_1280","w47_square_portrait_844","w47_readable_back_844","w47_square_portrait_390","w47_readable_back_390","w47_web_heart_icons","w47_no_donation_in_town","w48_giftcode_native_menu","w48_giftcode_reward_persisted","w48_giftcode_duplicate_rejected","w48_giftcode_bad_code_rejected","w48_giftcode_keypad","w48_giftcode_dialog_open","w48_giftcode_class_visible","w48_giftcode_class_open","w48_cloud_heading_removed","w48_spanish_ui_copy","w48_artist_button_hidden","w48_native_town_shop_hidden","w48_native_town_shop_stays_hidden","w49_live_heart_icons","w49_failure_notice_visible","w49_failure_notice_before_10s","w49_failure_notice_hidden_no_save_change","w49_mira_failed_run_closed","w49_mira_retry_worst_roll_preserves_progress","w49_mira_retry_real_map","w49_objective_beacon_visible","w49_objective_distance_hint","w49_objective_removed_no_stale_hint","w49_objective_hidden_on_failure")
+            w47_required = ("w47_recruited_identity_acolyte","w47_recruited_identity_swordsman","w47_recruited_identity_archer","w47_recruited_party_identity","w47_square_portrait_1280","w47_readable_back_1280","w47_square_portrait_844","w47_readable_back_844","w47_square_portrait_390","w47_readable_back_390","w47_web_heart_icons","w47_no_donation_in_town","w48_giftcode_native_menu","w48_giftcode_reward_persisted","w48_giftcode_duplicate_rejected","w48_giftcode_bad_code_rejected","w48_giftcode_keypad","w48_giftcode_dialog_open","w48_giftcode_class_visible","w48_giftcode_class_open","w48_cloud_heading_removed","w48_spanish_ui_copy","w48_artist_button_hidden","w48_native_town_shop_hidden","w48_native_town_shop_stays_hidden")
             if result.returncode or "SCRIPT ERROR:" in result.stdout+result.stderr or "W45_NATIVE_QA COMPLETE errors=0" not in markers or any("W45_NATIVE_QA PASS w46_candidate_"+key not in markers for key in required) or any("W45_NATIVE_QA PASS "+key not in markers for key in w47_required):
                 print(result.stdout+result.stderr,flush=True)
                 raise ValueError("Wave46 export-project integration smoke failed")
+            if friend_release or isolated_playtest:
+                guest_env = env.copy()
+                for variable in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+                    directory = work / "friend-guest-profile" / variable.lower()
+                    directory.mkdir(parents=True, exist_ok=True)
+                    guest_env[variable] = str(directory)
+                guest = subprocess.run([str(godot), "--headless", "--path", str(project),
+                    "res://addons/svv_offline/qa/friend_party_native_probe.tscn", "--",
+                    "--offline-test", "--no-native", "--wave46-playtest", "--wave46-guest-smoke",
+                    *(["--wave46-release-smoke"] if friend_release else [])], env=guest_env,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+                required_guest = load("enable-friend-native-release-wave46").W49_GUEST_QA
+                lines = guest.stdout.splitlines()
+                if (guest.returncode or "SCRIPT ERROR:" in guest.stdout + guest.stderr
+                        or "W45_NATIVE_QA COMPLETE errors=0" not in lines
+                        or any("W45_NATIVE_QA PASS " + key not in lines for key in required_guest)):
+                    print(guest.stdout + guest.stderr, flush=True)
+                    raise ValueError("W49 NPC guest recovery and marker acceptance failed")
+                print("W49_WEB_GUEST_QA validated against disposable profile", flush=True)
             if friend_release:
                 result=subprocess.run([str(godot),"--headless","--path",str(project),"res://svv_w46_legacy_save_qa.tscn","--",*migration_args],env=migration_env,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=120)
                 for line in result.stdout.splitlines():
@@ -439,6 +467,7 @@ def main():
     parser.add_argument("--town-visual-output", type=lambda p: Path(p).expanduser().resolve(), help="Optional isolated renderer screenshot review (Linux/Xvfb)")
     parser.add_argument("--auto-tools", action="store_true", help="Download verified build tools/fonts only on Linux/WSL")
     parser.add_argument("--upstream-candidate", action="store_true", help="Use the independently verified merged 0.2.13 PCK and native destinations; never apply a second patch")
+    parser.add_argument("--publisher-version", choices=["0.2.13", "0.3.6.1"], default="0.2.13")
     scope=parser.add_mutually_exclusive_group()
     scope.add_argument("--wave46-playtest", action="store_true", help="Isolated friendship candidate")
     scope.add_argument("--wave46-release", action="store_true", help="Same-namespace Web release; requires real legacy save acceptance")
@@ -454,8 +483,7 @@ def main():
             parser.error("Use --auto-tools or explicit local tool paths, not both")
         pin = json.loads((ROOT / "review/upstream-0.2.11-pin.json").read_text(encoding="utf-8"))
         if args.upstream_candidate:
-            update = json.loads((ROOT / "review/upstream-0.2.13-update.json").read_text(encoding="utf-8"))
-            pin = {"pck_size": update["observed_merged_pck"]["size"], "pck_sha256": update["observed_merged_pck"]["sha256"]}
+            pin = candidate_pin(args.publisher_version)
         if args.pck.stat().st_size != pin["pck_size"] or load("cloud-build-original").digest(args.pck) != pin["pck_sha256"]:
             parser.error("Local PCK differs from reviewed 0.2.11 bytes")
         provision_linux_tools(args)

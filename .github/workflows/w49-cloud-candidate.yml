@@ -1,0 +1,91 @@
+name: W49 candidate - Godot 0.3.6.1
+
+on:
+  push:
+    branches: [integration/w49-ui-community]
+    paths:
+      - "midgard-offline/**"
+      - ".github/workflows/w49-cloud-candidate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    if: github.ref_name == 'integration/w49-ui-community'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [web, windows, android]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'android'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        if: matrix.target == 'android'
+      - name: Verify authored tools and patch dictionaries
+        working-directory: midgard-offline
+        run: |
+          python -m pip install cryptography
+          python -m py_compile tools/*.py review/build-local-mvp-web-preview.py
+          python -m unittest discover -s tests -p 'test_*.py'
+      - name: Reconstruct the exact W49 publisher input
+        working-directory: midgard-offline
+        run: |
+          python tools/prepare-w49-publisher.py --work "$RUNNER_TEMP/w49-publisher"
+          echo "SVV_PINNED_PCK=$RUNNER_TEMP/w49-publisher/MidgardSurvivors-0.3.6.1-candidate.pck" >> "$GITHUB_ENV"
+      - name: Build and verify the local Web candidate
+        if: matrix.target == 'web'
+        working-directory: midgard-offline
+        run: |
+          python review/build-local-mvp-web-preview.py --authorized-local-client --auto-tools \
+            --pck "$SVV_PINNED_PCK" --upstream-candidate --publisher-version 0.3.6.1 \
+            --wave46-release --output "$RUNNER_TEMP/w49-web"
+          python tools/prepare-original-web-deploy.py --source "$RUNNER_TEMP/w49-web" \
+            --output "$RUNNER_TEMP/w49-pages" --version "$GITHUB_SHA"
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          python review/run-live-web-qa.py --expected "$GITHUB_SHA" --browser \
+            --local-package "$RUNNER_TEMP/w49-pages/public" --output "$RUNNER_TEMP/w49-browser.json"
+      - name: Load retained Android signing identity
+        if: matrix.target == 'android'
+        working-directory: midgard-offline
+        env:
+          KEY_B64: ${{ secrets.SVV_ANDROID_KEYSTORE_B64 }}
+        run: |
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          python - <<'PY'
+          import base64, hashlib, json, os
+          from pathlib import Path
+          key = base64.b64decode(os.environ["KEY_B64"], validate=True)
+          expected = json.loads(Path("config/android-signing-public.json").read_text())["keystore_sha256"]
+          assert hashlib.sha256(key).hexdigest() == expected
+          path = Path(os.environ["RUNNER_TEMP"]) / "w49-retained.keystore"
+          path.write_bytes(key)
+          path.chmod(0o600)
+          with Path(os.environ["GITHUB_ENV"]).open("a") as env:
+              env.write(f"SVV_ANDROID_KEYSTORE_PATH={path}\n")
+          PY
+      - name: Build native candidate after save and friendship tests
+        if: matrix.target != 'web'
+        working-directory: midgard-offline
+        run: python tools/build-native-cloud.py --target "${{ matrix.target }}" --publisher-version 0.3.6.1
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: w49-${{ matrix.target }}-qa
+          path: |
+            ${{ runner.temp }}/w49-browser.json
+            midgard-offline/work/native-cloud/${{ matrix.target }}/artifacts/NATIVE_BUILD.json
+          if-no-files-found: error

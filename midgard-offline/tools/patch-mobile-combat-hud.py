@@ -35,38 +35,31 @@ func _draw() -> void :
 
 def hud(text):
     if "func _svv_build_combat_actions()" in text:
-        return text
+        return place_touch_hud(text)
     changes = (
         ('func _build_plate() -> void :', '''var _svv_combat_actions: HBoxContainer
-var _svv_map_button: Button
-var _svv_map_open := false
 
 func _svv_build_combat_actions() -> void:
 	_svv_combat_actions = HBoxContainer.new()
 	_svv_combat_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_svv_combat_actions.set_meta("svv_compact_mobile_text", true)
-	_svv_combat_actions.add_theme_constant_override("separation", 5)
+	_svv_combat_actions.add_theme_constant_override("separation", 4)
 	_root.add_child(_svv_combat_actions)
 	for spec in [
 		["EquipTouch", tr("Equipo"), _on_basic_menu.bind("equip")],
-		["PauseTouch", tr("Pausa"), _on_basic_menu.bind("option")],
-		["MapTouch", tr("Mapa"), _svv_toggle_map],
+		["OptionsTouch", tr("Opciones"), _on_basic_menu.bind("option")],
 	]:
 		var button := UiKit.button(str(spec[1]))
 		button.name = str(spec[0])
-		button.custom_minimum_size = Vector2(66, 44)
-		button.add_theme_font_size_override("font_size", 17)
+		button.custom_minimum_size = Vector2(65, 26)
+		for state in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+			var skin := button.get_theme_stylebox(state).duplicate() as StyleBox
+			skin.content_margin_top = 3
+			skin.content_margin_bottom = 3
+			button.add_theme_stylebox_override(state, skin)
+		button.add_theme_font_size_override("font_size", 12)
+		button.set_meta("svv_mobile_text_scaled", true)
 		button.pressed.connect(spec[2])
 		_svv_combat_actions.add_child(button)
-		if button.name == "MapTouch":
-			_svv_map_button = button
-	_svv_combat_actions.hide()
-
-func _svv_toggle_map() -> void:
-	if world == null or not world.running or world.busy():
-		return
-	_svv_map_open = not _svv_map_open
-	_layout()
 
 func _build_plate() -> void :'''),
         ('_root.add_child(_basic)', '''_root.add_child(_basic)
@@ -79,24 +72,91 @@ func _build_plate() -> void :'''),
         ('_boss_panel.size.x * k) * 0.5), 8)', '_boss_panel.size.x * k) * 0.5), 58.0 if MouseWalk.touch() else 8.0)'),
         ('_time_window.scale = Vector2(k, k)', """var map_scale := minf(k, (view.y - 66.0) / maxf(1.0, _time_window.size.y)) if MouseWalk.touch() else k
 	_time_window.scale = Vector2(map_scale, map_scale)"""),
-        ('_time_window.size.x * k, 8)', '_time_window.size.x * map_scale, 58.0 if MouseWalk.touch() else 8.0)'),
+        ('_time_window.size.x * k, 8)', '_time_window.size.x * map_scale, 8.0)'),
         ('(_time_window.size.y + 4) * k if', '(_time_window.size.y + 4) * map_scale if'),
         ('(_time_window.size.y + 4 + QUEST_SLOT) * k)', '(_time_window.size.y + 4 + QUEST_SLOT) * map_scale)'),
-        ('_time_window.visible = panel_shown("hud_map")', '''var map_available := panel_shown("hud_map")
-	_time_window.visible = map_available and (not MouseWalk.touch() or _svv_map_open)
+        ('_basic.scale = Vector2(k, k)', '''_basic.scale = Vector2(k, k)
+	var info_bottom := 8.0 + _basic.size.y * k + 4.0
 	if is_instance_valid(_svv_combat_actions):
-		_svv_map_button.visible = map_available
-		_svv_combat_actions.visible = world != null and world.running
-		if not _svv_combat_actions.visible:
-			_svv_map_open = false
 		_svv_combat_actions.reset_size()
-		_svv_combat_actions.position = Vector2(view.x - _svv_combat_actions.size.x - 8.0, 8.0)'''),
-        ('var corner_y: = 8.0', 'var corner_y: = 58.0 if MouseWalk.touch() else 8.0'),
+		_svv_combat_actions.position = Vector2(8.0, info_bottom)
+		info_bottom += _svv_combat_actions.size.y + 4.0'''),
+        ('_cards_win.position = Vector2(8, 8 + RoBasicWindow.BG_SIZE.y * k + 4)', '_cards_win.position = Vector2(8, info_bottom)'),
+        ('_pact_row.position = Vector2(8, 8 + (_basic.size.y + 4) * k)', '_pact_row.position = Vector2(8, info_bottom)'),
         ('corner_y = _streak.position.y + (_streak.size.y + 6.0) * k', 'corner_y = maxf(corner_y, _streak.position.y + (_streak.size.y + 6.0) * k)'),
     )
     for old, new in changes:
         text = once(text, old, new)
-    return text.replace("RoBasicWindow.BG_SIZE.y * k", "_basic.size.y * k")
+    return place_touch_hud(text.replace("RoBasicWindow.BG_SIZE.y * k", "_basic.size.y * k"))
+
+
+def place_touch_hud(text):
+    if "_svv_wait_for_live_player" in text:
+        return text
+    text = once(text, "\t_root = Control.new()\n", """	_root = Control.new()
+	_root.hide()
+""")
+    text = once(text, "func bind(p_world: World) -> void :\n", """func bind(p_world: World) -> void :
+	_root.hide()
+""")
+    text = once(text, """func _process(delta: float) -> void :
+	if world == null or world.player == null or not world.running:
+		return
+""", """func _process(delta: float) -> void :
+	if _svv_wait_for_live_player(delta):
+		return
+	if world == null or world.player == null or not world.running:
+		return
+""")
+    text = once(text, "func _tick(delta: float) -> void :", """func _svv_wait_for_live_player(delta: float) -> bool:
+	if not is_instance_valid(world) or not world.running or not is_instance_valid(world.player):
+		_root.hide()
+		return true
+	if _root.visible:
+		return false
+	# The first render must use the current hero and measured viewport.
+	_tick(delta)
+	_root.show()
+	return true
+
+func _tick(delta: float) -> void :""")
+    text = once(text, """func _layout() -> void :
+	var view: = get_viewport().get_visible_rect().size
+	var k: = UiKit.whole_k(view)""", """func _layout() -> void :
+	var view: = get_viewport().get_visible_rect().size
+	var k: = UiKit.whole_k(view)
+	if MouseWalk.touch():
+		k = minf(k, 0.9)
+		_basic.position = Vector2(8, 8)""")
+    text = once(text, 'win.body.add_child(_skill_row)', '''if MouseWalk.touch():
+		bar.hide()
+		(win.body.get_parent() as Control).add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		var strip := HBoxContainer.new()
+		strip.add_theme_constant_override("separation", 6)
+		win.body.add_child(strip)
+		strip.add_child(_skill_row)
+		_skill_rule.reparent(strip, false)
+		_skill_rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_skill_title.add_theme_color_override("font_color", Color.WHITE)
+		_skill_title.add_theme_color_override("font_outline_color", Color("14263e"))
+		_skill_title.add_theme_constant_override("outline_size", 4)
+		_skill_title.add_theme_font_size_override("font_size", 14)
+		_skill_title.set_meta("svv_mobile_text_scaled", true)
+	else:
+		win.body.add_child(_skill_row)''')
+    text = once(text, '_skill_title.text = tr("Skills  %d/%d") % [_skill_slots.size(), world.player.max_skills()]',
+                '_skill_title.text = ("%d/%d" if MouseWalk.touch() else tr("Skills  %d/%d")) % [_skill_slots.size(), world.player.max_skills()]')
+    text = once(text, '_skill_title.add_theme_color_override("font_color", UiStyles.HUD_TITLE_TEXT)',
+                '_skill_title.add_theme_color_override("font_color", Color.WHITE if MouseWalk.touch() else UiStyles.HUD_TITLE_TEXT)')
+    text = once(text, '_skill_title.add_theme_color_override("font_color", GameData.CLASS_RULE_COLOR if full else UiStyles.HUD_TITLE_TEXT)',
+                'if not MouseWalk.touch():\n\t\t_skill_title.add_theme_color_override("font_color", GameData.CLASS_RULE_COLOR if full else UiStyles.HUD_TITLE_TEXT)')
+    return once(text, """var map_scale := minf(k, (view.y - 66.0) / maxf(1.0, _time_window.size.y)) if MouseWalk.touch() else k""",
+                """var map_scale := k
+	if MouseWalk.touch():
+		var max_width := clampf(view.x * 0.28, 118, 155)
+		var max_height := clampf(view.y * 0.40, 95, 150)
+		map_scale = minf(k, minf(max_width / maxf(1.0, _time_window.size.x),
+			max_height / maxf(1.0, _time_window.size.y)))""")
 
 
 def sticks(text):
@@ -108,14 +168,14 @@ def sticks(text):
 	_pad.draw_arc(c, stick_r(), 0.0, TAU, 48, Color(1, 1, 1, 0.6 if held else 0.35), 3.0, true)
 	_pad.draw_circle(c + off.limit_length(stick_r()), STICK_KNOB * stick_k(), Color(1, 1, 1, 0.65 if held else 0.35))""",
                 """func _svv_visible_stick_radius() -> float:
-	return stick_r() * 0.72
+	return minf(stick_r() * 0.48, get_viewport().get_visible_rect().size.y * 0.11)
 
 func _draw_stick(c: Vector2, off: Vector2, held: bool) -> void :
 	var radius := _svv_visible_stick_radius()
 	_pad.draw_circle(c, radius, Color(0, 0, 0, 0.22 if held else 0.045))
 	_pad.draw_arc(c, radius, 0.0, TAU, 48, Color(1, 1, 1, 0.6 if held else 0.24), 2.0, true)
 	var travel := off.limit_length(stick_r()) * (radius / stick_r())
-	_pad.draw_circle(c + travel, STICK_KNOB * stick_k() * 0.75, Color(1, 1, 1, 0.65 if held else 0.24))""")
+	_pad.draw_circle(c + travel, minf(STICK_KNOB * stick_k() * 0.48, radius * 0.47), Color(1, 1, 1, 0.65 if held else 0.24))""")
 
 
 def controller_visibility(text):

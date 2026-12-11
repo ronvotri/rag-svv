@@ -75,8 +75,10 @@ func _process(delta: float) -> void:
 		return
 	if not is_instance_valid(_discord_source):
 		_rebind_publisher()
-	toolbar.visible = world != null and not world.running and not has_modal() and not get_tree().paused
+	toolbar.visible = world != null and world.menus != null and not world.running and not has_modal() and not get_tree().paused
 	if toolbar.visible and world.menus != null and not str(world.menus.mode()) in ["closed", "town", "class_select"]:
+		toolbar.hide()
+	if toolbar.visible and MouseWalk.touch() and str(world.menus.mode()) == "closed" and not is_instance_valid(world.town):
 		toolbar.hide()
 	if is_instance_valid(gift_button):
 		gift_button.visible = world != null and not world.running and world.menus != null and str(world.menus.mode()) == "class_select"
@@ -575,6 +577,9 @@ func modal_root() -> Node:
 			return node
 	var world: World = SVVAssistant._world()
 	if world != null and world.menus != null:
+		var closet := world.menus._root.find_child("WardrobeTouchWindow", false, false) as Control
+		if is_instance_valid(closet) and closet.is_visible_in_tree() and not closet.is_queued_for_deletion():
+			return closet
 		var options: Variant = world.menus.get("_options")
 		if is_instance_valid(options) and options is Control and options.is_visible_in_tree():
 			return options
@@ -655,6 +660,10 @@ func close_modal() -> bool:
 		SVVMiraTown._close_dialog()
 	elif modal == SVVOfflineEvents.panel:
 		SVVOfflineEvents._close()
+	elif modal.has_meta("svv_closet_close"):
+		var close_closet: Callable = modal.get_meta("svv_closet_close")
+		if close_closet.is_valid():
+			close_closet.call()
 	else:
 		var world: World = SVVAssistant._world()
 		if world != null and world.menus != null and modal == world.menus.get("_options"):

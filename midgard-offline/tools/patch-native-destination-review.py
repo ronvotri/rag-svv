@@ -46,6 +46,22 @@ def inject(source):
     body = body.replace(shop_anchor, shop_anchor + shop_button, 1)
     return source[:at] + HOOK + body + source[stop:]
 
+def verify_modern(project):
+    """Use the NearqWindow already patched by offline native activities."""
+    menus = (project / "scripts/ui/menus.gd").read_text(encoding="utf-8")
+    main = (project / "scripts/core/main.gd").read_text(encoding="utf-8")
+    nearq = (project / "scripts/ui/nearq_window.gd").read_text(encoding="utf-8")
+    expected = r"(?m)^func show_teleporter\(class_id: String\) -> void\s*:\n\tNearqWindow.show\(self, class_id\)\s*$"
+    if len(re.findall(expected, menus)) != 1 or main.count(CLASS_STAMP) != 1:
+        raise ValueError("The native NearqWindow owner or town class stamp changed")
+    if nearq.count('# SVV modern offline destinations') != 1 or any(
+        nearq.count('"svv_destination": "' + route + '"') != 1 for route in ("training", "festival", "world_boss")
+    ):
+        raise ValueError("The modern destination routes were not installed")
+    return {"script": "res://scripts/ui/menus.gd", "method": "show_teleporter",
+            "parameters": ["class_id: String"], "required": 1}
+
+
 def inject_town_class(source):
     headers = list(re.finditer(r"(?m)^func enter_town\([ \t]*class_id[ \t]*:[ \t]*String\b[^\n]*\)[ \t]*->[ \t]*void[ \t]*:[ \t]*\n", source))
     if len(headers) != 1 or source.count(TOWN_ANCHOR) != 1 or CLASS_STAMP.strip() in source:

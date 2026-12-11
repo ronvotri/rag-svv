@@ -34,7 +34,7 @@ def engine(executable, project, log, *args):
     print('Native Godot stage completed:', log.name, flush=True)
 
 
-def build(target):
+def build(target, publisher_version):
     if not sys.platform.startswith('linux'):
         raise ValueError('Native reconstruction uses the Linux Actions runner')
     cloud = load('cloud-build-original')
@@ -45,7 +45,11 @@ def build(target):
     work.mkdir(parents=True, exist_ok=False)
     tools = json.loads((ROOT / 'config/cloud-tools.json').read_text())
     cached = os.environ.get('SVV_PINNED_PCK')
-    if cached:
+    if publisher_version == '0.3.6.1':
+        publisher = load('prepare-w49-publisher')
+        pck = Path(cached).resolve(strict=True) if cached else publisher.reconstruct(args.godot, args.gdre, work / 'publisher')
+        metadata = {'version':publisher.VERSION, 'source':'official hash-pinned W49 input'}
+    elif cached:
         pck = Path(cached).resolve(strict=True)
         metadata = {'version':'0.2.13', 'source':'authenticated hash-pinned draft input'}
         # prepare-local-gameplay independently checks both size and SHA-256.
@@ -65,10 +69,10 @@ def build(target):
         pck, metadata = load('prepare-upstream-candidate').prepare_candidate(args.godot, base, recovered, work / 'merged')
     project = work / 'prepared'
     load('prepare-local-gameplay').prepare(Namespace(pck=pck, recovered=work / 'recovered',
-        output=project, godot=args.godot, gdre=args.gdre, fonts=args.fonts, cache_project=None))
+        output=project, godot=args.godot, gdre=args.gdre, fonts=args.fonts, cache_project=None, publisher_version=publisher_version))
     release = json.loads((ROOT / 'config/client-updates.json').read_text())
     if release['version'].split('-', 1)[0] != metadata['version']:
-        raise ValueError('Release version does not match the pinned native input; use the local candidate path for 0.3.6.1')
+        raise ValueError('Release version does not match the pinned native input')
     preparer = load('prepare-original-offline')
     config = project / 'project.godot'
     config.write_text(preparer.set_setting(config.read_text(encoding='utf8'), 'application',
@@ -113,4 +117,6 @@ def build(target):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', choices=['windows', 'android'], required=True)
-    build(parser.parse_args().target)
+    parser.add_argument("--publisher-version", choices=["0.2.13", "0.3.6.1"], default="0.2.13")
+    args = parser.parse_args()
+    build(args.target, args.publisher_version)

@@ -14,6 +14,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+W49_GUEST_QA = ("w49_live_heart_icons","w49_failure_notice_visible","w49_failure_notice_before_10s","w49_failure_notice_hidden_no_save_change","w49_mira_failed_run_closed","w49_mira_retry_worst_roll_preserves_progress","w49_mira_retry_real_map","w49_objective_beacon_visible","w49_objective_distance_hint","w49_objective_removed_no_stale_hint","w49_objective_hidden_on_failure")
 NATIVE_SETTING = "config/svv_wave46_native_release"
 FEATURE = "svv_wave46_native_release"
 NAMESPACE = "VotriValley/MidgardSVVMVPPreview"
@@ -216,7 +217,7 @@ def prepare(godot, project, work, target):
     guest = ("party_started","mira_selected","real_rescue_wave","cached_before_ultimate","ward_available","ward_durable","rescue_after_party_write","not_permanent_party","preserve_party_ledger","snapshot_saved","separate_snapshot","disk")
     _run(godot,project,guest_env,[scene_path,"--",*args,"--wave46-playtest","--wave46-guest-smoke"],work/"w46-guest.log",
         tuple("W45_NATIVE_QA PASS w46_guest_"+key for key in guest)
-        +tuple("W45_NATIVE_QA PASS "+key for key in ("w49_live_heart_icons","w49_failure_notice_visible","w49_failure_notice_before_10s","w49_failure_notice_hidden_no_save_change","w49_mira_failed_run_closed","w49_mira_retry_worst_roll_preserves_progress","w49_mira_retry_real_map","w49_objective_beacon_visible","w49_objective_distance_hint","w49_objective_removed_no_stale_hint","w49_objective_hidden_on_failure"))
+        +tuple("W45_NATIVE_QA PASS "+key for key in W49_GUEST_QA)
         +("W45_NATIVE_QA COMPLETE errors=0",),"W45_NATIVE_QA ")
     for path in (seed,scene,seed.with_suffix(".gd.uid"),scene.with_suffix(".tscn.uid")):
         path.unlink(missing_ok=True)
