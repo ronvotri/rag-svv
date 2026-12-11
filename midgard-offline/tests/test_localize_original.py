@@ -110,6 +110,32 @@ class OriginalLocalization(unittest.TestCase):
                              "Giúp tiến hóa kỹ năng Bash (cấp 5).")
             self.assertGreaterEqual(result["supplemental_ui_entries"], 1)
 
+    def test_w49_reported_provoke_description_keeps_mechanics_and_english_names(self):
+        dictionary = MODULE_PATH.parents[1] / "patches/vi-ui.json"
+        translations = locale.load_translations(dictionary)
+        source = "You provoke every monster around, MVPs and Satan Morroc included: they chase you, aim their mechanics at you and take more damage from everyone (it grows like your buffs); you gain a little defense meanwhile. It deals no damage: the pacts don't count it as an attack skill."
+        value = translations[source]
+        for text in ("MVP", "Satan Morroc", "đuổi theo bạn", "Không gây sát thương", "khế ước", "kỹ năng tấn công"):
+            self.assertIn(text, value)
+        self.assertEqual(locale.placeholders(source), locale.placeholders(value))
+        self.assertIn(source, locale.SUPPLEMENTAL_UI_KEYS)
+        keep = json.loads(dictionary.with_name("vi-keep-english.json").read_text(encoding="utf-8"))
+        self.assertTrue({"Bash", "Magnum Break", "Provoke", "Sword Mastery", "Shield Mastery"} <= set(keep))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "work" / "project"
+            (root / "scripts/ui").mkdir(parents=True)
+            (root / "locale").mkdir()
+            (root / "project.godot").write_text("[application]\n", encoding="utf-8")
+            (root / "scripts/ui/lang.gd").write_text('const DEFAULT: = "en"\n', encoding="utf-8")
+            (root / "locale/en.po").write_text(
+                'msgid "provoke_source_id"\nmsgstr ' + json.dumps(source) + '\n\n'
+                'msgid "Provoke"\nmsgstr "Provoke"\n\n', encoding="utf-8")
+            locale.localize(root, dictionary)
+            localized = {row["id"]: row["en"] for row in locale.read_po(root / "locale/vi.po")}
+            self.assertEqual(localized["provoke_source_id"], value)
+            self.assertEqual(localized[source], value)
+            self.assertEqual(localized["Provoke"], "Provoke")
+
     def test_reported_town_dialogue_and_character_labels_are_translated(self):
         root = MODULE_PATH.parents[1]
         translations = locale.load_translations(root / "patches/vi-ui.json")

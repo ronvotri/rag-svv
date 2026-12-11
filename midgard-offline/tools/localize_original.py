@@ -71,6 +71,8 @@ SUPPLEMENTAL_UI_KEYS = (
     # Skill descriptions exposed by the mobile level-up UI. The names of
     # skills remain English; only explanatory prose is localized.
     "Passive: more sword damage on basic attacks.",
+    # W49 screenshot: the exact current Provoke prose, not a skill name.
+    "You provoke every monster around, MVPs and Satan Morroc included: they chase you, aim their mechanics at you and take more damage from everyone (it grows like your buffs); you gain a little defense meanwhile. It deals no damage: the pacts don't count it as an attack skill.",
     "Lets you evolve: Bash (Lv 5)",
     "First aid: you heal every few seconds and bandage yourself: a barrier that holds a share of your max HP.",
     "+5D and +3% max HP, more regeneration, -0.5% damage taken, +3% healing received and +0.5% to the barriers you get. Your autocasts when hit grow with the higher of STR and VIT.",
