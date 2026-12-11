@@ -1,13 +1,13 @@
 name: W48-01 - free giftcode atomic native QA
 on:
   push:
-    branches: [feature/w48-01-giftcode, feature/w48-05-hide-online-shop]
+    branches: [feature/w48-01-giftcode, feature/w48-05-hide-online-shop, feature/w49-01-friend-retry]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   giftcode:
-    if: github.ref == 'refs/heads/feature/w48-01-giftcode' || github.ref == 'refs/heads/feature/w48-05-hide-online-shop'
+    if: github.ref == 'refs/heads/feature/w48-01-giftcode' || github.ref == 'refs/heads/feature/w48-05-hide-online-shop' || github.ref == 'refs/heads/feature/w49-01-friend-retry'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -24,6 +24,8 @@ jobs:
           python -m py_compile midgard-offline/tools/*.py
           python -m unittest discover -s midgard-offline/tests -p 'test_localize_original.py'
           python -m unittest discover -s midgard-offline/tests -p 'test_native_mobile_release.py'
+      - name: Verify journal rules, retry eligibility and rarity preservation
+        run: python midgard-offline/review/run-friend-journal-qa.py
       - name: Retrieve hash-pinned original client
         env:
           GH_TOKEN: ${{ github.token }}

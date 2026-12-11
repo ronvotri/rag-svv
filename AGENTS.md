@@ -6,6 +6,8 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ### Bàn giao Codex — ưu tiên hiện hành từ 2026-12-01
 
+- W49-01: bảng thất bại nhiệm vụ NPC tự ẩn sau 10 giây thực, không xóa tiến độ. Mira bảo đảm gặp lại trên chuyến Prontera hợp lệ cho đến khi kết bạn; NPC đã gặp chưa xong được ưu tiên luân phiên đúng bản đồ, vẫn cần điều kiện pet/tổ đội. Tim HUD và Sổ tay là 10 TextureRect tạo tại runtime, không font/BBCode SVG. QA phải thử thất bại, hết 10s, vào lại map, giữ Save và tim. Xem `midgard-offline/docs/WAVE49_CHECKPOINT_01.md`.
+
 - W48-05: QA #6 PASS trên 9af0ed0 (nút shop native thật ẩn và không hiện lại); chuẩn bị phát hành 243010 / 0.2.13-vv48.2. Kiểm tra deploy và signed packages trước khi báo hoàn tất.
 
 - W48-05: theo yêu cầu chủ dự án, bỏ hẳn nút Cửa hàng online cạnh Nhạc ở Prontera, không dùng nút đó làm Giftcode. Giữ Giftcode màn chọn nhân vật / trình đơn / L3, Tủ ngoại hình và cửa hàng NPC. QA phải xác nhận nút HUD thật đã ẩn và không thể mở lại.

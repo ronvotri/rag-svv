@@ -767,7 +767,7 @@ func _layout_friend_interactions() -> void:
 		if node is Button and is_instance_valid(node.get_parent()) and node.get_parent().get_parent() is PanelContainer:
 			var panel := node.get_parent().get_parent() as PanelContainer
 			if panel.is_visible_in_tree():
-				var ref: Variant = node.get_meta("svv_heart_strip",null)
+				var ref: Variant = node.get_meta("svv_heart_strip") if node.has_meta("svv_heart_strip") else null
 				var adapter := panel.get_parent()
 				if ref is WeakRef and is_instance_valid(adapter):
 					var strip := ref.get_ref() as HBoxContainer

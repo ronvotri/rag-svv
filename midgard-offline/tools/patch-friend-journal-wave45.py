@@ -31,6 +31,14 @@ def transform(source):
                           'const JournalBounty = preload("res://addons/svv_offline/friend_cole_quest.gd")\n'
                           'const JournalIntel = preload("res://addons/svv_offline/friend_kira_quest.gd")\n'
                           'const JournalTrial = preload("res://addons/svv_offline/friend_haneul_quest.gd")\n')
+    # Real texture strip in the original portrait/detail column.
+    source = replace_once(source, '\thero_line.add_child(friend_details)\n',
+                          '\tvar detail_column := VBoxContainer.new()\n'
+                          '\tdetail_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL\n'
+                          '\thero_line.add_child(detail_column)\n'
+                          '\tfriend_heart_strip = SVVUIAccess.make_friend_heart_strip()\n'
+                          '\tdetail_column.add_child(friend_heart_strip)\n'
+                          '\tdetail_column.add_child(friend_details)\n')
     source = replace_once(source, 'title.text = "Bằng hữu Midgard"', 'title.text = "Sổ tay Bạn bè"')
     source = replace_once(source, 'roster_heading.text = "Cư dân Midgard · chọn NPC để xem nhiệm vụ"',
                           'roster_heading.text = "Cư dân Midgard · nơi gặp và tình bạn"')
@@ -234,11 +242,14 @@ func _refresh_friends() -> void:
 			focus_target = card.get_meta("select_button") as Button
 	if selected.is_empty():
 		friend_details.text = "Chưa có hồ sơ nhân vật."
+		friend_heart_strip.hide()
 		friend_action.disabled = true
 		return
 	friend_portrait.texture = _portrait_texture(selected_class)
 	friend_portrait.modulate = Color(0.23, 0.23, 0.23, 1.0) if selected["hidden"] else Color.WHITE
 	friend_portrait.visible = portrait_atlas != null
+	friend_heart_strip.show()
+	SVVUIAccess.set_friend_hearts(friend_heart_strip,int(selected["hearts"]))
 	friend_details.text = Journal.detail_text(selected, rows)
 	friend_action.text = str(selected["action_label"])
 	friend_action.disabled = str(selected["action"]) not in ["party", "legacy_claim"]
