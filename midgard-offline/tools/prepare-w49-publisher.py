@@ -1,4 +1,4 @@
-"""Reconstruct the reviewed 0.3.6.1 PCK from official immutable inputs."""
+"""Reconstruct the reviewed 0.3.6.1 PCK from pinned publisher inputs."""
 import argparse
 import importlib.util
 import json
@@ -10,6 +10,13 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.3.6.1"
 SOURCE = "https://raw.githubusercontent.com/Gon-Analista/midgard-survivors-updates/main/"
+PUBLIC_BASE = {
+    "project_base_version": "0.3.2",
+    "archive_size": 805123954,
+    "pck_size": 936025248,
+    "pck_crc32": "76dfd83f",
+    "pck_sha256": "25dc2642014385eb06d114097b6a2af74a9bd7d73e976de5572cd07c9b05fa8c",
+}
 PIN = {
     "size": 937061257,
     "sha256": "4739b72f66eb2e2cd995281711e8c9fa14759b7c8f0a61016c160e9de69a9870",
@@ -51,21 +58,39 @@ def download_bridge(spec, output, pack):
     return output
 
 
-def reconstruct(godot, gdre, work, base=None, encrypted_dir=None):
+def normalized_project_settings(base, pack):
+    entry = next((e for e in pack.inventory(base)["entries"] if e["path"] == "project.binary"), None)
+    if entry is None or entry["size"] != 10578:
+        raise ValueError("The pinned publisher base has an unexpected project.binary")
+    with base.open("rb") as source:
+        source.seek(entry["offset"])
+        settings = source.read(entry["size"])
+    # Godot's length-prefixed, four-byte-aligned string. Both padded forms
+    # occupy the same space. These are the only changed configuration bytes.
+    current = b"\x05\0\0\0" b"0.3.1\0\0\0"
+    reviewed = b"\x06\0\0\0" b"0.2.11\0\0"
+    if settings.count(current) != 1:
+        raise ValueError("The pinned publisher project version field changed")
+    return settings.replace(current, reviewed, 1)
+
+
+def reconstruct(godot, gdre, work, base=None, encrypted_dir=None, *, public_base=None):
     work = Path(work).resolve()
     work.mkdir(parents=True, exist_ok=True)
     pack = load("update-original-client")
     base_pin = json.loads((ROOT / "review/upstream-0.2.11-pin.json").read_text(encoding="utf-8"))
-    if base is None:
-        base = work / "base-0211.pck"
+    use_public = base is None
+    if use_public:
+        base = public_base or work / "base-032.pck"
+    if use_public and public_base is None:
         legacy = json.loads((ROOT / "config/official-client.json").read_text(encoding="utf-8"))
-        config = load("preflight-upstream-direct").candidate_config(legacy, base_pin, base_pin["godot_version"])
-        config_path = work / "base-0211.json"
-        config_path.write_text(json.dumps(config), encoding="utf-8")
+        config_path = work / "base-032.json"
+        config_path.write_text(json.dumps({**legacy, **PUBLIC_BASE}), encoding="utf-8")
         subprocess.run([sys.executable, str(ROOT / "tools/fetch-original-client.py"), "--config", str(config_path),
                         "--output", str(base)], check=True)
     base = Path(base).resolve(strict=True)
-    load("prepare-upstream-candidate").validate_base(base, base_pin)
+    load("prepare-upstream-candidate").validate_base(base, PUBLIC_BASE if use_public else base_pin)
+    project_settings = normalized_project_settings(base, pack) if use_public else None
     recovery = work / "updater-source"
     subprocess.run([str(gdre), "--headless", "--recover=" + str(base), "--output=" + str(recovery),
                     "--include=res://scripts/autoload/updater.gdc"], check=True)
@@ -86,7 +111,8 @@ def reconstruct(godot, gdre, work, base=None, encrypted_dir=None):
         if info["sha256"] != decoded_digest or info["godot_version"] != base_pin["godot_version"]:
             raise ValueError(f"Decoded publisher patch {version} differs from reviewed bytes")
         inputs.append(decoded)
-    output = pack.merge_packs(inputs, work / "MidgardSurvivors-0.3.6.1-candidate.pck")
+    output = pack.merge_packs(inputs, work / "MidgardSurvivors-0.3.6.1-candidate.pck",
+                              project_settings=project_settings)
     pack.verify_patch(output, PIN)
     return output
 
@@ -94,7 +120,9 @@ def reconstruct(godot, gdre, work, base=None, encrypted_dir=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", required=True, type=Path)
-    parser.add_argument("--base", type=Path)
+    bases = parser.add_mutually_exclusive_group()
+    bases.add_argument("--base", type=Path, help="Verified local publisher 0.2.11 PCK")
+    bases.add_argument("--public-base", type=Path, help="Verified local copy of the current publisher 0.3.2 PCK")
     parser.add_argument("--encrypted-dir", type=Path)
     parser.add_argument("--godot", type=Path)
     parser.add_argument("--gdre", type=Path)
@@ -104,7 +132,8 @@ def main():
         load("build-local-mvp-web-preview", "review").provision_linux_tools(args)
     elif args.godot is None or args.gdre is None:
         parser.error("Supply both local tools")
-    print(reconstruct(args.godot, args.gdre, args.work, args.base, args.encrypted_dir))
+    print(reconstruct(args.godot, args.gdre, args.work, args.base, args.encrypted_dir,
+                      public_base=args.public_base))
 
 
 if __name__ == "__main__":

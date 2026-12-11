@@ -24,7 +24,7 @@ def inventory(path):
     return module.inspect(path)
 
 
-def merge_packs(packs, output):
+def merge_packs(packs, output, *, project_settings=None):
     """Last pack wins, matching load_resource_pack(replace_files=true)."""
     output = Path(output)
     if output.exists() or output.resolve() in [Path(p).resolve() for p in packs]:
@@ -44,6 +44,10 @@ def merge_packs(packs, output):
                 raise ValueError("Duplicate pack path")
             seen.add(name)
             entries[name] = (pack, entry)
+    if project_settings is not None:
+        entries["project.binary"] = (None, {
+            "size": len(project_settings), "md5": hashlib.md5(project_settings).hexdigest(),
+        })
     # Godot v2 index, absolute data offsets (flags=0, file_base=0).
     names = {name: name.encode("utf-8") + b"\0" for name in entries}
     names = {name: raw + b"\0" * (-len(raw) % 4) for name, raw in names.items()}
@@ -69,6 +73,9 @@ def merge_packs(packs, output):
                 dst.write(bytes.fromhex(entry["md5"]) + struct.pack("<I", 0))
             for _, pack, entry, position in records:
                 dst.write(b"\0" * (position - dst.tell()))
+                if pack is None:
+                    dst.write(project_settings)
+                    continue
                 md5 = hashlib.md5()
                 with pack.open("rb") as src:
                     src.seek(entry["offset"])
