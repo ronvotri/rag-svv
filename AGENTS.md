@@ -6,7 +6,7 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ### Bàn giao Codex — ưu tiên hiện hành từ 2026-12-01
 
-- W49-03: rà lại mô tả skill chủ động, nội tại, tiến hóa và nâng cấp; giữ tên Skill tiếng Anh. Ảnh chủ dự án xác nhận Provoke và Sword Mastery còn fallback. Batch 074 sửa mô tả Provoke theo ảnh, Sword Mastery chờ nguồn đầy đủ. Nhánh `feature/w49-03-skill-l10n` chạy kiểm kê chỉ đọc từ PCK 0.2.13 đã pin; không đổi gameplay/Save/Auto Update, chưa phát hành. Xem `midgard-offline/docs/WAVE49_CHECKPOINT_03.md`.
+- W49-03: kiểm kê skill trên PCK 0.2.13 đã pin PASS (380 SKILLS, 121 EVOLUTIONS; 567 prose candidates, 81 thiếu). Batch 074 sửa Provoke theo ảnh; batch 075 dịch đủ 81 chuỗi đã liệt kê, gồm Sword Mastery, nội tại/tiến hóa/tooltip. Giữ tên Skill tiếng Anh, thông số và placeholder; QA lại batch 075 đang chờ. Không đổi gameplay/Save/Auto Update, chưa phát hành. Xem `midgard-offline/docs/WAVE49_CHECKPOINT_03.md`.
 
 - W49-02: các vật phẩm/mốc nhiệm vụ thật có biển vàng lớn viền tối, vòng sáng nếu chưa có vòng định vị; bảng nhiệm vụ chỉ hướng tương đối theo camera và khoảng cách mục tiêu gần nhất, không hé lộ đáp án câu đố. Biển biến mất khi nhặt/xong/thất bại/đổi map, không đánh dấu loot thường. Chưa sửa minimap gốc. QA cả vòng đời marker và túi Mira rơi thật.
 

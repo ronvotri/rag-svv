@@ -110,6 +110,19 @@ class OriginalLocalization(unittest.TestCase):
                              "Giúp tiến hóa kỹ năng Bash (cấp 5).")
             self.assertGreaterEqual(result["supplemental_ui_entries"], 1)
 
+    def test_w49_skill_worklist_batch_075(self):
+        root = MODULE_PATH.parents[1] / "patches"
+        batch = json.loads((root / "vi-ui-batch-075.json").read_text(encoding="utf-8"))
+        merged = locale.load_translations(root / "vi-ui.json")
+        self.assertEqual(len(batch), 81)
+        for english, vietnamese in batch.items():
+            self.assertNotEqual(english, vietnamese)
+            self.assertEqual(merged[english], vietnamese)
+            self.assertEqual(locale.placeholders(english), locale.placeholders(vietnamese))
+            self.assertEqual(english.count("%%"), vietnamese.count("%%"))
+        self.assertIn("trúng thêm một quái", batch["Passive: more basic attack damage, and your melee blows sweep farther, catch one more monster and hit harder."])
+        self.assertIn("C / V", batch["Three kunai in a row at one enemy, of your equipped kunai's element. Swap it with C / V."])
+
     def test_w49_reported_provoke_description_keeps_mechanics_and_english_names(self):
         dictionary = MODULE_PATH.parents[1] / "patches/vi-ui.json"
         translations = locale.load_translations(dictionary)
