@@ -403,27 +403,57 @@ func _run() -> void:
 	targets = pad.call("_targets")
 	_check(targets.any(func(c): return str(c.get_meta("svv_destination", "")) == "training"), "native_training_card_reachable_by_pad")
 	_check(targets.any(func(c): return str(c.get_meta("svv_destination", "")) == "festival"), "native_festival_card_reachable_by_pad")
-	var mvp: Button = SVVOfflineEvents.shared_mvp_button
-	_check(is_instance_valid(mvp) and targets.has(mvp), "native_mvp_card_reachable_by_pad")
-	if is_instance_valid(mvp):
-		pad.call("_go_to", mvp)
-		await _shot("native-hub-before-boss")
-		await _press(JOY_BUTTON_A)
-		_check(is_instance_valid(SVVOfflineEvents.shared_mvp_dialog) and SVVOfflineEvents.shared_mvp_dialog.visible, "controller_A_opens_mvp_picker")
-		await _wait()
-		targets = pad.call("_targets")
-		_check(targets.all(func(c): return SVVOfflineEvents.shared_mvp_dialog.is_ancestor_of(c)), "mvp_picker_traps_pad_focus")
-		var picker: OptionButton = SVVOfflineEvents.shared_mvp_picker
-		var initial: int = picker.selected
-		picker.grab_focus()
-		await _press(JOY_BUTTON_A)
-		_check(picker.get_popup().visible, "controller_opens_boss_dropdown")
-		await _press(JOY_BUTTON_DPAD_DOWN)
-		await _press(JOY_BUTTON_DPAD_DOWN)
-		await _press(JOY_BUTTON_A)
-		_check(not picker.get_popup().visible and picker.selected != initial and not world.running, "controller_selects_boss_without_starting_fight")
-		await _press(JOY_BUTTON_B)
-		_check(not SVVOfflineEvents.shared_mvp_dialog.visible, "controller_B_closes_mvp_picker")
+	# 0.3.6.1 NearqWindow owns the tagged native cards. Its World Boss
+	# callback deliberately opens the current offline six-card picker, not
+	# the old isolated shared-MVP dropdown. Keep both actual routes tested.
+	if ResourceLoader.exists("res://scripts/ui/nearq_window.gd"):
+		var mvp_targets: Array = targets.filter(func(c): return c is Button and str(c.get_meta("svv_destination","")) == "world_boss")
+		_check(mvp_targets.size() == 1 and not mvp_targets[0].disabled, "native_mvp_card_reachable_by_pad")
+		if mvp_targets.size() == 1 and not mvp_targets[0].disabled:
+			var balance_before: int = int(SVVCoopActivities.entry_balance().branches)
+			pad.call("_go_to",mvp_targets[0])
+			await _shot("native-hub-before-boss")
+			await _press(JOY_BUTTON_A)
+			var modern_dialog: ConfirmationDialog = SVVCoopActivities._quick_boss_dialog
+			var modern_picker = SVVCoopActivities._quick_boss_picker
+			var opened: bool = is_instance_valid(modern_dialog) and modern_dialog.visible and is_instance_valid(modern_picker)
+			_check(opened,"controller_A_opens_mvp_picker")
+			if opened:
+				await _wait()
+				targets = pad.call("_targets")
+				_check(not targets.is_empty() and targets.all(func(c): return modern_dialog.is_ancestor_of(c)),"mvp_picker_traps_pad_focus")
+				_check(modern_picker.cards.size() == 6 and modern_picker.cards.all(func(c): return c.icon != null and not c.disabled),"modern_mvp_six_selectable_native_cards")
+				if modern_picker.cards.size() == 6:
+					var other: Button = modern_picker.cards[1]
+					_check(targets.has(other),"modern_mvp_other_card_in_pad_targets")
+					pad.call("_go_to",other)
+					await _press(JOY_BUTTON_A)
+					_check(modern_picker.selected_id() == str(other.get_meta("svv_boss_id")) and other.button_pressed and not world.running,"controller_selects_boss_without_starting_fight")
+				await _press(JOY_BUTTON_B)
+				_check(not modern_dialog.visible,"controller_B_closes_mvp_picker")
+				_check(int(SVVCoopActivities.entry_balance().branches) == balance_before and not world.running,"modern_mvp_back_preserves_branch_and_no_launch")
+	else:
+		var mvp: Button = SVVOfflineEvents.shared_mvp_button
+		_check(is_instance_valid(mvp) and targets.has(mvp), "native_mvp_card_reachable_by_pad")
+		if is_instance_valid(mvp):
+			pad.call("_go_to", mvp)
+			await _shot("native-hub-before-boss")
+			await _press(JOY_BUTTON_A)
+			_check(is_instance_valid(SVVOfflineEvents.shared_mvp_dialog) and SVVOfflineEvents.shared_mvp_dialog.visible, "controller_A_opens_mvp_picker")
+			await _wait()
+			targets = pad.call("_targets")
+			_check(targets.all(func(c): return SVVOfflineEvents.shared_mvp_dialog.is_ancestor_of(c)), "mvp_picker_traps_pad_focus")
+			var picker: OptionButton = SVVOfflineEvents.shared_mvp_picker
+			var initial: int = picker.selected
+			picker.grab_focus()
+			await _press(JOY_BUTTON_A)
+			_check(picker.get_popup().visible, "controller_opens_boss_dropdown")
+			await _press(JOY_BUTTON_DPAD_DOWN)
+			await _press(JOY_BUTTON_DPAD_DOWN)
+			await _press(JOY_BUTTON_A)
+			_check(not picker.get_popup().visible and picker.selected != initial and not world.running, "controller_selects_boss_without_starting_fight")
+			await _press(JOY_BUTTON_B)
+			_check(not SVVOfflineEvents.shared_mvp_dialog.visible, "controller_B_closes_mvp_picker")
 	await _shot("native-hub-controller")
 	# Import/reload recreates World while autoload toolbar buttons survive.
 	world.queue_free()

@@ -166,7 +166,10 @@ def build(args):
             enemy_script = project / "scripts/core/enemy.gd"
             enemy_script.write_text(load("patch-offline-native-activities").instrument_training_damage_review(
                 enemy_script.read_text(encoding="utf-8")), encoding="utf-8")
-            for name in ("native-destinations-qa", "native-activity-gameplay-qa", "class-navigation-qa", "controller-ui-qa"):
+            review_names = ("native-destinations-qa", "native-activity-gameplay-qa", "class-navigation-qa", "controller-ui-qa")
+            if publisher_version == "0.3.6.1":
+                review_names += ("mobile-progression-qa",)
+            for name in review_names:
                 scene_name = name.replace("-", "_")
                 shutil.copyfile(ROOT / "review" / (name + ".gd"), qa_folder / (scene_name + ".gd"))
                 (qa_folder / (scene_name + ".tscn")).write_text(
@@ -305,6 +308,27 @@ def build(args):
             (ROOT / "work/controller-ui-report.json").write_text(json.dumps({"passed": passed, "returncode": result.returncode, "markers": markers}, indent=2), encoding="utf-8")
             if not passed:
                 raise ValueError("Candidate controller/modal/toolbar acceptance failed; refusing export")
+            if publisher_version == "0.3.6.1":
+                mobile_env = dict(os.environ)
+                for variable in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+                    directory = work / "w49-mobile-profile" / variable.lower()
+                    directory.mkdir(parents=True, exist_ok=True)
+                    mobile_env[variable] = str(directory)
+                mobile = subprocess.run([xvfb, "--auto-servernum", "--server-args=-screen 0 1600x1000x24",
+                    str(godot), "--path", str(project), "--resolution", "844x390",
+                    "res://addons/svv_offline/qa/mobile_progression_qa.tscn", "--", "--offline-test",
+                    "--mobile-progression-qa", "--offline-native-destinations", "--no-native"],
+                    env=mobile_env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+                mobile_markers = [line for line in mobile.stdout.splitlines() if line.startswith("MOBILE_PROGRESSION ")]
+                for line in mobile_markers:
+                    print(line, flush=True)
+                mobile_passed = mobile.returncode == 0 and "SCRIPT ERROR:" not in mobile.stdout + mobile.stderr and "MOBILE_PROGRESSION COMPLETE errors=0" in mobile_markers
+                (ROOT / "work/w49-mobile-ui-report.json").write_text(json.dumps({"passed": mobile_passed, "returncode": mobile.returncode, "markers": mobile_markers, "physical_device_tested": False}, indent=2), encoding="utf-8")
+                if not mobile_passed:
+                    print(mobile.stderr[-4000:], flush=True)
+                    raise ValueError("W49 mobile wardrobe, progression and combat HUD QA failed; refusing export")
+                for name in ("mobile_progression_qa.gd", "mobile_progression_qa.gd.uid", "mobile_progression_qa.tscn"):
+                    (project / "addons/svv_offline/qa" / name).unlink(missing_ok=True)
         if visual_output is not None:
             try:
                 xvfb = shutil.which("xvfb-run")
