@@ -31,7 +31,8 @@ REQUIRED = {"index.html", "game.html", "index.js", "game-entry-guard.js",
 BINARIES = {"index.pck", "index.wasm"}
 # Candidate #17 had a real 850 MB temporary Chromium origin quota. The
 # production worker correctly preserved its 64 MiB reserve, leaving 3 parts
-# uncached. Control this variable only in the isolated loopback acceptance.
+# uncached. Control this variable in isolated loopback acceptance or in the
+# explicitly opted-in, read-only live QA profile; never in a player browser.
 CANDIDATE_QA_QUOTA = 2 * 1024 * 1024 * 1024
 
 
@@ -358,22 +359,27 @@ def browser_boot(context, entry, expected, phase):
 def candidate_quota_session(context, report, label):
     """Hold a CDP override on a dedicated blank page for this test context."""
     target = urlsplit(ORIGIN)
-    require(target.scheme == "http" and target.hostname == "127.0.0.1" and
-            report["scope"] == "loopback_candidate_isolated_browser",
-            "quota override is restricted to isolated loopback candidates")
+    local = (target.scheme == "http" and target.hostname == "127.0.0.1" and
+             report["scope"] == "loopback_candidate_isolated_browser")
+    opted_in_live = (ORIGIN == "https://rag-svv-web.pages.dev" and
+                     report["scope"] == "published_origin_readonly_isolated_browser" and
+                     report.get("live_quota_override_requested") is True)
+    require(local or opted_in_live,
+            "quota override requires an isolated candidate or explicitly opted-in live QA")
     anchor = context.new_page()
     session = context.new_cdp_session(anchor)
     before = session.send("Storage.getUsageAndQuota", {"origin": ORIGIN})
     session.send("Storage.overrideQuotaForOrigin",
                  {"origin": ORIGIN, "quotaSize": CANDIDATE_QA_QUOTA})
     after = session.send("Storage.getUsageAndQuota", {"origin": ORIGIN})
-    report.setdefault("candidate_qa_quota_profiles", {})[label] = {
+    profile_key = "candidate_qa_quota_profiles" if local else "live_qa_quota_profiles"
+    report.setdefault(profile_key, {})[label] = {
         "original_quota": before["quota"], "original_usage": before["usage"],
         "requested_quota": CANDIDATE_QA_QUOTA, "effective_quota": after["quota"],
         "override_active": after["overrideActive"],
     }
     require(after["overrideActive"] and after["quota"] == CANDIDATE_QA_QUOTA,
-            "Chromium did not apply the isolated candidate test quota")
+            "Chromium did not apply the isolated test quota")
     # Keep both alive until context.close(); closing the CDP target earlier
     # could remove the override before a cold/warm/offline phase completes.
     return anchor, session
@@ -391,7 +397,8 @@ def verify_browser(expected, report):
                                       service_workers="allow")
         try:
             local_candidate = report["scope"] == "loopback_candidate_isolated_browser"
-            quota_session = candidate_quota_session(context, report, "first") if local_candidate else None
+            controlled_quota = local_candidate or report.get("live_quota_override_requested") is True
+            quota_session = candidate_quota_session(context, report, "first") if controlled_quota else None
             phases = report["browser_phases"]
             cold = phases["cold_root"] = {}
             page = browser_boot(context, "/", expected, cold)
@@ -485,13 +492,18 @@ def main():
     parser.add_argument("--browser", action="store_true")
     parser.add_argument("--local-package", type=Path,
                         help="Serve a staged candidate public directory on isolated loopback only")
+    parser.add_argument("--live-test-quota", action="store_true",
+                        help="Explicitly apply a 2 GiB quota only to a fresh live QA Chromium context")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
+    if args.live_test_quota and (not args.browser or args.local_package is not None or args.self_test):
+        parser.error("--live-test-quota requires --browser on the published origin only")
     if args.self_test:
         self_test()
         return
     report = {"scope": "published_origin_readonly_isolated_browser",
               "expected_version": args.expected, "http_passed": False,
+              "live_quota_override_requested": args.live_test_quota,
               "browser_startup_passed": False, "browser_offline_restart_passed": False,
               "player_save_tested": False, "physical_device_tested": False,
               "gameplay_tested": False, "deployed": False, "stage": "http"}
