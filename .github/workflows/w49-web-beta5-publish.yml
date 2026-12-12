@@ -1,0 +1,168 @@
+name: W49 beta5 - Web production and public download check
+
+on:
+  push:
+    branches: [release/ragnarok-web]
+    paths:
+      - '.github/workflows/w49-web-beta5-publish.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ragnarok-web-production
+  cancel-in-progress: false
+
+env:
+  CANDIDATE_SHA: 2ee82f866b34ec203e949afe68a607bfa4e90846
+
+jobs:
+  public-download-check:
+    if: github.ref_name == 'release/ragnarok-web'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify anonymous release asset access with a bounded range request
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://github.com/ronvotri/rag-svv/releases/download/native-client-243015
+          failed=0
+          for name in VotriValley-PC.zip VotriValley-Android.apk; do
+            file="$RUNNER_TEMP/$name.probe"
+            if code=$(curl --silent --show-error --location --fail --range 0-1023 --max-filesize 1048576 --max-time 45 --retry 1 --output "$file" --write-out '%{http_code}' "$base/$name"); then
+              echo "$name HTTP $code, $(wc -c < "$file") bytes"
+              if [ "$code" != 206 ] || [ "$(wc -c < "$file")" != 1024 ]; then
+                failed=1
+              elif ! python -c 'import sys; from pathlib import Path; assert Path(sys.argv[1]).read_bytes()[:4] == b"PK\x03\x04"' "$file"; then
+                failed=1
+              fi
+            else
+              echo "$name anonymous download failed"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  publish-web:
+    # Preserve the established production rights opt-in and environment.
+    if: github.ref_name == 'release/ragnarok-web' && vars.RAGNAROK_AUTO_DEPLOY_WEB == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: web-production
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check exact approved beta5 source and credentials
+        run: |
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path("midgard-offline/config/client-updates.json").read_text())
+          assert config["version"] == "0.3.6.1-vv49-beta5"
+          assert config["sequence"] == 243015
+          PY
+      - name: Verify authored code and dictionaries
+        working-directory: midgard-offline
+        run: |
+          python -m pip install cryptography Pillow==11.3.0
+          python -m py_compile tools/*.py review/*.py
+          python -m unittest discover -s tests -p 'test_*.py'
+          node --test tests/*.test.cjs
+      - name: Provision Chromium using the verified W49 procedure
+        working-directory: midgard-offline
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install chromium
+          smoke_chromium() {
+            python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(headless=True); page=b.new_page(); page.goto("data:text/html,chromium-ready"); assert page.locator("body").inner_text()=="chromium-ready"; b.close(); p.stop()'
+          }
+          if ! smoke_chromium; then
+            for source in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+              if [ -f "$source" ] && grep -Fq 'https://packages.microsoft.com/ubuntu/24.04/prod' "$source"; then
+                sudo mv "$source" "$source.w49-disabled"
+              fi
+            done
+            python -m playwright install-deps chromium
+            smoke_chromium
+          fi
+      - name: Reconstruct pinned publisher input and build Web only
+        working-directory: midgard-offline
+        run: |
+          python tools/prepare-w49-publisher.py --work "$RUNNER_TEMP/w49-publisher"
+          python review/build-local-mvp-web-preview.py --authorized-local-client --auto-tools \
+            --pck "$RUNNER_TEMP/w49-publisher/MidgardSurvivors-0.3.6.1-candidate.pck" \
+            --upstream-candidate --publisher-version 0.3.6.1 --wave46-release --output "$RUNNER_TEMP/w49-web"
+          python tools/prepare-original-web-deploy.py --source "$RUNNER_TEMP/w49-web" \
+            --output "$RUNNER_TEMP/w49-pages" --version "$CANDIDATE_SHA"
+          python review/run-live-web-qa.py --expected "$CANDIDATE_SHA" --browser \
+            --local-package "$RUNNER_TEMP/w49-pages/public" --output "$RUNNER_TEMP/W49_LOCAL_WEB_QA.json"
+      - name: Verify staged static package
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          base = Path(os.environ["RUNNER_TEMP"]) / "w49-pages"
+          manifest = json.loads((base / "manifest.json").read_text())
+          assets = [p for p in (base / "public").rglob("*") if p.is_file()]
+          assert len(assets) <= 20000
+          assert all(p.stat().st_size <= 25 * 1024 * 1024 for p in assets)
+          assert manifest["large_assets"] and manifest["version"] == os.environ["CANDIDATE_SHA"]
+          assert not (base / "r2").exists() and not (base / "functions").exists()
+          print("STATIC PAGES PASS", len(assets))
+          PY
+      - name: Read existing Cloudflare Pages production branch
+        id: pages
+        run: |
+          BRANCH="$(python - <<'PY'
+          import json, os, re
+          from urllib.request import Request, urlopen
+          url = "https://api.cloudflare.com/client/v4/accounts/%s/pages/projects/rag-svv-web" % os.environ["CLOUDFLARE_ACCOUNT_ID"]
+          req = Request(url, headers={"Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"]})
+          with urlopen(req, timeout=30) as response:
+              body = json.load(response)
+          branch = (body.get("result") or {}).get("production_branch")
+          if not body.get("success") or not branch or not re.fullmatch(r"[A-Za-z0-9._/-]+", branch):
+              raise SystemExit("Could not verify Pages production branch")
+          print(branch)
+          PY
+          )"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+      - name: Publish beta5 Web to the existing production origin
+        env:
+          PAGES_BRANCH: ${{ steps.pages.outputs.branch }}
+        run: |
+          npx --yes wrangler@4 pages deploy "$RUNNER_TEMP/w49-pages/public" \
+            --project-name rag-svv-web --branch "$PAGES_BRANCH" --commit-hash "$CANDIDATE_SHA"
+      - name: Verify the live same-origin asset map and browser startup
+        working-directory: midgard-offline
+        run: |
+          python review/run-live-web-qa.py --expected "$CANDIDATE_SHA" --browser \
+            --output "$RUNNER_TEMP/W49_LIVE_WEB_QA.json"
+      - name: Retain small QA reports only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: w49-beta5-web-production-qa
+          path: |
+            ${{ runner.temp }}/W49_LOCAL_WEB_QA.json
+            ${{ runner.temp }}/W49_LIVE_WEB_QA.json
+            midgard-offline/work/controller-ui-report.json
+            midgard-offline/work/w49-mobile-ui-report.json
+          if-no-files-found: ignore
+          retention-days: 7
