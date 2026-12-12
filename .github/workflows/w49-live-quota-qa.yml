@@ -1,0 +1,70 @@
+name: W49 beta5 - live browser quota diagnostic (read only)
+on:
+  push:
+    branches: [qa/w49-beta5-web-quota]
+    paths:
+      - '.github/workflows/w49-live-quota-qa.yml'
+      - 'midgard-offline/review/run-live-web-qa.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: w49-beta5-live-quota-diagnostic
+  cancel-in-progress: false
+jobs:
+  browser:
+    if: github.ref_name == 'qa/w49-beta5-web-quota'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [natural, isolated-2gib]
+    env:
+      EXPECTED_SHA: 2ee82f866b34ec203e949afe68a607bfa4e90846
+      PROFILE: ${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate existing strict QA
+        run: |
+          python -m py_compile midgard-offline/review/run-live-web-qa.py
+          python midgard-offline/review/run-live-web-qa.py --self-test
+          python -m unittest discover -s midgard-offline/tests -p 'test_original_web_deploy.py'
+      - name: Provision pinned isolated Chromium
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install chromium
+          smoke_chromium() {
+            python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(headless=True); page=b.new_page(); page.goto("data:text/html,ready"); assert page.locator("body").inner_text()=="ready"; b.close(); p.stop()'
+          }
+          if ! smoke_chromium; then
+            for source in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+              if [ -f "$source" ] && grep -Fq 'https://packages.microsoft.com/ubuntu/24.04/prod' "$source"; then
+                sudo mv "$source" "$source.w49-disabled"
+              fi
+            done
+            python -m playwright install-deps chromium
+            smoke_chromium
+          fi
+      - name: Check exact live beta5, startup and complete offline restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$PROFILE" == isolated-2gib ]]; then
+            args+=(--live-test-quota)
+          fi
+          python midgard-offline/review/run-live-web-qa.py --expected "$EXPECTED_SHA" --browser "${args[@]}" --output "$RUNNER_TEMP/live-$PROFILE.json"
+      - name: Retain separate profile evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: w49-live-quota-${{ matrix.profile }}
+          path: ${{ runner.temp }}/live-${{ matrix.profile }}.json
+          if-no-files-found: warn
+          retention-days: 7
