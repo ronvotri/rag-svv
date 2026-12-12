@@ -69,6 +69,24 @@ class StartBackgroundTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "already installed"):
                 installer.install(project)
 
+    def test_native_boot_uses_same_authored_cover(self):
+        from PIL import Image, ImageOps
+        with tempfile.TemporaryDirectory() as directory:
+            project, script = self.source(directory)
+            before = script.read_bytes()
+            config = project / "project.godot"
+            config.write_text('config_version=5\\n[application]\\nboot_splash/image="res://old.png"\\nboot_splash/image.android="res://old_android.png"\\nconfig/custom_user_dir_name="keep"\\n', encoding="utf-8")
+            result = installer.install_native_splash(project)
+            target = project / installer.BOOT_RESOURCE.removeprefix("res://")
+            self.assertEqual(result["native_boot_source_sha256"], hashlib.sha256(installer.ART.read_bytes()).hexdigest())
+            with Image.open(installer.ART) as original, Image.open(target) as boot:
+                self.assertEqual(boot.format, "PNG")
+                self.assertEqual(boot.tobytes(), ImageOps.exif_transpose(original).convert("RGB").tobytes())
+            self.assertIn('boot_splash/image="' + installer.BOOT_RESOURCE + '"', config.read_text(encoding="utf-8"))
+            self.assertNotIn('boot_splash/image.android=', config.read_text(encoding="utf-8"))
+            self.assertIn('config/custom_user_dir_name="keep"', config.read_text(encoding="utf-8"))
+            self.assertEqual(script.read_bytes(), before)
+
     def test_fails_closed_if_menu_implementation_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             project, script = self.source(directory)

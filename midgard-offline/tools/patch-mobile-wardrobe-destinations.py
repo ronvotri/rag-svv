@@ -28,10 +28,10 @@ def wardrobe(source):
             (close, f'_svv_closet_show(w, {footer}, close_b)'),
         ])
     change = {
-        "_show_title_effects": [('var width: = 700.0','var width := 0.0 if touch_ui() else 700.0'), ('Vector2(width, 360)','Vector2(width, 185.0 if touch_ui() else 360.0)')],
+        "_show_title_effects": [('var width: = 700.0','var width := 0.0 if touch_ui() else 700.0'), ('Vector2(width, 360)','Vector2(width, 0.0 if touch_ui() else 360.0)')],
         "_show_outfits": [('note.custom_minimum_size.x = 560','note.custom_minimum_size.x = 0 if touch_ui() else 560'), ('grid.columns = 5','grid.columns = clampi(floori((_svv_closet_width() - 24.0) / 140.0), 2, 5) if touch_ui() else 5')],
         "_show_name_look": [('how.custom_minimum_size.x = 700','how.custom_minimum_size.x = 0 if touch_ui() else 700')],
-        "show_titles": [('var width: = 700.0','var width := 0.0 if touch_ui() else 700.0'),('Vector2(width, 340)','Vector2(width, 190.0 if touch else 340.0)')],
+        "show_titles": [('var width: = 700.0','var width := 0.0 if touch_ui() else 700.0'),('Vector2(width, 340)','Vector2(width, 0.0 if touch else 340.0)')],
         "_show_auras": [
             ('_rlv_stage(class_id)', '_rlv_stage(class_id, touch_ui())'),
             ('var row: = HBoxContainer.new()', 'var row: BoxContainer = HBoxContainer.new()'),
@@ -43,7 +43,7 @@ def wardrobe(source):
         ],
         "show_wardrobe": [
             ('Vector2(view.x - 36.0 if touch else WARDROBE_SIZE.x - WARDROBE_LEFT - 12.0,','Vector2(_svv_closet_width() - 225.0 if touch else WARDROBE_SIZE.x - WARDROBE_LEFT - 12.0,'),
-            ('note.custom_minimum_size.x = view.x - 40.0','note.custom_minimum_size.x = 0.0'),
+            ('note.custom_minimum_size.x = view.x - 40.0','note.custom_minimum_size.x = 180.0\\n\\tnote.size_flags_horizontal = Control.SIZE_EXPAND_FILL'),
             ('var crow: Control = HFlowContainer.new() if touch else HBoxContainer.new()', '''var filters := VBoxContainer.new()
 	filters.name = "WardrobeTouchFilters"
 	if touch:
@@ -70,8 +70,10 @@ def wardrobe(source):
 		row.add_child(left)
 		left.add_child(preview)
 		var options_scroll := ScrollContainer.new()
+		options_scroll.name = "WardrobeTouchLeftOptions"
 		options_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		options_scroll.custom_minimum_size.y = clampf(view.y - 217.0, 64.0, 255.0)
+		options_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		options_scroll.custom_minimum_size.y = 64.0
 		left.add_child(options_scroll)
 		var options := VBoxContainer.new()
 		options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -79,7 +81,7 @@ def wardrobe(source):
 		options.add_child(mine)
 		options.add_child(seen)'''),
             ('var row: BoxContainer = VBoxContainer.new() if touch else HBoxContainer.new()', 'var row := HBoxContainer.new()'),
-            ('Vector2(minf(170.0, view.x * 0.3), 170.0)', 'Vector2(102.0, 80.0)'),
+            ('Vector2(minf(170.0, view.x * 0.3), 170.0)', 'Vector2(142.0, clampf(view.y * 0.30, 110.0, 150.0))'),
             ('preview.size_flags_horizontal = Control.SIZE_SHRINK_CENTER', 'preview.svv_wardrobe_compact = touch\n\tpreview.size_flags_horizontal = Control.SIZE_SHRINK_CENTER'),
 
         ],
@@ -129,6 +131,7 @@ def wardrobe(source):
 	body.add_child(scroll)
 	var content := VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", 8)
 	scroll.add_child(content)
 	w["touch_scroll"] = scroll
@@ -149,6 +152,29 @@ func _svv_closet_show(w: Dictionary, footer: Control, close: Button) -> void:
 		return
 	footer.reparent(w.body, false)
 	footer.size_flags_vertical = Control.SIZE_FILL
+	footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var outer: ScrollContainer = w["touch_scroll"]
+	var content := outer.get_child(0) as VBoxContainer
+	(w.body as Control).size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Expand the real nested collection/list, not just the modal frame.
+	# Keep the left character options independently scrollable.
+	for node in content.find_children("*", "ScrollContainer", true, false):
+		var list_scroll := node as ScrollContainer
+		if list_scroll.name == "WardrobeTouchLeftOptions":
+			continue
+		if not list_scroll.visible:
+			continue
+		list_scroll.name = "WardrobePrimaryList"
+		list_scroll.custom_minimum_size.y = 80.0
+		list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		list_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var parent := list_scroll.get_parent()
+		while parent != outer and parent is Control:
+			(parent as Control).size_flags_vertical = Control.SIZE_EXPAND_FILL
+			if parent is VBoxContainer:
+				(parent as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			parent = parent.get_parent()
 	close.custom_minimum_size = Vector2(75, 30)
 	close.add_theme_font_size_override("font_size", 13)
 	close.set_meta("svv_mobile_text_scaled", true)
@@ -176,6 +202,9 @@ func _svv_closet_show(w: Dictionary, footer: Control, close: Button) -> void:
 		label.set_meta("svv_mobile_text_scaled", true)
 		if label.text.length() > 32 and label.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING:
 			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			# A wrapping label in a row needs an assigned width; otherwise
+			# the saved-look hint collapses to a single character per line.
+			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	close.grab_focus.call_deferred()
 ''' + anchor, 1)
     return source

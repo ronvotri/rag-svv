@@ -40,9 +40,9 @@ def context():
     if os.environ.get("GITHUB_REPOSITORY") != REPO or os.environ.get("GITHUB_REF_NAME") != BRANCH or not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("W49 candidate must run on the explicit integration branch")
     cfg = json.loads((ROOT / "config/client-updates.json").read_text())
-    if cfg["sequence"] != 243011 or cfg["version"] != "0.3.6.1-vv49-beta1":
+    if cfg["sequence"] != 243012 or cfg["version"] != "0.3.6.1-vv49-beta2":
         raise ValueError("Recheck W49 candidate version before using this draft workflow")
-    return sha, "w49-private-243011-" + sha[:12], "native-client-243011"
+    return sha, "w49-private-243012-" + sha[:12], "native-client-243012"
 
 
 def releases():
@@ -89,7 +89,7 @@ def ensure():
         # The CLI's immediate release-list lookup can be briefly stale after
         # creation. Use the authoritative create response and exact release ID.
         payload = {"tag_name":stage,"target_commitish":sha,"draft":True,"prerelease":True,
-                   "make_latest":"false","name":"PRIVATE QA - W49 243011 - DO NOT PUBLISH "+sha[:12],
+                   "make_latest":"false","name":"PRIVATE QA - W49 243012 - DO NOT PUBLISH "+sha[:12],
                    "body":"Unverified staging draft for authenticated build transfer. Do not publish. No stable feed or public Web deployment."}
         created = subprocess.run(["gh","api","--method","POST",f"repos/{REPO}/releases","--input","-"],
             input=json.dumps(payload),text=True, encoding="utf-8",capture_output=True,check=True)
@@ -207,7 +207,7 @@ def finalize(folder):
         raise ValueError("Unexpected final draft assets")
     body = (ROOT / "docs/W49_DRAFT_RELEASE_NOTES.md").read_text(encoding="utf-8")
     body += "\n\nExact source: " + sha + "\nActions run: " + os.environ.get("GITHUB_RUN_ID","") + "\nDo not publish until owner acceptance. Stable remains disabled."
-    data = json.dumps({"tag_name":final,"target_commitish":sha,"name":"Votri Valley 0.3.6.1-vv49-beta1 - PRIVATE REVIEW","body":body,"draft":True,"prerelease":True,"make_latest":"false"})
+    data = json.dumps({"tag_name":final,"target_commitish":sha,"name":"Votri Valley 0.3.6.1-vv49-beta2 - PRIVATE REVIEW","body":body,"draft":True,"prerelease":True,"make_latest":"false"})
     result = subprocess.run(["gh","api","--method","PATCH",f"repos/{REPO}/releases/{row['id']}","--input","-"],input=data,text=True, encoding="utf-8",capture_output=True,check=True)
     updated = json.loads(result.stdout)
     assert_draft(updated,sha)

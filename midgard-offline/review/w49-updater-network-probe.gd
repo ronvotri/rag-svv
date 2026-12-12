@@ -22,14 +22,14 @@ func _run() -> void:
 		root.add_child(updater)
 		updater.platform = kind
 		updater.qa_folder = str(cfg["download_root"]).path_join(kind)
-		updater.config = {"sequence":243010,"manifests":{kind:cfg[kind]}}
+		updater.config = {"sequence":243011,"manifests":{kind:cfg[kind]}}
 		updater.request = HTTPRequest.new()
 		updater.request.set_tls_options(TLSOptions.client(cert))
 		updater.add_child(updater.request)
 		updater.request.request_completed.connect(updater._response)
 		updater.check(false)
 		var found: bool = await _wait_state(updater,"checking",60)
-		if not found or updater.state != "available" or int(updater.release.get("sequence",0)) != 243011:
+		if not found or updater.state != "available" or int(updater.release.get("sequence",0)) != 243012:
 			print("W49_FEED FAIL ",kind," manifest ",updater.note)
 			quit(1)
 			return

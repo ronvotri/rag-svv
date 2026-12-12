@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Render both native class-navigation pairs without missing-font glyphs.
 
-The new Ragnarok picture belongs to the Web startup loading splash only.
+The authored Ragnarok picture is used for Web startup and native boot only;
+character selection art remains original.
 """
 from __future__ import annotations
 import argparse
@@ -12,6 +13,7 @@ import shutil
 ROOT = Path(__file__).resolve().parents[1]
 ART = ROOT / "original-addons" / "svv_home_background.jpg"
 RESOURCE = "res://assets/svv/svv_home_background.jpg"
+BOOT_RESOURCE = "res://assets/svv/svv_loading.png"
 NAV_HOOK = 'call_deferred("_svv_fix_class_select_navigation")'
 
 GDSCRIPT = r'''
@@ -116,6 +118,40 @@ def install(project: Path, image_file: Path = ART) -> dict:
     original.write_text(patched, encoding="utf-8", newline="\n")
     return {"installed": True, "class_select_background": "original",
             "source_file": "scripts/ui/menus.gd", "nav_hook": NAV_HOOK}
+
+
+def install_native_splash(project: Path, image_file: Path = ART) -> dict:
+    """Use the same authored cover for Godot native boot (PNG is required)."""
+    from PIL import Image, ImageOps
+    import hashlib
+    import importlib.util
+    import json
+
+    project = project.resolve(strict=True)
+    image_file = image_file.resolve(strict=True)
+    if image_file.stat().st_size > 3_000_000 or image_file.read_bytes()[:3] != b"\\xff\\xd8\\xff":
+        raise ValueError("Invalid authored JPEG cover")
+    config = project / "project.godot"
+    text = config.read_text(encoding="utf-8")
+    target = project / BOOT_RESOURCE.removeprefix("res://")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(image_file) as img:
+        ImageOps.exif_transpose(img).convert("RGB").save(target, format="PNG", optimize=True)
+    spec = importlib.util.spec_from_file_location("offline_settings", ROOT / "tools/prepare-original-offline.py")
+    prep = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(prep)
+    for key, value in {
+        "boot_splash/image": json.dumps(BOOT_RESOURCE),
+        "boot_splash/show_image": "true",
+        "boot_splash/stretch_mode": "1",
+        "boot_splash/use_filter": "true",
+    }.items():
+        # Platform-specific overrides from the publisher must not restore
+        # the previous splash in Android or Windows exports.
+        text = re.sub(r"(?m)^" + re.escape(key) + r"\\.[^=\\n]+=[^\\n]*$", "", text)
+        text = prep.set_setting(text, "application", key, value)
+    config.write_text(text, encoding="utf-8", newline="\\n")
+    return {"native_boot_art": BOOT_RESOURCE, "native_boot_source_sha256": hashlib.sha256(image_file.read_bytes()).hexdigest()}
 
 
 if __name__ == "__main__":

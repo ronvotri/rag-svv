@@ -1,5 +1,6 @@
 """Use a lean in-combat overlay on touch screens."""
 from pathlib import Path
+import re
 
 
 def once(text, old, new):
@@ -168,14 +169,14 @@ def sticks(text):
 	_pad.draw_arc(c, stick_r(), 0.0, TAU, 48, Color(1, 1, 1, 0.6 if held else 0.35), 3.0, true)
 	_pad.draw_circle(c + off.limit_length(stick_r()), STICK_KNOB * stick_k(), Color(1, 1, 1, 0.65 if held else 0.35))""",
                 """func _svv_visible_stick_radius() -> float:
-	return minf(stick_r() * 0.48, get_viewport().get_visible_rect().size.y * 0.11)
+	return minf(stick_r() * 0.58, get_viewport().get_visible_rect().size.y * 0.13)
 
 func _draw_stick(c: Vector2, off: Vector2, held: bool) -> void :
 	var radius := _svv_visible_stick_radius()
-	_pad.draw_circle(c, radius, Color(0, 0, 0, 0.22 if held else 0.045))
-	_pad.draw_arc(c, radius, 0.0, TAU, 48, Color(1, 1, 1, 0.6 if held else 0.24), 2.0, true)
+	_pad.draw_circle(c, radius, Color(0, 0, 0, 0.26 if held else 0.12))
+	_pad.draw_arc(c, radius, 0.0, TAU, 48, Color(1, 1, 1, 0.85 if held else 0.50), 2.0, true)
 	var travel := off.limit_length(stick_r()) * (radius / stick_r())
-	_pad.draw_circle(c + travel, minf(STICK_KNOB * stick_k() * 0.48, radius * 0.47), Color(1, 1, 1, 0.65 if held else 0.24))""")
+	_pad.draw_circle(c + travel, minf(STICK_KNOB * stick_k() * 0.48, radius * 0.47), Color(1, 1, 1, 0.85 if held else 0.46))""")
 
 
 def controller_visibility(text):
@@ -193,8 +194,23 @@ func _svv_sync_joypads(pads: Array[int]) -> void:
 	if is_instance_valid(_pad):
 		_pad.queue_redraw()
 
-func _svv_on_joypad_connection_changed(_device: int, _connected: bool) -> void:
-	_svv_sync_joypads(Input.get_connected_joypads())
+func _svv_on_joypad_connection_changed(_device: int, connected: bool) -> void:
+	if not connected and Input.get_connected_joypads().is_empty():
+		_svv_sync_joypads([])
+	# A listed or idle controller must not disable a phone's touch input.
+
+func _svv_track_input_mode(event: InputEvent) -> void:
+	if not is_instance_valid(_pad):
+		return
+	if event is InputEventScreenTouch and event.pressed:
+		if _svv_controller_connected:
+			_svv_sync_joypads([])
+	elif event is InputEventJoypadButton and event.pressed:
+		if not _svv_controller_connected:
+			_svv_sync_joypads([event.device])
+	elif event is InputEventJoypadMotion and absf(event.axis_value) >= 0.45:
+		if not _svv_controller_connected:
+			_svv_sync_joypads([event.device])
 
 func _svv_sticks_available() -> bool:
 	return not _svv_controller_connected
@@ -206,15 +222,25 @@ func _grabs_stick(p: Vector2) -> bool:
          'return _svv_sticks_available() and _stick_shown() and not _talking() and world.camera_turns()'),
         ('layer.add_child(_pad)', """layer.add_child(_pad)
 		Input.joy_connection_changed.connect(_svv_on_joypad_connection_changed)
-		_svv_sync_joypads(Input.get_connected_joypads())"""),
+		_svv_sync_joypads([])"""),
         ('if _stick:\n\t\t_draw_stick', 'if _svv_sticks_available() and _stick:\n\t\t_draw_stick'),
         ('elif not _talking() and not hidden:', 'elif _svv_sticks_available() and not _talking() and not hidden:'),
         ('if _move_finger >= 0 and stick_free()', 'if _svv_sticks_available() and _move_finger >= 0 and stick_free()'),
         ("matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches",
          r"/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || "
-         r"(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)"),
+         r"(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) || "
+         r"(navigator.maxTouchPoints > 0 && matchMedia('(any-pointer: coarse)').matches)"),
     ):
         text = once(text, old, new)
+    # Observe input before GUI/unhandled filtering so the first touch also
+    # restores the pad when a controller is still enumerated by the OS.
+    header = re.search(r"(?m)^func _input\(\s*(\w+)[^\n]*\)[^\n]*:\s*\n", text)
+    if header:
+        text = text[:header.end()] + "\t_svv_track_input_mode(" + header.group(1) + ")\n" + text[header.end():]
+    else:
+        if re.search(r"(?m)^func _input\(", text):
+            raise ValueError("Unexpected native _input signature")
+        text += "\n\nfunc _input(event: InputEvent) -> void:\n\t_svv_track_input_mode(event)\n"
     return text
 
 

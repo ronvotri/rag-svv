@@ -80,6 +80,32 @@ func _run() -> void:
 	var menus: Node = world.menus
 	menus.call("close")
 	_check(MouseWalk.touch(),"simulated_touch_predicate")
+	var town_mouse := world.mouse_walk
+	town_mouse._svv_sync_joypads([])
+	_check(is_instance_valid(town_mouse._pad) and town_mouse._svv_sticks_available() and town_mouse._grabs_stick(town_mouse.stick_center()),"town_touch_stick_available")
+	# Simulate a controller that was previously active, then a real touch.
+	# Do not fake a connected device for the OS.
+	town_mouse._svv_sync_joypads([4])
+	var touch_pos := get_viewport().get_final_transform() * town_mouse.stick_center()
+	var down := InputEventScreenTouch.new()
+	down.index = 0
+	down.position = touch_pos
+	down.pressed = true
+	Input.parse_input_event(down)
+	await get_tree().process_frame
+	_check(town_mouse._svv_sticks_available(),"town_first_touch_restores_controls")
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = touch_pos + Vector2(24,0)
+	drag.relative = Vector2(24,0)
+	Input.parse_input_event(drag)
+	await _wait(0.25)
+	var up := InputEventScreenTouch.new()
+	up.index = 0
+	up.position = drag.position
+	Input.parse_input_event(up)
+	await _wait()
+	_check(town_mouse._move_finger == -1 and not town_mouse._stick,"town_touch_release_clears_input")
 	for method in ["_show_title_effects","_show_outfits","_show_auras","_show_name_look","show_titles","show_wardrobe"]:
 		var invoked := _open_tab(menus,method)
 		_check(invoked,"wardrobe_native_route_"+method)
@@ -91,6 +117,15 @@ func _run() -> void:
 		_check(_inside(frame) and _inside(scroll),"wardrobe_frame_inside_"+method)
 		if not is_instance_valid(frame):
 			continue
+		if method in ["show_titles","_show_title_effects"]:
+			var primary := frame.find_child("WardrobePrimaryList",true,false) as ScrollContainer
+			var fill_ok := false
+			if is_instance_valid(primary) and is_instance_valid(scroll):
+				var primary_rect := _canvas_rect(primary)
+				var outer_rect := _canvas_rect(scroll)
+				fill_ok = primary_rect.size.y > outer_rect.size.y * 0.55 and primary_rect.end.y >= outer_rect.end.y - 14.0 and primary_rect.end.y <= outer_rect.end.y + 2.0
+				print("W49_MOBILE_LAYOUT GEOMETRY primary=",primary_rect," outer=",outer_rect)
+			_check(fill_ok,"wardrobe_collection_uses_height_"+method)
 		if method == "show_wardrobe":
 			var left := frame.find_child("WardrobeCharacterPreview",true,false) as Control
 			var filters := frame.find_child("WardrobeTouchFilters",true,false) as Control
@@ -109,6 +144,7 @@ func _run() -> void:
 				var toggle_rect := _canvas_rect(toggle)
 				position_ok = left_rect.position.x >= scroll_rect.position.x - 2.0 and left_rect.end.x <= toggle_rect.position.x + 2.0 and preview_rect.position.x >= left_rect.position.x - 2.0 and preview_rect.end.x <= left_rect.end.x + 2.0
 			_check(position_ok,"wardrobe_preview_left_filter_right")
+			_check(is_instance_valid(preview) and preview.size.x >= 130.0 and preview.size.y >= 110.0,"wardrobe_larger_character_preview_frame")
 			# The lower controls may scroll, but must be reachable without
 			# leaving the left column or the outer scroll viewport.
 			var options_ok := false

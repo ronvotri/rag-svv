@@ -1,6 +1,8 @@
 # Ragnarok: Quái Vật Trỗi Dậy — W49 (bản thử riêng)
 
-0.3.6.1-vv49-beta1 · 243011
+0.3.6.1-vv49-beta2 · 243012
+
+- Hotfix: điều khiển cảm ứng không bị ẩn chỉ vì có tay cầm idle; thao tác chạm phục hồi điều khiển, phóng lớn khung xem trước và mở rộng vùng danh sách Tủ ngoại hình. Native boot dùng ảnh chờ Votri Valley đã có trong repo. Các sửa đổi cần qua QA runtime và thiết bị thật.
 
 - Nền Godot 0.3.6.1 đã pin, giữ UI ngang mới: cột trái Tủ ngoại hình, bộ lọc mở/gập, HUD gọn, minimap và điều khiển cảm ứng/tay cầm.
 - Cải thiện nhiệm vụ NPC: gặp lại Mira và ưu tiên nhiệm vụ đang chờ, thông báo thất bại 10 giây, 10 icon tim, marker vật phẩm và hướng/khoảng cách.
