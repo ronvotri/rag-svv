@@ -97,12 +97,20 @@ def validate_map(manifest, expected):
                 isinstance(asset.get("sha256"), str) and HEX.fullmatch(asset["sha256"]),
                 "invalid binary part map")
         total = 0
+        # Fixed-size parts use their ordinal. Beta5's content-defined PCK
+        # parts use ordinal zero so unchanged content keeps the same URL even
+        # when its position moves. Require one consistent scheme per asset.
+        indexed_paths = True
+        content_paths = name == "index.pck"
         for index, row in enumerate(parts):
             digest, size = row.get("sha256"), row.get("size")
             require(isinstance(digest, str) and HEX.fullmatch(digest) and
                     type(size) is int and 0 < size <= MAX_FILE, "invalid chunk metadata")
-            require(row.get("path") == f"parts/{digest}/{name}/{index:04d}.bin",
-                    "invalid content-addressed chunk path")
+            path = row.get("path")
+            indexed_paths = indexed_paths and path == f"parts/{digest}/{name}/{index:04d}.bin"
+            content_paths = content_paths and path == f"parts/{digest}/{name}/0000.bin"
+            require(indexed_paths or content_paths,
+                    f"invalid or mixed content-addressed chunk path: {name} part {index}")
             total += size
         require(type(asset.get("size")) is int and total == asset["size"],
                 "binary size differs from chunk total")
@@ -460,11 +468,17 @@ def self_test():
         "schema": 1, "version": version,
         "static_assets": [{"name": name, "size": 1, "sha256": digest}
                           for name in sorted(REQUIRED)],
-        "large_assets": {name: {"size": 2, "sha256": digest,
-            "parts": [{"path": f"parts/{digest}/{name}/0000.bin", "size": 2,
-                       "sha256": digest}]} for name in BINARIES},
+        "large_assets": {name: {"size": 6, "sha256": digest,
+            "parts": [{"path": f"parts/{part_digest}/{name}/{index:04d}.bin", "size": 2,
+                       "sha256": part_digest}
+                      for index, part_digest in enumerate((digest, "d" * 64, "e" * 64))]}
+                         for name in BINARIES},
     }
     validate_map(manifest, version)
+    content_defined = deepcopy(manifest)
+    for part in content_defined["large_assets"]["index.pck"]["parts"]:
+        part["path"] = f"parts/{part['sha256']}/index.pck/0000.bin"
+    validate_map(content_defined, version)
     mutations = [
         lambda x: x.update(version="c" * 40),
         lambda x: x["static_assets"].pop(),
@@ -472,6 +486,16 @@ def self_test():
         lambda x: x["large_assets"]["index.pck"].update(size=3),
         lambda x: x["large_assets"]["index.pck"]["parts"][0].update(path="../bad"),
         lambda x: x["large_assets"]["index.wasm"]["parts"][0].update(sha256="bad"),
+        # The new PCK convention must not admit mixed ordinals, traversal,
+        # a different hash or an all-zero WASM ordinal scheme.
+        lambda x: x["large_assets"]["index.pck"]["parts"][1].update(
+            path=f"parts/{'d' * 64}/index.pck/0000.bin"),
+        lambda x: x["large_assets"]["index.pck"]["parts"][1].update(
+            path=f"parts/{'b' * 64}/index.pck/0001.bin"),
+        lambda x: x["large_assets"]["index.wasm"]["parts"][1].update(
+            path=f"parts/{'d' * 64}/index.wasm/0000.bin"),
+        lambda x: x["large_assets"]["index.pck"]["parts"][2].update(
+            path=f"parts/{'e' * 64}/index.pck/9999.bin"),
     ]
     for mutate in mutations:
         invalid = deepcopy(manifest)
