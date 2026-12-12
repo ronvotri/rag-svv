@@ -89,12 +89,14 @@ func create_room() -> bool:
 	_world_ref = _world()
 	if not _world_ref.net.host(0, rtc):
 		rtc.close()
+		_say("Không mở được phòng Co-op. Hãy về Prontera rồi thử lại.")
 		return false
 	role = "host"
 	room = Crypto.new().generate_random_bytes(16).hex_encode()
 	active = true
 	_world_ref.net.update_class(_class_id(_world_ref))
 	if not OS.has_feature("web") and lan.start_host():
+		_manual_form = false
 		_say("Đã tạo phòng. Gửi mã 6 số cho bạn cùng Wi-Fi rồi giữ game mở.")
 	else:
 		_manual_form = true
@@ -349,6 +351,21 @@ func open_menu() -> void:
 	_refresh_ui()
 	var size: Vector2 = get_viewport().get_visible_rect().size
 	dialog.popup_centered(Vector2i(mini(760, int(size.x - 20)), mini(640, int(size.y - 30))))
+	_refresh_ui()
+
+# Lydia enters the same offline controller as Friends and L3.
+# A rejected host attempt leaves the dialog open with the reason.
+func open_from_lydia(action: String) -> void:
+	open_menu()
+	if not active:
+		match action:
+			"host":
+				_set_join_form(false)
+				create_room()
+			"join":
+				_set_join_form(true)
+			"quick":
+				_set_activity_form(true)
 	_refresh_ui()
 
 func _set_join_form(open: bool) -> void:

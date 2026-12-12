@@ -27,12 +27,45 @@ const REPORTED_SHOP_COPY := {
 	"Most of what you pay for each skin goes to its artist.": "Phần lớn số tiền bạn trả cho mỗi trang phục sẽ đến tay họa sĩ.",
 	"Are you an artist and want to collaborate? Write to us on Discord.": "Bạn là họa sĩ và muốn hợp tác? Nhắn tụi mình qua Discord nhé.",
 }
-const REPORTED_PARTY_TITLES := ["Party Co-op", "Tổ đội Co-op"]
+const REPORTED_PARTY_TITLES := ["Party Co-op", "Tổ đội Co-op", "Parties (co-op)"]
+const W49_ONLINE_HEADINGS := ["Prontera trực tuyến", "Online Prontera", "Prontera online", "Prontera en línea"]
+const W49_TEMPLE_TITLES := ["Aruna's Temple", "Đền Aruna"]
+const W49_NEARQ_TITLES := ["MVP Rush", "Săn MVP liên tiếp"]
+const W49_TEMPLE_COPY := {
+	"Aruna's Temple": "Đền Aruna",
+	"Preferred:": "Ưu tiên:",
+	"Favored:": "Ưa thích:",
+	"Rejected:": "Khước từ:",
+	"Constancy": "Kiên định",
+	"Prayers of:": "Lời cầu nguyện của:",
+	"Rebuilding": "Đang trùng tu",
+	"The foundations": "Nền móng",
+	"Give what you have: each bar fills on its own.": "Dâng những gì bạn có; mỗi thanh tiến độ tăng riêng.",
+	"Every offering brings the temple closer to the sky.": "Mỗi lễ vật đưa ngôi đền tiến gần hơn tới thiên giới.",
+	"You have ": "Bạn có ",
+	"When this tier is done:": "Khi hoàn thành bậc này:",
+	"Preferred god prayer:": "Cầu nguyện với thần ưu tiên:",
+	"Altar of ": "Bàn thờ ",
+	"Awakens at temple tier ": "Thức tỉnh khi đền đạt bậc ",
+	"+30% monsters": "+30% số lượng quái",
+	"+30% healing received, +30% to your heals and +3 regeneration": "+30% lượng hồi máu nhận được, +30% hiệu quả hồi máu bạn gây ra và +3 hồi phục",
+	"+40% damage of your summons and homunculi": "+40% sát thương của sinh vật triệu hồi và Homunculus",
+	"+60% altars": "+60% hiệu quả bàn thờ",
+}
+const W49_NEARQ_COPY := {
+	"Beat an MVP on Hell 10 to unlock it.": "Đánh bại một MVP ở độ khó Hell 10 để mở khóa.",
+	"Beat an MVP on Hell 15 to unlock it.": "Đánh bại một MVP ở độ khó Hell 15 để mở khóa.",
+	"No prizes: just for testing": "Không có thưởng; chỉ dùng để luyện tập.",
+	"MVP Rush": "Săn MVP liên tiếp",
+	"Eternal Cards": "Thẻ vĩnh cửu",
+}
+var _party_refresh_queued := false
 const REPORTED_CHANNEL_TITLES := ["Xem các kênh", "View channels", "See channels", "Kênh online (không khả dụng)"]
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().node_added.connect(_watch_window)
+	get_tree().node_added.connect(_schedule_party_refresh)
 	for window in get_tree().root.find_children("*", "Window", true, false):
 		_watch_window(window)
 
@@ -41,6 +74,23 @@ func _watch_window(node: Node) -> void:
 		node.set_meta("svv_pad_relay", true)
 		var relay: Node = preload("res://addons/svv_offline/ui_window_input.gd").new()
 		node.call_deferred("add_child", relay)
+
+# Native menu controls are built synchronously; inspect them once after
+# construction, before the next ordinary input frame. Keep the periodic
+# fallback for menus whose contents are reused rather than newly added.
+func _schedule_party_refresh(node: Node) -> void:
+	if not node is BaseButton and not node is Label:
+		return
+	if _party_refresh_queued:
+		return
+	_party_refresh_queued = true
+	_refresh_party_menu.call_deferred()
+
+func _refresh_party_menu() -> void:
+	_party_refresh_queued = false
+	var world: World = SVVAssistant._world()
+	if is_instance_valid(world) and not world.running and is_instance_valid(world.menus):
+		_translate_reported_menu(world.menus)
 
 func window_modal_open() -> bool:
 	for window in get_viewport().get_embedded_subwindows():
@@ -60,8 +110,7 @@ func _process(delta: float) -> void:
 	if _reported_copy_elapsed >= 0.5:
 		_reported_copy_elapsed = 0.0
 		if is_instance_valid(world) and not world.running and is_instance_valid(world.menus):
-			if TranslationServer.get_locale().begins_with("vi"):
-				_translate_reported_menu(world.menus)
+			_translate_reported_menu(world.menus)
 			var options: Variant = world.menus.get("_options")
 			if is_instance_valid(options) and options is Control and options.is_visible_in_tree():
 				clean_cloud_options(options)
@@ -240,8 +289,19 @@ func _viewport_bounds(control: Control) -> Rect2:
 
 # Only the visible native menu subtree is inspected. In particular, "Free"
 # must never be changed globally: it also describes legitimately free items.
-func _reported_ui_copy(text: String, party: bool) -> String:
+func _reported_ui_copy(text: String, party: bool, temple: bool = false, nearq: bool = false) -> String:
 	var result: String = text
+	if temple:
+		for english in W49_TEMPLE_COPY:
+			result = result.replace(english, W49_TEMPLE_COPY[english])
+		# Already-formatted tier counters: retain all digits and decorations.
+		if result.begins_with("Tier ") or result.begins_with("Đang trùng tu"):
+			result = result.replace("Tier ", "Bậc ").replace(" of ", "/")
+	if nearq:
+		for english in W49_NEARQ_COPY:
+			result = result.replace(english, W49_NEARQ_COPY[english])
+	if party and result.begins_with("Tối đa 4 người; ai có tiến trình xa nhất"):
+		return "Chọn hoạt động và chơi cùng tổ đội NPC."
 	for english in REPORTED_SHOP_COPY:
 		result = result.replace(english, REPORTED_SHOP_COPY[english])
 	if result in ["Guía, personaje, canales, amigos, opciones y salir", "Guía, personaje, amigos, opciones y salir"]:
@@ -273,6 +333,8 @@ func _reported_text(control: Control) -> String:
 func _translate_reported_menu(menu: Node) -> void:
 	var visible_text: Array[Control] = []
 	var party := false
+	var temple := false
+	var nearq := false
 	for node in menu.find_children("*", "Control", true, false):
 		var control := node as Control
 		if not is_instance_valid(control) or not control.is_visible_in_tree():
@@ -283,31 +345,77 @@ func _translate_reported_menu(menu: Node) -> void:
 		visible_text.append(control)
 		if raw in REPORTED_PARTY_TITLES or tr(raw) in REPORTED_PARTY_TITLES:
 			party = true
+		if raw in W49_TEMPLE_TITLES or tr(raw) in W49_TEMPLE_TITLES:
+			temple = true
+		if raw in W49_NEARQ_TITLES or tr(raw) in W49_NEARQ_TITLES:
+			nearq = true
 	for control in visible_text:
+		if not is_instance_valid(control) or not control.is_visible_in_tree():
+			continue
 		var raw: String = _reported_text(control)
 		var rendered: String = tr(raw)
-		var rewritten: String = _reported_ui_copy(raw, party)
+		if party:
+			_rewire_lydia_row(control, menu, raw, rendered)
+		# The UI fallback is language-specific; retiring server actions is not.
+		if not TranslationServer.get_locale().begins_with("vi"):
+			continue
+		var rewritten: String = _reported_ui_copy(raw, party, temple, nearq)
 		# Some Godot labels keep the translation ID rather than the rendered
 		# English/Vietnamese text; only replace when an exact rule matches.
 		if rewritten == raw:
-			var translated: String = _reported_ui_copy(rendered, party)
+			var translated: String = _reported_ui_copy(rendered, party, temple, nearq)
 			if translated != rendered:
 				rewritten = translated
 		if rewritten != raw:
 			control.set("text", rewritten)
-		# Disable the unavailable online channel action only on the observed
-		# Party screen and only when its real BaseButton can be identified.
-		if party and (raw in REPORTED_CHANNEL_TITLES or rendered in REPORTED_CHANNEL_TITLES):
-			var owner: Node = control
-			for level in range(4):
-				if owner == null or owner == menu:
-					break
-				if owner is BaseButton:
-					(owner as BaseButton).disabled = true
-					(owner as BaseButton).tooltip_text = "Kênh online không dùng trong bản offline."
-					break
-				owner = owner.get_parent()
 
+# Lydia's original native rows are BaseButtons with nested text labels.
+# Match the visible party heading first and then exact row titles. Never
+# touch the separate NPC activity, wardrobe, or general town menus.
+func _rewire_lydia_row(control: Control, menu: Node, raw: String, rendered: String) -> void:
+	if raw in W49_ONLINE_HEADINGS or rendered in W49_ONLINE_HEADINGS:
+		control.hide()
+		return
+	var action := ""
+	var retire := raw in REPORTED_CHANNEL_TITLES or rendered in REPORTED_CHANNEL_TITLES
+	if raw in ["Tạo phòng", "Create room"] or rendered in ["Tạo phòng", "Create room"]:
+		action = "host"
+	elif raw in ["Tham gia bằng mã", "Join by code"] or rendered in ["Tham gia bằng mã", "Join by code"]:
+		action = "join"
+	elif raw in ["Tìm party nhanh", "Quick party", "Chơi cùng NPC"] or rendered in ["Tìm party nhanh", "Quick party", "Chơi cùng NPC"]:
+		action = "quick"
+	if not retire and action.is_empty():
+		return
+	var owner: Node = control
+	for level in range(6):
+		if owner == null or owner == menu:
+			return
+		if owner is BaseButton:
+			var button := owner as BaseButton
+			if retire:
+				_disconnect_service_button(button)
+				button.disabled = true
+				button.focus_mode = Control.FOCUS_NONE
+				button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				button.hide()
+				var keep_hidden := Callable(self, "_keep_shop_hidden").bind(button)
+				if not button.visibility_changed.is_connected(keep_hidden):
+					button.visibility_changed.connect(keep_hidden)
+				return
+			if not button.has_meta("svv_lydia_local_action"):
+				_disconnect_service_button(button)
+				button.set_meta("svv_lydia_local_action", action)
+				button.pressed.connect(_open_local_party.bind(menu, action))
+			button.disabled = false
+			if action == "quick":
+				control.set("text", "Chơi cùng NPC")
+			return
+		owner = owner.get_parent()
+
+func _open_local_party(menu: Node, action: String) -> void:
+	if is_instance_valid(menu) and menu.has_method("close"):
+		menu.call("close")
+	get_node("/root/SVVLocalCoop").call_deferred("open_from_lydia", action)
 
 
 # W48-02: retire exact publisher UI; preserve gameplay stores and local backup.

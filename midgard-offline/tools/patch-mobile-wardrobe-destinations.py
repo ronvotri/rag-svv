@@ -50,7 +50,7 @@ def wardrobe(source):
 		var filter_toggle := _ro_button("Bộ lọc" if TranslationServer.get_locale().begins_with("vi") else tr("Filtros"), func():
 			filters.visible = not filters.visible)
 		filter_toggle.custom_minimum_size.y = 26
-		filter_toggle.add_theme_font_size_override("font_size", 12)
+		filter_toggle.add_theme_font_size_override("font_size", 14)
 		filter_toggle.set_meta("svv_mobile_text_scaled", true)
 		filter_toggle.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		top.add_child(filter_toggle)
@@ -115,7 +115,7 @@ def wardrobe(source):
          'var mobile := touch_ui()\n\tbody.custom_minimum_size = Vector2.ZERO if mobile else CLOSET_SIZE'),
         ('var b: = _ro_button(tr(str(t[1])),', 'var label := tr(str(t[1]))\n\t\tif mobile and TranslationServer.get_locale().begins_with("vi"):\n\t\t\tlabel = {"ropa":"Phụ kiện", "outfits":"Bộ đồ"}.get(id, label)\n\t\tvar b: = _ro_button(label,'),
         ('b.custom_minimum_size = Vector2(maxf(54.0, (view.x - 52.0) / float(CLOSET_TABS.size())), 40 if touch_ui() else 30) if touch_ui() else Vector2(110, 30)',
-         'b.custom_minimum_size = Vector2(0, 30) if mobile else Vector2(110, 30)\n\t\tif mobile:\n\t\t\tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL\n\t\t\tb.add_theme_font_size_override("font_size", 12)\n\t\t\tb.set_meta("svv_mobile_text_scaled", true)'),
+         'b.custom_minimum_size = Vector2(0, 30) if mobile else Vector2(110, 30)\n\t\tif mobile:\n\t\t\tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL\n\t\t\tb.add_theme_font_size_override("font_size", 14)\n\t\t\tb.set_meta("svv_mobile_text_scaled", true)'),
         ('c.remove_meta("overlay")', '''c.remove_meta("overlay")
 	if not mobile:
 		return body
@@ -176,7 +176,7 @@ func _svv_closet_show(w: Dictionary, footer: Control, close: Button) -> void:
 				(parent as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			parent = parent.get_parent()
 	close.custom_minimum_size = Vector2(75, 30)
-	close.add_theme_font_size_override("font_size", 13)
+	close.add_theme_font_size_override("font_size", 14)
 	close.set_meta("svv_mobile_text_scaled", true)
 	var root: Control = w.root
 	var background := w.body.get_parent() as PanelContainer
@@ -198,7 +198,7 @@ func _svv_closet_show(w: Dictionary, footer: Control, close: Button) -> void:
 			viewport.size_changed.disconnect(fit))
 	for node in root.find_children("*", "Label", true, false):
 		var label := node as Label
-		label.add_theme_font_size_override("font_size", clampi(label.get_theme_font_size("font_size"), 11, 14))
+		label.add_theme_font_size_override("font_size", clampi(label.get_theme_font_size("font_size"), 13, 16))
 		label.set_meta("svv_mobile_text_scaled", true)
 		if label.text.length() > 32 and label.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING:
 			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -460,7 +460,7 @@ func svv_touch_appearance() -> Control:
 	row.add_child(fields)
 	_name_edit.reparent(fields, false)
 	_name_edit.custom_minimum_size.y = 38
-	_name_edit.add_theme_font_size_override("font_size", 13)
+	_name_edit.add_theme_font_size_override("font_size", 14)
 	for state in ["normal", "focus", "read_only"]:
 		_name_edit.add_theme_stylebox_override(state, UiStyles.button_box(state))
 	for spec in [["job", tr("Oficio")], ["hair", tr("Peinado")], ["hair_color", tr("Color pelo")],
@@ -470,7 +470,7 @@ func svv_touch_appearance() -> Control:
 			continue
 		var controls := HBoxContainer.new()
 		fields.add_child(controls)
-		var caption := UiKit.label(spec[1], 12, UiStyles.HUD_TITLE_TEXT, true)
+		var caption := UiKit.label(spec[1], 14, UiStyles.HUD_TITLE_TEXT, true)
 		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		controls.add_child(caption)
@@ -530,7 +530,7 @@ def look_preview(source):
 		hint.free()
 		var poses := OptionButton.new()
 		poses.custom_minimum_size = Vector2(70, 26)
-		poses.add_theme_font_size_override("font_size", 11)
+		poses.add_theme_font_size_override("font_size", 13)
 		for i in POSES.size():
 			if not _outfit or _outfit_pose(str(POSES[i][0])):
 				poses.add_item(tr(str(POSES[i][0])), i)

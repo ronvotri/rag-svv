@@ -87,7 +87,10 @@ func _run() -> void:
 			check(not SVVCoopActivities.start_activity("world_boss", "baphomet", 0), "locked_mvp_rejected")
 			Save.set_setting(SVVCoopActivities.ENTRY_KEY, {"day": SVVCoopActivities.Entry.today(), "emp": 0, "branches": 1, "last_token": ""})
 			Save.flush()
-		check(SVVLocalCoop.create_room(), "create_room")
+		SVVLocalCoop.open_from_lydia("host")
+		check(SVVLocalCoop.active and SVVLocalCoop.role == "host" and SVVLocalCoop.dialog.visible, "lydia_create_room")
+		check(SVVLocalCoop.active and SVVLocalCoop.role == "host", "create_room")
+		SVVLocalCoop.dialog.hide()
 		if OS.get_cmdline_user_args().has("--six-digit-pairing"):
 			check(SVVLocalCoop.lan.hosting() and SVVLocalCoop.Lan.valid_code(SVVLocalCoop.lan.code), "native_host_six_digits")
 			# Only these six characters stand in for the user's input. No SDP,

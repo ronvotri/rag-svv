@@ -80,6 +80,34 @@ func _run() -> void:
 	var menus: Node = world.menus
 	menus.call("close")
 	_check(MouseWalk.touch(),"simulated_touch_predicate")
+	# Authored isolated controls check the row interception independently of
+	# physical devices; the real two-process co-op probe tests the room itself.
+	var fixture := VBoxContainer.new()
+	add_child(fixture)
+	var party_title := Label.new()
+	party_title.text = "Tổ đội Co-op"
+	fixture.add_child(party_title)
+	var host_row := Button.new()
+	host_row.text = "Tạo phòng"
+	fixture.add_child(host_row)
+	var join_row := Button.new()
+	join_row.text = "Tham gia bằng mã"
+	fixture.add_child(join_row)
+	var online_heading := Label.new()
+	online_heading.text = "Prontera trực tuyến"
+	fixture.add_child(online_heading)
+	var online_row := Button.new()
+	online_row.text = "Kênh online (không khả dụng)"
+	fixture.add_child(online_row)
+	var access: Node = get_node("/root/SVVUIAccess")
+	access._translate_reported_menu(fixture)
+	_check(host_row.get_meta("svv_lydia_local_action", "") == "host" and join_row.get_meta("svv_lydia_local_action", "") == "join","lydia_local_row_bindings_fixture")
+	_check(not online_heading.visible and not online_row.visible and online_row.disabled,"lydia_online_rows_retired_fixture")
+	_check(access._reported_ui_copy("Tier 0 of 6",false,true) == "Bậc 0/6","aruna_formatted_tier_fixture")
+	_check(access._reported_ui_copy("Altar of Freyr",false,true) == "Bàn thờ Freyr","aruna_altar_name_fixture")
+	_check(access._reported_ui_copy("No prizes: just for testing",false,false,true) == "Không có thưởng; chỉ dùng để luyện tập.","nearq_training_copy_fixture")
+	fixture.queue_free()
+	await get_tree().process_frame
 	var town_mouse := world.mouse_walk
 	town_mouse._svv_sync_joypads([])
 	_check(is_instance_valid(town_mouse._pad) and town_mouse._svv_sticks_available() and town_mouse._grabs_stick(town_mouse.stick_center()),"town_touch_stick_available")

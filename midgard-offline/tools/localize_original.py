@@ -90,6 +90,22 @@ SUPPLEMENTAL_UI_KEYS = (
 
 # Exact reported Spanish source IDs, even if en.po supplies a fallback.
 OBSERVED_OFFLINE_UI = {
+    # W49 beta5: exact owner-reported UI prose and format templates.
+    "Aruna's Temple": "Đền Aruna",
+    "Tier %d of %d": "Bậc %d/%d",
+    "Prayers of: %s": "Lời cầu nguyện của: %s",
+    "Give what you have: each bar fills on its own.": "Dâng những gì bạn có; mỗi thanh tiến độ tăng riêng.",
+    "Every offering brings the temple closer to the sky.": "Mỗi lễ vật đưa ngôi đền tiến gần hơn tới thiên giới.",
+    "When this tier is done:": "Khi hoàn thành bậc này:",
+    "Altar of %s": "Bàn thờ %s",
+    "Awakens at temple tier %d": "Thức tỉnh khi đền đạt bậc %d",
+    "You have %s": "Bạn có %s",
+    "You have %d": "Bạn có %d",
+    "Beat an MVP on Hell 10 to unlock it.": "Đánh bại một MVP ở độ khó Hell 10 để mở khóa.",
+    "Beat an MVP on Hell 15 to unlock it.": "Đánh bại một MVP ở độ khó Hell 15 để mở khóa.",
+    "No prizes: just for testing": "Không có thưởng; chỉ dùng để luyện tập.",
+    "MVP Rush": "Săn MVP liên tiếp",
+    "Eternal Cards": "Thẻ vĩnh cửu",
     "Valkyrie's Feather: +%d%% HP and regen": "Lông Vũ Valkyrie: +%d%% HP và hồi phục",
     "Valkyrie's Feather: +%d%% HP and regeneration, kept in your build": "Lông Vũ Valkyrie: +%d%% HP và hồi phục, lưu cùng bộ trang bị",
     "Guía, personaje, canales, amigos, opciones y salir": "Hướng dẫn, nhân vật, bạn bè, tùy chọn và thoát",

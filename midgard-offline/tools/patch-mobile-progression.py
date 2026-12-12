@@ -49,9 +49,9 @@ def patch_hall(text):
 			for label in [p_name, p_level, p_next, p_reward, p_now, p_top, p_desc]:
 				label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			p_name.add_theme_font_size_override("font_size", 16)
-			p_now.add_theme_font_size_override("font_size", 12)
+			p_now.add_theme_font_size_override("font_size", 14)
 			for label in [p_level, p_next, p_reward, p_top, p_desc]:
-				label.add_theme_font_size_override("font_size", 11)
+				label.add_theme_font_size_override("font_size", 13)
 			p_track.compact = true
 '''),
         ('return HEIGHT_COMPACT if compact else HEIGHT',
