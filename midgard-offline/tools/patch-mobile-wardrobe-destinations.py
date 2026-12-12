@@ -42,7 +42,7 @@ def wardrobe(source):
             ('scroll.mouse_exited.connect', '(list if touch_ui() else scroll).mouse_exited.connect'),
         ],
         "show_wardrobe": [
-            ('Vector2(view.x - 36.0 if touch else WARDROBE_SIZE.x - WARDROBE_LEFT - 12.0,','Vector2(_svv_closet_width() - 225.0 if touch else WARDROBE_SIZE.x - WARDROBE_LEFT - 12.0,'),
+            ('Vector2(view.x - 36.0 if touch else WARDROBE_SIZE.x - WARDROBE_LEFT - 12.0,','Vector2(0.0 if touch else WARDROBE_SIZE.x - WARDROBE_LEFT - 12.0,'),
             ('note.custom_minimum_size.x = view.x - 40.0','note.custom_minimum_size.x = 180.0'),
             ('var crow: Control = HFlowContainer.new() if touch else HBoxContainer.new()', '''var filters := VBoxContainer.new()
 	filters.name = "WardrobeTouchFilters"
@@ -54,6 +54,9 @@ def wardrobe(source):
 		filter_toggle.set_meta("svv_mobile_text_scaled", true)
 		filter_toggle.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		top.add_child(filter_toggle)
+		# Keep the touch toggle at the leading edge of the right column,
+		# even when translated header labels grow or the viewport narrows.
+		top.move_child(filter_toggle, 0)
 		right.add_child(filters)
 		filters.hide()
 	else:
