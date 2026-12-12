@@ -2,6 +2,7 @@ extends Node
 ## Optional native updater. Offline play/LAN and native Save remain independent.
 const Manifest = preload("res://addons/svv_offline/client_update_manifest.gd")
 const Android = preload("res://addons/svv_offline/client_update_android.gd")
+const Delta = preload("res://addons/svv_offline/client_update_delta.gd")
 const CONFIG := "res://addons/svv_offline/client-updates.json"
 const PUBLIC := "res://addons/svv_offline/client-update-public.pem"
 var config: Dictionary = {}
@@ -20,6 +21,7 @@ var downloaded := ""
 var tick := 0.0
 var boot_confirmed := false
 var notice_pending := false
+var delta: Node
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -37,6 +39,8 @@ func _ready() -> void:
 	request.body_size_limit = Manifest.MAX_ENVELOPE
 	request.request_completed.connect(_response)
 	add_child(request)
+	delta = Delta.new()
+	add_child(delta)
 	# No repeated polling or error popup when offline/no approved release exists.
 	get_tree().create_timer(12.0, true).timeout.connect(func(): check(false))
 
@@ -130,15 +134,17 @@ func _refresh() -> void:
 	status.text = "Đang dùng: %s\n%s" % [str(config.get("version", "bản cục bộ")), note]
 	if state == "downloading":
 		status.text += "\nĐã tải: %d / %d MB" % [request.get_downloaded_bytes() / 1048576, int(release.get("size", 0)) / 1048576]
-	check_button.disabled = state in ["checking", "downloading"]
+	elif state == "patching":
+		status.text += "\nĐã ghép: %d / %d MB (tải mới %d MB)" % [delta.progress / 1048576, int(release.get("size", 0)) / 1048576, delta.fetched / 1048576]
+	check_button.disabled = state in ["checking", "downloading", "patching"]
 	action.visible = state in ["available", "downloaded"]
 	action.text = ("Cài bản mới" if platform == "android" else "Cập nhật và mở lại") if state == "downloaded" else "Tải bản %s" % str(release.get("version", "mới"))
 	action.disabled = not _safe() or (platform == "windows" and _root().is_empty())
 	rollback_button.visible = platform == "windows" and not _root().is_empty() and FileAccess.file_exists(_root().path_join("previous.json"))
-	rollback_button.disabled = not _safe() or state in ["checking", "downloading"]
+	rollback_button.disabled = not _safe() or state in ["checking", "downloading", "patching"]
 
 func check(manual: bool = true) -> void:
-	if state in ["checking", "downloading"] or request == null:
+	if state in ["checking", "downloading", "patching"] or request == null:
 		return
 	var url: Variant = config.get("manifests", {}).get(platform)
 	if not Manifest.https(url):
@@ -208,14 +214,7 @@ func _action() -> void:
 			state = "downloaded"
 			_refresh()
 			return
-		request.download_file = downloaded
-		request.body_size_limit = int(release.size)
-		request.timeout = 1800.0
-		state = "downloading"
-		note = "Đang tải bản mới…"
-		if request.request(str(release.url)) != OK:
-			state = "available"
-			note = "Chưa bắt đầu được lượt tải. Thử lại khi có mạng."
+		_patch_then_download()
 	elif state == "downloaded" and _valid_download():
 		if not _flush_save():
 			note = "Save chưa ghi xong. Hãy thử lại sau."
@@ -235,6 +234,70 @@ func _action() -> void:
 			else:
 				note = "Chưa mở được launcher; giữ bản hiện tại."
 	_refresh()
+
+## Try the small update first; any problem falls back to the full package.
+func _patch_then_download() -> void:
+	state = "patching"
+	note = "Đang tải phần thay đổi…"
+	_refresh()
+	if await _patch():
+		state = "downloaded"
+		note = "Đã tải và xác minh. Về thị trấn, rời phòng co-op trước khi cài."
+		_refresh()
+		return
+	request.download_file = downloaded
+	request.body_size_limit = int(release.size)
+	request.timeout = 1800.0
+	state = "downloading"
+	note = "Đang tải bản mới…"
+	if request.request(str(release.url)) != OK:
+		state = "available"
+		note = "Chưa bắt đầu được lượt tải. Thử lại khi có mạng."
+	_refresh()
+
+func _patch() -> bool:
+	var sources := _installed_files()
+	var current := int(config.get("sequence", 0))
+	var url := str(release.url)
+	var old_url := Delta.index_url(url, platform, current)
+	if sources.is_empty() or old_url.is_empty():
+		return false
+	var old: Variant = await _index(old_url)
+	var new: Variant = await _index(Delta.index_url(url, platform, int(release.sequence)))
+	if not Delta.valid_index(old, platform, current) or not Delta.valid_index(new, platform, int(release.sequence)):
+		return false
+	var part := downloaded + ".part"
+	var reason: String = await delta.rebuild(url, Delta.plan(old, new, sources), part)
+	if not reason.is_empty():
+		print("SVV_DELTA_FALLBACK ", reason)
+		return false
+	DirAccess.remove_absolute(downloaded)
+	if DirAccess.rename_absolute(part, downloaded) != OK:
+		return false
+	return _valid_download()
+
+func _index(url: String) -> Variant:
+	var http := HTTPRequest.new()
+	http.timeout = 30.0
+	http.body_size_limit = Delta.MAX_INDEX
+	add_child(http)
+	var data: Variant = null
+	if http.request(url) == OK:
+		var reply: Array = await http.request_completed
+		if reply[0] == HTTPRequest.RESULT_SUCCESS and reply[1] == 200:
+			data = JSON.parse_string(reply[3].get_string_from_utf8())
+	http.queue_free()
+	return data
+
+func _installed_files() -> Dictionary:
+	if platform == "android":
+		var apk := Android.installed_apk()
+		return {} if apk.is_empty() else {"base.apk": apk}
+	var found := {}
+	var folder := OS.get_executable_path().get_base_dir()
+	for name in DirAccess.get_files_at(folder):
+		found[name] = folder.path_join(name)
+	return found
 
 func _rollback() -> void:
 	if not _safe() or _root().is_empty():

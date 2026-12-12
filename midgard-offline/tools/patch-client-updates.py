@@ -11,7 +11,7 @@ def apply(project: Path):
     if not project.is_relative_to(ROOT / "work"):
         raise ValueError("Native updater only prepares private client projects")
     addon = project / "addons/svv_offline"
-    for name in ("client_updates", "client_update_manifest", "client_update_android"):
+    for name in ("client_updates", "client_update_manifest", "client_update_android", "client_update_delta"):
         shutil.copyfile(ROOT / "original-addons" / (name + ".gd"), addon / (name + ".gd"))
     for name in ("client-updates.json", "client-update-public.pem"):
         shutil.copyfile(ROOT / "config" / name, addon / name)

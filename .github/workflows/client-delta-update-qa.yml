@@ -1,0 +1,33 @@
+name: Client delta update QA (no release)
+
+on:
+  push:
+    branches: [feature/w49-delta-update]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  delta:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Python index tests
+        working-directory: midgard-offline
+        run: python -m unittest tests.test_delta_index
+      - name: Rebuild a package inside the pinned Godot engine
+        working-directory: midgard-offline
+        run: |
+          url=$(python -c "import json;print(json.load(open('config/cloud-tools.json'))['godot_linux']['url'])")
+          sum=$(python -c "import json;print(json.load(open('config/cloud-tools.json'))['godot_linux']['sha256'])")
+          curl -sSfL -o "$RUNNER_TEMP/godot.zip" "$url"
+          echo "$sum  $RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          python review/run-client-delta-qa.py --godot "$(find "$RUNNER_TEMP/godot" -type f -name 'Godot*' | head -1)"

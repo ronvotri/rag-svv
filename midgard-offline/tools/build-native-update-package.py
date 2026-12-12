@@ -41,7 +41,8 @@ def main():
     manifest = output.parent / (output.name + "-updates-windows.json")
     if archive.exists() or manifest.exists():
         raise ValueError("Package output already exists")
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=3) as zip:
+    # STORED so installed clients can rebuild it from files they already have.
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as zip:
         for file in sorted(game.rglob("*")):
             if file.is_symlink():
                 raise ValueError("Export contains a link")
@@ -51,6 +52,9 @@ def main():
     release.sign(argparse.Namespace(key=args.key, package=archive, output=manifest,
         platform="windows", sequence=config["sequence"], version=config["version"],
         url="https://github.com/ronvotri/rag-svv/releases/download/native-client-" + str(config["sequence"]) + "/windows-game.zip"))
+    delta = output.parent / (output.name + "-delta-windows.json")
+    delta.write_text(json.dumps(load("delta_index").build(archive, "windows", config["sequence"]),
+        separators=(",", ":")), encoding="ascii")
     subprocess.run([str(launcher), "--install", str(manifest), str(archive)], check=True, timeout=180)
     (output / "HUONG_DAN.txt").write_text(
         "Mở VotriValley.exe để chơi. Trong Tùy chọn → Trò chơi → Cập nhật game, "

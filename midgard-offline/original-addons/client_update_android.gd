@@ -12,6 +12,13 @@ static func directory() -> String:
 		return ""
 	return str(app.getFilesDir().getAbsolutePath()).path_join("svv-updates")
 
+static func installed_apk() -> String:
+	var app = activity()
+	if app == null:
+		return ""
+	var path := str(app.getPackageCodePath())
+	return path if JavaClassWrapper.get_exception() == null and FileAccess.file_exists(path) else ""
+
 static func install(path: String) -> String:
 	var app = activity()
 	if app == null or not path.begins_with(directory() + "/") or not FileAccess.file_exists(path):
