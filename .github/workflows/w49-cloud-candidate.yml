@@ -144,12 +144,12 @@ jobs:
           out=Path("work/native-cloud/android/artifacts")
           try:
               subprocess.run([sys.executable,"tools/client-update-release.py","sign","--platform","android",
-                  "--package",str(out/"VotriValley-Android.apk"),"--key",str(key),"--sequence","243013",
-                  "--version","0.3.6.1-vv49-beta3","--output",str(out/"updates-android.json"),
-                  "--url","https://github.com/ronvotri/rag-svv/releases/download/native-client-243013/VotriValley-Android.apk"],check=True)
+                  "--package",str(out/"VotriValley-Android.apk"),"--key",str(key),"--sequence","243014",
+                  "--version","0.3.6.1-vv49-beta4","--output",str(out/"updates-android.json"),
+                  "--url","https://github.com/ronvotri/rag-svv/releases/download/native-client-243014/VotriValley-Android.apk"],check=True)
           finally:
               key.unlink(missing_ok=True)
-          subprocess.run([sys.executable,"tools/delta_index.py","build","--platform","android","--sequence","243013",
+          subprocess.run([sys.executable,"tools/delta_index.py","build","--platform","android","--sequence","243014",
               "--package",str(out/"VotriValley-Android.apk"),"--output",str(out/"delta-android.json")],check=True)
           PY
           python tools/w49-draft-candidate.py upload work/native-cloud/android/artifacts/delta-android.json work/native-cloud/android/artifacts/VotriValley-Android.apk work/native-cloud/android/artifacts/updates-android.json work/native-cloud/android/artifacts/ANDROID_UPDATE_IDENTITY.json work/native-cloud/android/artifacts/NATIVE_BUILD.json
@@ -195,7 +195,7 @@ jobs:
         run: |
           python midgard-offline/tools/w49-draft-candidate.py download --folder midgard-offline/work/native-input windows-game-export.zip WINDOWS_NATIVE_BUILD.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -c "import json,os,pathlib; p=json.loads(pathlib.Path('midgard-offline/work/native-input/WINDOWS_NATIVE_BUILD.json').read_text()); assert p['commit']==os.environ['GITHUB_SHA'] and p['sequence']==243013 and p['upstream']=='0.3.6.1'"
+          python -c "import json,os,pathlib; p=json.loads(pathlib.Path('midgard-offline/work/native-input/WINDOWS_NATIVE_BUILD.json').read_text()); assert p['commit']==os.environ['GITHUB_SHA'] and p['sequence']==243014 and p['upstream']=='0.3.6.1'"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Expand-Archive midgard-offline/work/native-input/windows-game-export.zip midgard-offline/work/native-game
       - name: Wrap candidate with retained signed launcher
@@ -275,7 +275,7 @@ jobs:
           assert install["signed_install_over_passed"] and install["canary_unchanged"] and install["previous_retained"]
           with zipfile.ZipFile(root/"W49-Web-preview.zip") as web:
               assert web.testzip() is None and json.loads(web.read("manifest.json"))["version"]==sha
-          report={"commit":sha,"sequence":243013,"version":"0.3.6.1-vv49-beta3","candidate_packages_verified":True,"signed_native_manifests_verified":True,"private_signed_feed_passed":True,"web_browser_offline_passed":True,"windows_launcher_install_over_passed":True,"physical_android_update_tested":False,"physical_wifi_tested":False,"browser_real_save_upgrade_tested":False,"stable_enabled":False,"public_web_deployed":False}
+          report={"commit":sha,"sequence":243014,"version":"0.3.6.1-vv49-beta4","candidate_packages_verified":True,"signed_native_manifests_verified":True,"private_signed_feed_passed":True,"web_browser_offline_passed":True,"windows_launcher_install_over_passed":True,"physical_android_update_tested":False,"physical_wifi_tested":False,"browser_real_save_upgrade_tested":False,"stable_enabled":False,"public_web_deployed":False}
           (root/"W49_CLOUD_QA.json").write_text(json.dumps(report,indent=2)+"\n")
           with (root/"SHA256SUMS.txt").open("w") as out:
               for path in sorted(root.iterdir()):
@@ -295,3 +295,18 @@ jobs:
             ${{ runner.temp }}/verified/SHA256SUMS.txt
           if-no-files-found: ignore
           retention-days: 30
+  publish-test:
+    needs: verify-draft
+    if: ${{ !cancelled() && needs.verify-draft.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Open the owner-approved public test channel (stable stays untouched)
+        run: python3 midgard-offline/tools/publish-test-channel.py

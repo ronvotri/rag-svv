@@ -5,6 +5,8 @@ const Android = preload("res://addons/svv_offline/client_update_android.gd")
 const Delta = preload("res://addons/svv_offline/client_update_delta.gd")
 const CONFIG := "res://addons/svv_offline/client-updates.json"
 const PUBLIC := "res://addons/svv_offline/client-update-public.pem"
+## Exists only when the player opted into test builds. Not part of Save.
+const TEST_FLAG := "user://svv-update-test-channel"
 var config: Dictionary = {}
 var release: Dictionary = {}
 var envelope := PackedByteArray()
@@ -17,6 +19,7 @@ var status: Label
 var action: Button
 var check_button: Button
 var rollback_button: Button
+var channel_button: CheckButton
 var downloaded := ""
 var tick := 0.0
 var boot_confirmed := false
@@ -118,6 +121,12 @@ func open_menu() -> void:
 		action.custom_minimum_size.y = 44
 		action.pressed.connect(_action)
 		col.add_child(action)
+		channel_button = CheckButton.new()
+		channel_button.text = "Nhận bản thử (chưa nghiệm thu)"
+		channel_button.custom_minimum_size.y = 44
+		channel_button.button_pressed = FileAccess.file_exists(TEST_FLAG)
+		channel_button.toggled.connect(_set_test_channel)
+		col.add_child(channel_button)
 		rollback_button = Button.new()
 		rollback_button.text = "Quay về bản PC trước"
 		rollback_button.custom_minimum_size.y = 44
@@ -137,6 +146,7 @@ func _refresh() -> void:
 	elif state == "patching":
 		status.text += "\nĐã ghép: %d / %d MB (tải mới %d MB)" % [delta.progress / 1048576, int(release.get("size", 0)) / 1048576, delta.fetched / 1048576]
 	check_button.disabled = state in ["checking", "downloading", "patching"]
+	channel_button.disabled = state in ["checking", "downloading", "patching"]
 	action.visible = state in ["available", "downloaded"]
 	action.text = ("Cài bản mới" if platform == "android" else "Cập nhật và mở lại") if state == "downloaded" else "Tải bản %s" % str(release.get("version", "mới"))
 	action.disabled = not _safe() or (platform == "windows" and _root().is_empty())
@@ -146,7 +156,8 @@ func _refresh() -> void:
 func check(manual: bool = true) -> void:
 	if state in ["checking", "downloading", "patching"] or request == null:
 		return
-	var url: Variant = config.get("manifests", {}).get(platform)
+	var feeds := "test_manifests" if FileAccess.file_exists(TEST_FLAG) else "manifests"
+	var url: Variant = config.get(feeds, {}).get(platform)
 	if not Manifest.https(url):
 		note = "Chưa có địa chỉ phát hành đã duyệt."
 		return
@@ -189,6 +200,21 @@ func _response(result: int, code: int, _headers: PackedStringArray, bytes: Packe
 		state = "downloaded"
 		note = "Đã tải và xác minh. Về thị trấn, rời phòng co-op trước khi cài."
 	_refresh()
+
+func _set_test_channel(enabled: bool) -> void:
+	if enabled:
+		var file := FileAccess.open(TEST_FLAG, FileAccess.WRITE)
+		if file != null:
+			file.store_string("test")
+	else:
+		DirAccess.remove_absolute(TEST_FLAG)
+	# Never install something offered by the channel just left.
+	release = {}
+	envelope = PackedByteArray()
+	downloaded = ""
+	state = "idle"
+	notice_pending = false
+	check(true)
 
 func _valid_download() -> bool:
 	if downloaded.is_empty() or not FileAccess.file_exists(downloaded):

@@ -29,7 +29,7 @@ func _run() -> void:
 		updater.request.request_completed.connect(updater._response)
 		updater.check(false)
 		var found: bool = await _wait_state(updater,"checking",60)
-		if not found or updater.state != "available" or int(updater.release.get("sequence",0)) != 243013:
+		if not found or updater.state != "available" or int(updater.release.get("sequence",0)) != 243014:
 			print("W49_FEED FAIL ",kind," manifest ",updater.note)
 			quit(1)
 			return
