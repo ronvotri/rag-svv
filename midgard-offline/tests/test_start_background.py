@@ -75,7 +75,7 @@ class StartBackgroundTests(unittest.TestCase):
             project, script = self.source(directory)
             before = script.read_bytes()
             config = project / "project.godot"
-            config.write_text('config_version=5\\n[application]\\nboot_splash/image="res://old.png"\\nboot_splash/image.android="res://old_android.png"\\nconfig/custom_user_dir_name="keep"\\n', encoding="utf-8")
+            config.write_text('config_version=5\n[application]\nboot_splash/image="res://old.png"\nboot_splash/image.android="res://old_android.png"\nconfig/custom_user_dir_name="keep"\n', encoding="utf-8")
             result = installer.install_native_splash(project)
             target = project / installer.BOOT_RESOURCE.removeprefix("res://")
             self.assertEqual(result["native_boot_source_sha256"], hashlib.sha256(installer.ART.read_bytes()).hexdigest())

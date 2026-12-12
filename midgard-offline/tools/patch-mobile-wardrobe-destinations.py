@@ -43,7 +43,7 @@ def wardrobe(source):
         ],
         "show_wardrobe": [
             ('Vector2(view.x - 36.0 if touch else WARDROBE_SIZE.x - WARDROBE_LEFT - 12.0,','Vector2(_svv_closet_width() - 225.0 if touch else WARDROBE_SIZE.x - WARDROBE_LEFT - 12.0,'),
-            ('note.custom_minimum_size.x = view.x - 40.0','note.custom_minimum_size.x = 180.0\\n\\tnote.size_flags_horizontal = Control.SIZE_EXPAND_FILL'),
+            ('note.custom_minimum_size.x = view.x - 40.0','note.custom_minimum_size.x = 180.0\n\tnote.size_flags_horizontal = Control.SIZE_EXPAND_FILL'),
             ('var crow: Control = HFlowContainer.new() if touch else HBoxContainer.new()', '''var filters := VBoxContainer.new()
 	filters.name = "WardrobeTouchFilters"
 	if touch:

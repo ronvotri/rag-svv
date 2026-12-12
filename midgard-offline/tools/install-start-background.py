@@ -129,7 +129,7 @@ def install_native_splash(project: Path, image_file: Path = ART) -> dict:
 
     project = project.resolve(strict=True)
     image_file = image_file.resolve(strict=True)
-    if image_file.stat().st_size > 3_000_000 or image_file.read_bytes()[:3] != b"\\xff\\xd8\\xff":
+    if image_file.stat().st_size > 3_000_000 or image_file.read_bytes()[:3] != b"\xff\xd8\xff":
         raise ValueError("Invalid authored JPEG cover")
     config = project / "project.godot"
     text = config.read_text(encoding="utf-8")
@@ -148,9 +148,9 @@ def install_native_splash(project: Path, image_file: Path = ART) -> dict:
     }.items():
         # Platform-specific overrides from the publisher must not restore
         # the previous splash in Android or Windows exports.
-        text = re.sub(r"(?m)^" + re.escape(key) + r"\\.[^=\\n]+=[^\\n]*$", "", text)
+        text = re.sub(r"(?m)^" + re.escape(key) + r"\.[^=\n]+=[^\n]*$", "", text)
         text = prep.set_setting(text, "application", key, value)
-    config.write_text(text, encoding="utf-8", newline="\\n")
+    config.write_text(text, encoding="utf-8", newline="\n")
     return {"native_boot_art": BOOT_RESOURCE, "native_boot_source_sha256": hashlib.sha256(image_file.read_bytes()).hexdigest()}
 
 
