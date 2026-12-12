@@ -1,4 +1,4 @@
-"""Use exact signed 243011 and Cloud 243012 packages in a disposable Windows install.
+"""Use exact signed 243012 and Cloud 243013 packages in a disposable Windows install.
 
 No physical device or real encrypted save opening is asserted. The existing
 Codex install-over and native migration evidence are recorded separately.
@@ -27,12 +27,13 @@ def main():
     with tempfile.TemporaryDirectory(prefix="w49-upgrade-") as temp:
         root=Path(temp)
         old=root/"old";old.mkdir()
-        # The previous 243011 candidate remains a draft, accessible via its
-        # numeric release ID. Verify provenance and download only the two
+        # The previous 243012 candidate remains a draft, found by its tag. Verify provenance and download only the two
         # signed updater inputs without publishing or modifying it.
         api = "repos/ronvotri/rag-svv/releases"
-        row = json.loads(subprocess.check_output(["gh","api",api+"/478638749"], encoding="utf-8"))
-        assert row["tag_name"] == "native-client-243011" and row["target_commitish"] == "c05a9d8a40386dfd9ff19b075bc1ea73466b5c1b"
+        pages = json.loads(subprocess.check_output(["gh","api","--paginate","--slurp",api+"?per_page=100"], encoding="utf-8"))
+        rows = [r for page in pages for r in page if r["tag_name"] == "native-client-243012"]
+        assert len(rows) == 1 and rows[0]["target_commitish"] == "30d69e12567ec7eac27b8a340e2718f7d05a0e51"
+        row = rows[0]
         for name in ("windows-game.zip","updates-windows.json"):
             hits = [asset for asset in row["assets"] if asset["name"] == name]
             assert len(hits) == 1
@@ -59,11 +60,11 @@ def main():
             run("--validate",source/"updates-windows.json",source/"windows-game.zip")
             run("--install",source/"updates-windows.json",source/"windows-game.zip")
             pointer=json.loads((installed/"current.json").read_text())
-            assert pointer["id"].startswith(("243011-" if source==old else "243012-"))
+            assert pointer["id"].startswith(("243012-" if source==old else "243013-"))
             assert sha(canary)==before
         previous=json.loads((installed/"previous.json").read_text())
         current=json.loads((installed/"current.json").read_text())
-        assert previous["id"].startswith("243011-") and current["id"].startswith("243012-")
+        assert previous["id"].startswith("243012-") and current["id"].startswith("243013-")
         report={"signed_old_https_downloaded":True,"native_export_downloaded_from_private_draft":True,"candidate_wrapper_built_on_this_runner":True,
                 "signed_install_over_passed":True,"previous_retained":True,"canary_unchanged":True,
                 "old_package_sha256":sha(old/"windows-game.zip"),"new_package_sha256":sha(candidate/"windows-game.zip"),

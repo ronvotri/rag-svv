@@ -57,7 +57,7 @@ def main():
         assert subprocess.check_output([str(godot),"--version"],text=True).strip().startswith(cfg["godot_version"]+".")
         project=work/"project";project.mkdir()
         addons=project/"addons/svv_offline";addons.mkdir(parents=True)
-        for name in ("client_updates.gd","client_update_manifest.gd","client_update_android.gd"):
+        for name in ("client_updates.gd","client_update_manifest.gd","client_update_android.gd","client_update_delta.gd"):
             shutil.copy2(ROOT/"original-addons"/name,addons/name)
         shutil.copy2(ROOT/"config/client-update-public.pem",addons/"client-update-public.pem")
         shutil.copy2(ROOT/"review/w49-updater-network-fixture.gd",project/"qa_updater.gd")
@@ -86,7 +86,7 @@ def main():
                 (serve/asset).symlink_to(folder/asset)
                 manifest=serve/f"updates-{platform}.json"
                 release.sign(argparse.Namespace(key=signer,package=folder/asset,output=manifest,platform=platform,
-                    sequence=243012,version="0.3.6.1-vv49-beta2",url=url+"/"+asset))
+                    sequence=243013,version="0.3.6.1-vv49-beta3",url=url+"/"+asset))
                 config[platform]=url+"/"+manifest.name
             signer.unlink()
             (project/"qa-feed.json").write_text(json.dumps(config),encoding="utf-8")
