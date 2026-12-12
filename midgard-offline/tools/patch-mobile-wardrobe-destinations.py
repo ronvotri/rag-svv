@@ -43,7 +43,7 @@ def wardrobe(source):
         ],
         "show_wardrobe": [
             ('Vector2(view.x - 36.0 if touch else WARDROBE_SIZE.x - WARDROBE_LEFT - 12.0,','Vector2(_svv_closet_width() - 225.0 if touch else WARDROBE_SIZE.x - WARDROBE_LEFT - 12.0,'),
-            ('note.custom_minimum_size.x = view.x - 40.0','note.custom_minimum_size.x = 180.0\n\tnote.size_flags_horizontal = Control.SIZE_EXPAND_FILL'),
+            ('note.custom_minimum_size.x = view.x - 40.0','note.custom_minimum_size.x = 180.0'),
             ('var crow: Control = HFlowContainer.new() if touch else HBoxContainer.new()', '''var filters := VBoxContainer.new()
 	filters.name = "WardrobeTouchFilters"
 	if touch:
@@ -169,7 +169,7 @@ func _svv_closet_show(w: Dictionary, footer: Control, close: Button) -> void:
 		list_scroll.custom_minimum_size.y = 80.0
 		list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		list_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var parent := list_scroll.get_parent()
+		var parent: Node = list_scroll.get_parent()
 		while parent != outer and parent is Control:
 			(parent as Control).size_flags_vertical = Control.SIZE_EXPAND_FILL
 			if parent is VBoxContainer:
