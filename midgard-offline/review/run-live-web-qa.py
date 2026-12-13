@@ -367,9 +367,13 @@ def browser_boot(context, entry, expected, phase):
 def candidate_quota_session(context, report, label):
     """Hold a CDP override on a dedicated blank page for this test context."""
     target = urlsplit(ORIGIN)
-    require(target.scheme == "http" and target.hostname == "127.0.0.1" and
-            report["scope"] == "loopback_candidate_isolated_browser",
-            "quota override is restricted to isolated loopback candidates")
+    loopback = (target.scheme == "http" and target.hostname == "127.0.0.1" and
+                report["scope"] == "loopback_candidate_isolated_browser")
+    public_qa = (ORIGIN == "https://rag-svv-web.pages.dev" and
+                 report["scope"] == "published_origin_readonly_isolated_browser" and
+                 report.get("isolated_public_quota_requested") is True)
+    require(loopback or public_qa,
+            "quota override requires isolated loopback or explicit read-only public QA")
     anchor = context.new_page()
     session = context.new_cdp_session(anchor)
     before = session.send("Storage.getUsageAndQuota", {"origin": ORIGIN})
@@ -400,7 +404,8 @@ def verify_browser(expected, report):
                                       service_workers="allow")
         try:
             local_candidate = report["scope"] == "loopback_candidate_isolated_browser"
-            quota_session = candidate_quota_session(context, report, "first") if local_candidate else None
+            controlled_quota = local_candidate or report.get("isolated_public_quota_requested", False)
+            quota_session = candidate_quota_session(context, report, "first") if controlled_quota else None
             phases = report["browser_phases"]
             cold = phases["cold_root"] = {}
             page = browser_boot(context, "/", expected, cold)
@@ -427,10 +432,10 @@ def verify_browser(expected, report):
             offline = phases["offline_restart"] = {}
             page = browser_boot(context, "/", expected, offline)
             page.close()
-            # A second clean profile for local candidates, not the public site.
+            # A second clean profile for loopback or explicit controlled public QA.
             # A single successful download did not rule out the #13 cache race.
             # Both runs must pass; this is not a retry that masks a failure.
-            if local_candidate:
+            if controlled_quota:
                 context.close()
                 context = browser.new_context(viewport={"width": 1280, "height": 720},
                                               service_workers="allow")
@@ -494,13 +499,18 @@ def main():
     parser.add_argument("--browser", action="store_true")
     parser.add_argument("--local-package", type=Path,
                         help="Serve a staged candidate public directory on isolated loopback only")
+    parser.add_argument("--isolated-public-quota", action="store_true",
+                        help="Explicit 2 GiB CDP override in fresh read-only public QA contexts only")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
+    if args.isolated_public_quota and (not args.browser or args.local_package is not None):
+        parser.error("--isolated-public-quota requires --browser without --local-package")
     if args.self_test:
         self_test()
         return
     report = {"scope": "published_origin_readonly_isolated_browser",
               "expected_version": args.expected, "http_passed": False,
+              "isolated_public_quota_requested": args.isolated_public_quota,
               "browser_startup_passed": False, "browser_offline_restart_passed": False,
               "player_save_tested": False, "physical_device_tested": False,
               "gameplay_tested": False, "deployed": False, "stage": "http"}
