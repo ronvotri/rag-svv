@@ -11,9 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import delta_index
 
 REPO = "ronvotri/rag-svv"
-OLD = 243015
-NEW = 243016
-OLD_COMMIT = "2ee82f866b34ec203e949afe68a607bfa4e90846"
+OLD = 243016
+NEW = 243017
+OLD_COMMIT = "040c2ba0c411571d14de5186035a365b150b8c7c"
 
 
 def main():
@@ -23,7 +23,7 @@ def main():
     args = cli.parse_args()
     row = json.loads(subprocess.check_output(
         ["gh", "api", f"repos/{REPO}/releases/tags/native-client-{OLD}"], text=True))
-    if row["draft"] or not row["prerelease"] or row["target_commitish"] != OLD_COMMIT:
+    if row["draft"] or row["target_commitish"] != OLD_COMMIT:
         raise ValueError("Unexpected baseline release")
     report = {"from_sequence": OLD, "to_sequence": NEW,
               "method": "verified release indexes and actual new package bytes",
