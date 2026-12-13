@@ -11,9 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import delta_index
 
 REPO = "ronvotri/rag-svv"
-OLD = 243014
-NEW = 243015
-OLD_COMMIT = "3c74935dce7487de1edcbf483094996997856bfe"
+OLD = 243015
+NEW = 243016
+OLD_COMMIT = "2ee82f866b34ec203e949afe68a607bfa4e90846"
 
 
 def main():

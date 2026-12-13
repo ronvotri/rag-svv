@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Make one verified build downloadable as a prerelease and point the test feed at it.
-
-Owner approved a public test channel on 2026-12-12. This never touches the
-stable feed: both releases stay prereleases and are never marked latest.
-"""
+"""Publish the verified native release. Stable requires a separate exact sequence approval."""
 from pathlib import Path
 import json
 import os
@@ -47,6 +43,7 @@ def main():
     if sequence != approved:
         print("TEST_CHANNEL_SKIPPED sequence not approved for publishing", sequence)
         return
+    stable = json.loads((ROOT / "config/test-channel.json").read_text()).get("stable_sequence") == sequence
     tag = f"native-client-{sequence}"
     row, extra = plan(releases(), tag, sha)
     with tempfile.TemporaryDirectory() as temp:
@@ -58,6 +55,10 @@ def main():
         body = json.dumps({"draft": False, "prerelease": True, "make_latest": "false",
                            "name": f"BẢN THỬ {sequence} - chưa phát hành chính thức",
                            "body": "Bản thử để nghiệm thu, chưa thử trên thiết bị thật. Sao lưu Save trước khi cài.\n\nSource: " + sha})
+        if stable:
+            body = json.dumps({"draft": False, "prerelease": False, "make_latest": "true",
+                "name": f"Votri Valley 0.3.6.1 · {sequence} · PC và Android",
+                "body": "HUD di động gọn hơn, thanh máu MVP và thời gian chiêu, Việt hóa Đền Aruna, tổ đội Wi-Fi bằng mã 6 số.\n\nWindows: mở VotriValley.exe. Android: xác nhận cài đè APK, giữ nguyên ứng dụng cũ. Nên sao lưu trước khi cập nhật. Chưa kiểm thử cài đè trên điện thoại thật.\n\nSource: " + sha})
         gh("api", "--method", "PATCH", f"repos/{REPO}/releases/{row['id']}", "--input", "-", "--silent",
            input=body, text=True, encoding="utf-8")
         if not any(r["tag_name"] == FEED_TAG for r in releases()):
