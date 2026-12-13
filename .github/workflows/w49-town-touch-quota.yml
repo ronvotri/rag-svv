@@ -1,0 +1,38 @@
+name: W49 isolated read-only public browser QA
+on:
+  push:
+    branches: [qa/w49-town-touch-quota]
+    paths:
+      - '.github/workflows/w49-town-touch-quota.yml'
+      - 'midgard-offline/review/run-live-web-qa.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref_name == 'qa/w49-town-touch-quota'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify QA script and install Chromium
+        run: |
+          python -m py_compile midgard-offline/review/run-live-web-qa.py
+          python midgard-offline/review/run-live-web-qa.py --self-test
+          python -m pip install playwright==1.51.0
+          python -m playwright install chromium
+      - name: Verify exact published commit and full offline cache in isolated contexts
+        run: |
+          python midgard-offline/review/run-live-web-qa.py --expected 082f8edb14edfd86b20527eafe391a95b25c5e3c --browser --isolated-public-quota --output "$RUNNER_TEMP/W49_PUBLIC_QUOTA_QA.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: w49-public-quota-report
+          path: ${{ runner.temp }}/W49_PUBLIC_QUOTA_QA.json
+          if-no-files-found: warn
+          retention-days: 14
