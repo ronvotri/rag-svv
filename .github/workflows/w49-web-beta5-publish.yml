@@ -101,15 +101,28 @@ jobs:
             python -m playwright install-deps chromium
             smoke_chromium
           fi
-      - name: Reconstruct pinned publisher input and build Web only
+      - name: Reconstruct pinned Web publisher input
         working-directory: midgard-offline
         run: |
           python tools/prepare-w49-publisher.py --work "$RUNNER_TEMP/w49-publisher"
+          echo "SVV_PINNED_PCK=$RUNNER_TEMP/w49-publisher/MidgardSurvivors-0.3.6.1-candidate.pck" >> "$GITHUB_ENV"
+      - name: Export Godot Web and validate save migration
+        working-directory: midgard-offline
+        run: |
+          df -h .
+          trap 'tail -c 4500 "$RUNNER_TEMP/export.log"; df -h .' ERR
           python review/build-local-mvp-web-preview.py --authorized-local-client --auto-tools \
             --pck "$RUNNER_TEMP/w49-publisher/MidgardSurvivors-0.3.6.1-candidate.pck" \
-            --upstream-candidate --publisher-version 0.3.6.1 --wave46-release --output "$RUNNER_TEMP/w49-web"
+            --upstream-candidate --publisher-version 0.3.6.1 --wave46-release --output "$RUNNER_TEMP/w49-web" >"$RUNNER_TEMP/export.log" 2>&1
+          grep -E 'W46_LEGACY_SAVE_QA|W45_NATIVE_QA COMPLETE' "$RUNNER_TEMP/export.log" | tail -5 || true
+      - name: Split Web assets at content boundaries
+        working-directory: midgard-offline
+        run: |
           python tools/prepare-original-web-deploy.py --source "$RUNNER_TEMP/w49-web" \
             --output "$RUNNER_TEMP/w49-pages" --version "$CANDIDATE_SHA"
+      - name: Check Chromium startup and offline restart on staged build
+        working-directory: midgard-offline
+        run: |
           python review/run-live-web-qa.py --expected "$CANDIDATE_SHA" --browser \
             --local-package "$RUNNER_TEMP/w49-pages/public" --output "$RUNNER_TEMP/W49_LOCAL_WEB_QA.json"
       - name: Verify staged static package
