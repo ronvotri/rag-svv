@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CANDIDATE_SHA: 040c2ba0c411571d14de5186035a365b150b8c7c
+  CANDIDATE_SHA: 082f8edb14edfd86b20527eafe391a95b25c5e3c
 
 jobs:
   public-download-check:
@@ -125,6 +125,13 @@ jobs:
         run: |
           python review/run-live-web-qa.py --expected "$CANDIDATE_SHA" --browser \
             --local-package "$RUNNER_TEMP/w49-pages/public" --output "$RUNNER_TEMP/W49_LOCAL_WEB_QA.json"
+      - name: Read published beta5 chunk inventory
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: web-baseline
+          sparse-checkout: .github/web-baselines
+          persist-credentials: false
       - name: Verify staged static package
         run: |
           python - <<'PY'
@@ -137,13 +144,11 @@ jobs:
           assert all(p.stat().st_size <= 25 * 1024 * 1024 for p in assets)
           assert manifest["large_assets"] and manifest["version"] == os.environ["CANDIDATE_SHA"]
           assert not (base / "r2").exists() and not (base / "functions").exists()
-          from urllib.request import urlopen
-          with urlopen("https://rag-svv-web.pages.dev/asset-map.json", timeout=30) as response:
-              old = json.load(response)
-          assert old["version"] in ("2ee82f866b34ec203e949afe68a607bfa4e90846", manifest["version"])
-          def chunks(m):
-              return {(p["path"], p["sha256"]): p["size"] for asset in m["large_assets"].values() for p in asset["parts"]}
-          cached, target = chunks(old), chunks(manifest)
+          old = json.loads(Path("web-baseline/.github/web-baselines/243015.json").read_text())
+          assert old["version"] == "2ee82f866b34ec203e949afe68a607bfa4e90846"
+          cached = {(path,sha): size for path,(sha,size) in old["parts"].items()}
+          assert len(cached)==147 and sum(cached.values())==979789212
+          target = {(p["path"], p["sha256"]): p["size"] for asset in manifest["large_assets"].values() for p in asset["parts"]}
           total = sum(target.values())
           reused = sum(n for key,n in target.items() if cached.get(key) == n)
           print("CHUNK_REUSE", reused, "NEW_BYTES", total-reused, "TOTAL", total)
