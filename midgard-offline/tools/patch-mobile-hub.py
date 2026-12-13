@@ -188,6 +188,11 @@ def menus(text):
 		return
 	var view := get_viewport().get_visible_rect().size
 	var width := minf(view.x - 38.0, 700.0)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	window.custom_minimum_size.x = clampf(window.custom_minimum_size.x, minf(420.0, width), width)
+	window.reset_size()
+	_layout_ro_window()
 	var height := maxf(100.0, view.y - 126.0)
 	if window.get_combined_minimum_size().x <= width and window.get_combined_minimum_size().y <= view.y - 20.0:
 		return
@@ -198,6 +203,8 @@ def menus(text):
 	panel.add_child(shell)
 	var scroll := ScrollContainer.new()
 	scroll.name = "NpcMenuTouchScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.custom_minimum_size = Vector2(width - 12.0, height)
 	scroll.follow_focus = true
 	shell.add_child(scroll)
@@ -245,10 +252,27 @@ def build_manager(text):
 static func _touch() -> bool:""", 1)
 
 
+def center_town(text):
+    if 'var svv_town_window :=' in text:
+        return text
+    return edit(text, "_place_ro_window",
+        ("var fit: = minf((view.y - top", """var svv_town_window := touch_ui() and world != null and is_instance_valid(world.town) and not world.running
+	if svv_town_window:
+		_ro_window_root.size = min_size
+		min_size = _ro_window_root.size
+	var fit: = minf((view.y - top"""),
+        ("_ro_window_root.position = pos", """if svv_town_window:
+		k = minf(k, fit)
+		_ro_window_root.scale = Vector2.ONE * k
+		pos = Vector2(rail_side + (view.x - rail_side - min_size.x * k) * 0.5,
+			top + (view.y - top - 8.0 - min_size.y * k) * 0.5).round()
+	_ro_window_root.position = pos"""))
+
+
 def apply(project: Path):
     ui = project / "scripts/ui"
     if not (ui / "einherjar_hall.gd").is_file():
         return
-    for name, transform in (("menus", menus), ("build_manager", build_manager)):
+    for name, transform in (("menus", lambda source: center_town(menus(source))), ("build_manager", build_manager)):
         path = ui / f"{name}.gd"
         path.write_text(transform(path.read_text(encoding="utf8")), encoding="utf8", newline="\n")

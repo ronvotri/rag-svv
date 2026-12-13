@@ -21,11 +21,17 @@ def route_lydia(source: str) -> str:
     hook = anchor + '''
 	var local := get_node_or_null("/root/SVVLocalCoop")
 	if local != null and (world.net.mode == "" or local.active):
-		close()
+		if is_instance_valid(world.town):
+			enter_town_mode()
+		else:
+			close()
 		local.call_deferred("open_menu")
 		return'''
     if hook in source:
         return source
+    previous = hook.replace('if is_instance_valid(world.town):\n\t\t\tenter_town_mode()\n\t\telse:\n\t\t\tclose()', 'close()')
+    if previous in source:
+        return source.replace(previous, hook, 1)
     if source.count(anchor) != 1:
         raise ValueError("Lydia's party entry point changed")
     return source.replace(anchor, hook, 1)

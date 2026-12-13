@@ -981,10 +981,19 @@ func register_friend_interaction(panel: PanelContainer, button: Button, job: Str
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.get_parent().add_child(hint)
-	button.visibility_changed.connect(func():
+	if MouseWalk.touch():
+		hint.hide()
+		# Keep the original proximity, disabled state and quest callback.
+		button.set_as_top_level(true)
+		button.set_meta("svv_mobile_text_scaled", true)
+		button.add_theme_font_size_override("font_size", 13)
+		button.custom_minimum_size = Vector2(94, 38)
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	else:
+		button.visibility_changed.connect(func():
+			hint.visible = button.visible
+		)
 		hint.visible = button.visible
-	)
-	hint.visible = button.visible
 	# Explicit viewport geometry: a CanvasLayer is not a Control parent.
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	panel.grow_horizontal = Control.GROW_DIRECTION_END
@@ -1001,6 +1010,8 @@ func _layout_friend_panel(panel: PanelContainer) -> void:
 	var height := panel.size.y
 	var left := maxf(0.0, (extent.x - panel.size.x) * 0.5)
 	var top := clampf(extent.y * 0.88 - height, 0.0, maxf(0.0, extent.y - height))
+	if MouseWalk.touch():
+		top = maxf(0, extent.y - height - 60)
 	panel.position = view.position + Vector2(left, top)
 
 func _layout_friend_interactions() -> void:
@@ -1008,6 +1019,15 @@ func _layout_friend_interactions() -> void:
 		if node is Button and is_instance_valid(node.get_parent()) and node.get_parent().get_parent() is PanelContainer:
 			var panel := node.get_parent().get_parent() as PanelContainer
 			if panel.is_visible_in_tree():
+				if MouseWalk.touch() and node.visible:
+					var w: World = SVVAssistant._world()
+					if is_instance_valid(w) and is_instance_valid(w.mouse_walk):
+						var stick := w.mouse_walk.cam_stick_center()
+						var radius := float(w.mouse_walk.call("_svv_visible_stick_radius")) if w.mouse_walk.has_method("_svv_visible_stick_radius") else 34.0
+						var view := panel.get_viewport_rect().size
+						node.size = Vector2(clampf(view.x * 0.18, 100, 138), 38)
+						node.position = Vector2(clampf(stick.x - node.size.x * 0.5, 6, view.x - node.size.x - 6),
+							maxf(4, stick.y - radius - node.size.y - 10)).round()
 				var ref: Variant = node.get_meta("svv_heart_strip") if node.has_meta("svv_heart_strip") else null
 				var adapter := panel.get_parent()
 				if ref is WeakRef and is_instance_valid(adapter):

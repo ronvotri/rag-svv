@@ -167,7 +167,7 @@ def sticks(text):
     text = once(text, "side * 12.0, 0.0)", "side * _svv_visible_stick_radius() * 0.23, 0.0)")
     text = once(text, "back + Vector2(0, -9), back + Vector2(0, 9)", "back + Vector2(0, -5), back + Vector2(0, 5)")
     text = once(text, "return STICK_GRAB * stick_k()", "return minf(STICK_GRAB * stick_k(), stick_r() * 1.65)")
-    text = once(text, "return STICK_RADIUS * stick_k()", "return STICK_RADIUS * stick_k() * 0.56")
+    text = once(text, "return STICK_RADIUS * stick_k()", "return STICK_RADIUS * stick_k() * 0.64")
     text = once(text, "return Vector2(view.x - 36.0 - stick_r() if right else 36.0 + stick_r(), view.y - 44.0 - stick_r())",
                 """var margin := _svv_visible_stick_radius() + 28.0
 	return Vector2(view.x - margin if right else margin, view.y - margin - 6.0)""")
@@ -176,7 +176,7 @@ def sticks(text):
 	_pad.draw_arc(c, stick_r(), 0.0, TAU, 48, Color(1, 1, 1, 0.6 if held else 0.35), 3.0, true)
 	_pad.draw_circle(c + off.limit_length(stick_r()), STICK_KNOB * stick_k(), Color(1, 1, 1, 0.65 if held else 0.35))""",
                 """func _svv_visible_stick_radius() -> float:
-	return minf(stick_r() * 0.62, get_viewport().get_visible_rect().size.y * 0.09)
+	return minf(stick_r() * 0.75, get_viewport().get_visible_rect().size.y * 0.113)
 
 func _draw_stick(c: Vector2, off: Vector2, held: bool) -> void :
 	var radius := _svv_visible_stick_radius()
@@ -212,6 +212,15 @@ func _svv_track_input_mode(event: InputEvent) -> void:
 	if event is InputEventScreenTouch and event.pressed:
 		if _svv_controller_connected:
 			_svv_sync_joypads([])
+		# Town chat can cover a stick and swallow its press before _unhandled_input.
+		if world.town != null and world.menus.mode() == "town" and _stick_shown():
+			if (_move_finger < 0 and event.position.distance_to(stick_center()) <= stick_grab()) or (_cam_finger < 0 and _cam_stick_on() and event.position.distance_to(cam_stick_center()) <= stick_grab()):
+				_unhandled_input(event)
+				get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag or (event is InputEventScreenTouch and not event.pressed):
+		if world.town != null and event.index in [_move_finger, _cam_finger]:
+			_unhandled_input(event)
+			get_viewport().set_input_as_handled()
 	elif event is InputEventJoypadButton and event.pressed:
 		if not _svv_controller_connected:
 			_svv_sync_joypads([event.device])
