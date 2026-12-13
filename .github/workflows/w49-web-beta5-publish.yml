@@ -1,4 +1,4 @@
-name: W49 beta5 - Web production and public download check
+name: W49 243016 - Web production and public download check
 
 on:
   push:
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CANDIDATE_SHA: 2ee82f866b34ec203e949afe68a607bfa4e90846
+  CANDIDATE_SHA: 040c2ba0c411571d14de5186035a365b150b8c7c
 
 jobs:
   public-download-check:
@@ -27,7 +27,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base=https://github.com/ronvotri/rag-svv/releases/download/native-client-243015
+          base=https://github.com/ronvotri/rag-svv/releases/download/native-client-243016
           failed=0
           for name in VotriValley-PC.zip VotriValley-Android.apk; do
             file="$RUNNER_TEMP/$name.probe"
@@ -65,7 +65,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Check exact approved beta5 source and credentials
+      - name: Check exact approved 243016 source and credentials
         run: |
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
@@ -74,8 +74,8 @@ jobs:
           import json
           from pathlib import Path
           config = json.loads(Path("midgard-offline/config/client-updates.json").read_text())
-          assert config["version"] == "0.3.6.1-vv49-beta5"
-          assert config["sequence"] == 243015
+          assert config["version"] == "0.3.6.1-vv49.6"
+          assert config["sequence"] == 243016
           PY
       - name: Verify authored code and dictionaries
         working-directory: midgard-offline
@@ -124,6 +124,18 @@ jobs:
           assert all(p.stat().st_size <= 25 * 1024 * 1024 for p in assets)
           assert manifest["large_assets"] and manifest["version"] == os.environ["CANDIDATE_SHA"]
           assert not (base / "r2").exists() and not (base / "functions").exists()
+          from urllib.request import urlopen
+          with urlopen("https://rag-svv-web.pages.dev/asset-map.json", timeout=30) as response:
+              old = json.load(response)
+          assert old["version"] in ("2ee82f866b34ec203e949afe68a607bfa4e90846", manifest["version"])
+          def chunks(m):
+              return {(p["path"], p["sha256"]): p["size"] for asset in m["large_assets"].values() for p in asset["parts"]}
+          cached, target = chunks(old), chunks(manifest)
+          total = sum(target.values())
+          reused = sum(n for key,n in target.items() if cached.get(key) == n)
+          print("CHUNK_REUSE", reused, "NEW_BYTES", total-reused, "TOTAL", total)
+          assert reused >= total * 0.8, "Excessive Web redownload; inspect pack boundaries before rollout"
+          assert "svv-game-chunks-v1" in (base / "public/godot-split-sw.js").read_text()
           print("STATIC PAGES PASS", len(assets))
           PY
       - name: Read existing Cloudflare Pages production branch
@@ -143,7 +155,7 @@ jobs:
           PY
           )"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
-      - name: Publish beta5 Web to the existing production origin
+      - name: Publish 243016 Web to the existing production origin
         env:
           PAGES_BRANCH: ${{ steps.pages.outputs.branch }}
         run: |
@@ -158,7 +170,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: w49-beta5-web-production-qa
+          name: w49-243016-web-production-qa
           path: |
             ${{ runner.temp }}/W49_LOCAL_WEB_QA.json
             ${{ runner.temp }}/W49_LIVE_WEB_QA.json
