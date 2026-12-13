@@ -350,7 +350,12 @@ func open_menu() -> void:
 		_build_ui()
 	_refresh_ui()
 	var size: Vector2 = get_viewport().get_visible_rect().size
-	dialog.popup_centered(Vector2i(mini(760, int(size.x - 20)), mini(640, int(size.y - 30))))
+	if not active:
+		_join_form = false
+		_manual_form = OS.has_feature("web")
+		_activity_form = false
+		_boss_form = false
+	dialog.popup_centered(Vector2i(mini(520, int(size.x - 20)), mini(330, int(size.y - 52))))
 	_refresh_ui()
 
 # Lydia enters the same offline controller as Friends and L3.
@@ -414,9 +419,9 @@ func _focus_visible_action() -> void:
 
 func _build_ui() -> void:
 	dialog = AcceptDialog.new()
-	dialog.title = "Co-op cùng Wi-Fi · A: chọn · B: đóng"
+	dialog.title = "Tổ đội Wi-Fi"
 	dialog.process_mode = Node.PROCESS_MODE_ALWAYS
-	dialog.get_ok_button().text = "Đóng menu (giữ phòng)"
+	dialog.get_ok_button().text = "Đóng"
 	add_child(dialog)
 	var scroll := ScrollContainer.new()
 	scroll.follow_focus = true
@@ -438,7 +443,6 @@ func _build_ui() -> void:
 	_button(row, "choose_join", "Vào phòng bạn bè", _set_join_form.bind(true))
 	_button(row, "manual", "Ghép thủ công (Web)", _set_manual.bind(true))
 	_button(row, "simple", "Dùng mã 6 số", _set_manual.bind(false))
-	_button(row, "back_join", "Quay lại", _set_join_form.bind(false))
 	_button(row, "invite", "Mời thêm bạn", func(): invite())
 	_button(row, "cancel", "Hủy lời mời", func():
 		if role == "client":
@@ -455,6 +459,8 @@ func _build_ui() -> void:
 	short_input = LineEdit.new()
 	short_input.placeholder_text = "Mã phòng: 6 chữ số"
 	short_input.max_length = 6
+	short_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	short_input.text_changed.connect(func(_value: String): _refresh_ui())
 	short_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	short_input.focus_mode = Control.FOCUS_CLICK
 	short_input.custom_minimum_size = Vector2(230, 44)
@@ -462,25 +468,30 @@ func _build_ui() -> void:
 	short_input.text_submitted.connect(func(value: String): join_short(value))
 	col.add_child(short_input)
 	short_pad = GridContainer.new()
-	short_pad.columns = 3
+	short_pad.columns = 6
+	short_pad.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	col.add_child(short_pad)
 	for digit in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "Xóa"]:
 		var key := Button.new()
 		key.text = digit
-		key.custom_minimum_size = Vector2(68, 38)
+		key.custom_minimum_size = Vector2(50, 34)
 		key.pressed.connect(func():
 			if digit == "⌫":
 				short_input.text = short_input.text.left(maxi(0, short_input.text.length() - 1))
 			elif digit == "Xóa":
 				short_input.clear()
 			elif short_input.text.length() < 6:
-				short_input.text += digit)
+				short_input.text += digit
+			_refresh_ui())
 		short_pad.add_child(key)
 	row = HFlowContainer.new()
 	col.add_child(row)
 	_action_rows.append(row)
 	_button(row, "join_short", "Vào phòng", func(): join_short(short_input.text))
-	_button(row, "paste_short", "Dán 6 số", func(): short_input.text = DisplayServer.clipboard_get().strip_edges().left(6))
+	_button(row, "paste_short", "Dán 6 số", func():
+		short_input.text = DisplayServer.clipboard_get().strip_edges().left(6)
+		_refresh_ui())
+	_button(row, "back_join", "Quay lại", _set_join_form.bind(false))
 	_button(row, "copy_short", "Chép mã 6 số", func(): DisplayServer.clipboard_set(lan.code))
 	input_box = TextEdit.new()
 	# D-pad navigation skips the code editor; paste/file buttons remain usable
@@ -561,7 +572,7 @@ func _refresh_ui() -> void:
 	buttons.host.visible = idle
 	buttons.choose_join.visible = idle
 	buttons.choose_join.text = "Vào phòng bạn bè" if manual else "Nhập mã 6 số"
-	buttons.manual.visible = not OS.has_feature("web") and not manual and not running and not selecting and not waiting
+	buttons.manual.visible = not OS.has_feature("web") and not manual and not running and not selecting and not waiting and not joining
 	buttons.simple.visible = not OS.has_feature("web") and manual and not running and not selecting and not waiting and (not active or lan.hosting())
 	buttons.back_join.visible = joining
 	buttons.invite.visible = manual and host and not waiting and not running and not selecting
@@ -571,6 +582,12 @@ func _refresh_ui() -> void:
 	short_label.visible = host and not manual and lan.hosting() and not running and not selecting
 	short_label.text = lan.code if lan != null else ""
 	short_input.visible = joining and not manual
+	dialog.title = "Nhập mã phòng" if short_input.visible else "Tổ đội Wi-Fi"
+	dialog.get_ok_button().text = "Đóng (giữ phòng)" if active else "Đóng"
+	status_label.visible = not short_input.visible or status != "Cùng Wi-Fi · tối đa 4 người · NPC lấp chỗ trống."
+	_step_note.visible = not short_input.visible and not idle
+	for action_row in _action_rows:
+		action_row.alignment = FlowContainer.ALIGNMENT_CENTER
 	short_pad.visible = short_input.visible
 	buttons.join_short.visible = short_input.visible
 	buttons.join_short.disabled = lan.joining() or not Lan.valid_code(short_input.text)

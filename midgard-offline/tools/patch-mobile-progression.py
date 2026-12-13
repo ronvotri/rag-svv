@@ -218,12 +218,33 @@ def patch_wings(text):
     return text[:first] + body + text[last:]
 
 
+def patch_temple(text):
+    if "var temple_scale :=" in text:
+        return text
+    text = replace_once(text, "_k = 1.25 if _touch else 1.0", "_k = 1.1 if _touch else 1.0")
+    text = replace_once(text, "_frame = Panel.new()", """var temple_scale := 1.0
+	if _touch:
+		temple_scale = minf(1.0, minf(view.x / 1040.0, view.y / 465.0))
+		fsize = view / temple_scale
+	_frame = Panel.new()
+	_frame.scale = Vector2.ONE * temple_scale""")
+    text = replace_once(text, "_frame.position = ((view - fsize) * 0.5).floor()",
+                        "_frame.position = ((view - fsize * temple_scale) * 0.5).round()")
+    return replace_once(text, "l.text = text\n\tl.add_theme_font_override", """l.text = text
+	if _touch:
+		l.set_meta("svv_mobile_text_scaled", true)
+	l.add_theme_font_override""")
+
+
 def apply(project: Path):
     ui = project / "scripts/ui"
     hall = ui / "einherjar_hall.gd"
     if not hall.is_file():
         return
     menus = ui / "menus.gd"
+    temple = ui / "temple_window.gd"
+    if temple.is_file():
+        temple.write_text(patch_temple(temple.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
     for file, transform in ((hall, patch_hall), (menus, patch_wings)):
         source = file.read_text(encoding="utf-8")
         file.write_text(transform(source), encoding="utf-8", newline="\n")

@@ -7,6 +7,7 @@ available locally. Recovered content is never copied into public source paths.
 from pathlib import Path
 import argparse
 import hashlib
+import importlib.util
 import os
 import re
 import shutil
@@ -59,6 +60,11 @@ def main() -> None:
     elif project.name != 'android-export-smoke':
         raise ValueError('Android game save source missing; refusing an unverified save identity')
     verify_key(keystore)
+    if save_source.is_file():
+        spec = importlib.util.spec_from_file_location("startup", Path(__file__).with_name("install-start-background.py"))
+        startup = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(startup)
+        startup.install_native_splash(project)
     # Editor settings stay beside the downloaded editor, not in a global profile.
     (godot.parent / '_sc_').touch()
     settings_dir = godot.parent / 'editor_data'

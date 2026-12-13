@@ -208,7 +208,9 @@ func _svv_track_input_mode(event: InputEvent) -> void:
 	elif event is InputEventJoypadButton and event.pressed:
 		if not _svv_controller_connected:
 			_svv_sync_joypads([event.device])
-	elif event is InputEventJoypadMotion and absf(event.axis_value) >= 0.45:
+	elif event is InputEventJoypadMotion and event.axis <= JOY_AXIS_RIGHT_Y and absf(event.axis_value) >= 0.45:
+		if _move_finger >= 0 or _cam_finger >= 0:
+			return
 		if not _svv_controller_connected:
 			_svv_sync_joypads([event.device])
 
@@ -244,6 +246,82 @@ func _grabs_stick(p: Vector2) -> bool:
     return text
 
 
+def boss_controls(text):
+    if "_svv_boss_toggle" in text:
+        return text
+    text = once(text, '_meter_win.visible = has_rows and panel_shown("hud_meter")',
+                '_meter_win.visible = has_rows and panel_shown("hud_meter") and (not MouseWalk.touch() or not _svv_boss_toggle.visible or _svv_boss_details())')
+    text = once(text, 'mech_rect = Rect2(mechs.position, mechs.size * mechs.scale)', '''if MouseWalk.touch() and _svv_boss_details():
+			var available := maxf(80.0, view.y - info_bottom - 12.0)
+			var factor := minf(0.85, available / maxf(1.0, mechs.size.y))
+			mechs.scale = Vector2.ONE * factor
+			mechs.position = Vector2(8, info_bottom)
+			var start := maxf(14.0 + mechs.size.x * factor, _basic.position.x + _basic.size.x * k + 5.0)
+			var space := maxf(100.0, _time_window.position.x - start - 6.0)
+			_boss_panel.scale = Vector2.ONE * minf(k, space / maxf(1.0, _boss_panel.size.x))
+			_boss_panel.position = Vector2(start, 48)
+		mech_rect = Rect2(mechs.position, mechs.size * mechs.scale)''')
+    text = once(text, 'Vector2(_time_window.position.x, _time_window.position.y + (_time_window.size.y + 4 + QUEST_SLOT) * map_scale)', '''Vector2(_time_window.position.x, _time_window.position.y + (_time_window.size.y + 4 + QUEST_SLOT) * map_scale)
+		if MouseWalk.touch():
+			_meter_win.scale = Vector2.ONE * map_scale
+			_meter_win.position.y = _time_window.position.y + _time_window.size.y * map_scale + 4.0''')
+    text = once(text, "func _svv_build_combat_actions() -> void:", '''var _svv_boss_toggle: Button
+var _svv_boss_id := 0
+
+func _svv_boss_details() -> bool:
+	return is_instance_valid(_svv_boss_toggle) and _svv_boss_toggle.visible and _svv_boss_toggle.button_pressed
+
+func _svv_update_boss(boss: Enemy) -> void:
+	if not is_instance_valid(_svv_boss_toggle):
+		return
+	var id := boss.get_instance_id() if is_instance_valid(boss) and not boss.dead else 0
+	if id != _svv_boss_id:
+		_svv_boss_id = id
+		_svv_boss_toggle.button_pressed = false
+	_svv_boss_toggle.visible = id != 0
+	if id == 0:
+		return
+	var view := get_viewport().get_visible_rect().size
+	var left := _basic.position.x + _basic.size.x * _basic.scale.x + 4.0
+	var right := _time_window.position.x - 4.0 if _time_window.visible else view.x - 8.0
+	var width := clampf(right - left, 90.0, 210.0)
+	_svv_boss_toggle.text = "MVP  %d%%  %s" % [ceili(100.0 * boss.hp / maxf(1.0, boss.max_hp)), "−" if _svv_boss_details() else "+"]
+	_svv_boss_toggle.size = Vector2(width, 30)
+	_svv_boss_toggle.position = Vector2(clampf((view.x - width) * 0.5, left, maxf(left, right - width)), 8)
+
+func _svv_build_combat_actions() -> void:
+	_svv_boss_toggle = UiKit.button("")
+	_svv_boss_toggle.name = "BossDetailsTouch"
+	_svv_boss_toggle.toggle_mode = true
+	_svv_boss_toggle.custom_minimum_size = Vector2(90, 30)
+	_svv_boss_toggle.add_theme_font_size_override("font_size", 13)
+	_svv_boss_toggle.set_meta("svv_mobile_text_scaled", true)
+	_svv_boss_toggle.hide()
+	_root.add_child(_svv_boss_toggle)''')
+    text = once(text, '\t\t_boss_panel.visible = true', '''		_boss_panel.visible = not MouseWalk.touch() or _svv_boss_details()''')
+    return once(text, '\t\tboss = null\n\tif boss != null and is_instance_valid(boss) and not boss.dead:',
+                '\t\tboss = null\n\t_svv_update_boss(boss)\n\tif boss != null and is_instance_valid(boss) and not boss.dead:')
+
+
+def raid_controls(text):
+    if "_svv_boss_details" in text:
+        return text
+    text = once(text, '_warn_title = _text("", 26,', '_warn_title = _text("", 16 if MouseWalk.touch() else 26,')
+    text = once(text, '_warn_sub = _text("", 15,', '_warn_sub = _text("", 13 if MouseWalk.touch() else 15,')
+    text = once(text, '_warn.offset_top = _count_box.offset_top + 90.0', '''_warn.offset_top = _count_box.offset_top + 90.0
+		if MouseWalk.touch():
+			var height := get_viewport().get_visible_rect().size.y
+			_warn.offset_top = maxf(44.0, height - 122.0)
+			_count_box.offset_top = 44.0''')
+    text = once(text, '_win.scale = Vector2(k, k)', '''if not MouseWalk.touch() or not world.hud._svv_boss_details():
+		_win.scale = Vector2(k, k)''')
+    return once(text, "_win.visible = fight and shown()", '''_win.visible = fight and shown()
+	if MouseWalk.touch() and is_instance_valid(world.hud) and is_instance_valid(world.hud._svv_boss_toggle) and world.hud._svv_boss_toggle.visible:
+		if is_instance_valid(_banner):
+			_banner.hide()
+		_win.visible = _win.visible and world.hud._svv_boss_details()''')
+
+
 def apply(project: Path):
     ui = project / "scripts/ui"
     if not (ui / "einherjar_hall.gd").is_file():
@@ -251,7 +329,7 @@ def apply(project: Path):
     stick_path = project / "scripts/core/mouse_walk.gd"
     stick_source = sticks(stick_path.read_text(encoding="utf8"))
     stick_path.write_text(controller_visibility(stick_source), encoding="utf8", newline="\n")
-    for name, transform in (("ro_basic_window", basic), ("hud", hud)):
+    for name, transform in (("ro_basic_window", basic), ("hud", lambda source: boss_controls(hud(source))), ("raid_alerts", raid_controls)):
         path = ui / f"{name}.gd"
         source = path.read_text(encoding="utf8")
         path.write_text(transform(source), encoding="utf8", newline="\n")

@@ -16,7 +16,24 @@ def transform(source: str) -> str:
     return source.replace(old, new, 1)
 
 
+def route_lydia(source: str) -> str:
+    anchor = "func show_coop() -> void :"
+    hook = anchor + '''
+	var local := get_node_or_null("/root/SVVLocalCoop")
+	if local != null and (world.net.mode == "" or local.active):
+		close()
+		local.call_deferred("open_menu")
+		return'''
+    if hook in source:
+        return source
+    if source.count(anchor) != 1:
+        raise ValueError("Lydia's party entry point changed")
+    return source.replace(anchor, hook, 1)
+
+
 def apply(project: Path) -> None:
+    menus = project / 'scripts/ui/menus.gd'
+    menus.write_text(route_lydia(menus.read_text(encoding='utf-8')), encoding='utf-8', newline='\n')
     path = project / 'scripts/core/main.gd'
     path.write_text(transform(path.read_text(encoding='utf-8')), encoding='utf-8', newline='\n')
     path = project / 'scripts/net/net_sync.gd'
