@@ -9,7 +9,8 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.3.6.1"
-SOURCE = "https://raw.githubusercontent.com/Gon-Analista/midgard-survivors-updates/main/"
+# The publisher removes superseded patches from main.
+SOURCE = "https://raw.githubusercontent.com/Gon-Analista/midgard-survivors-updates/e88f1357f5c68a328fb347ab31f59744d8e763ee/"
 PUBLIC_BASE = {
     "project_base_version": "0.3.2",
     "archive_size": 805123954,
