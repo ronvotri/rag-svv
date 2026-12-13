@@ -1,0 +1,264 @@
+name: Publish verified W49 243017 native beta only
+on:
+  push:
+    branches: [release-prep/w49-243017-public-beta]
+    paths: ['.github/workflows/w49-243017-public-beta.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: w49-243017-public-beta
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.repository == 'ronvotri/rag-svv' && github.ref_name == 'release-prep/w49-243017-public-beta'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 333e62084845ae04d95e20eb5dc4f981a36184c5
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - name: Preserve private evidence and publish the exact approved native beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import base64, hashlib, json, os, subprocess, tempfile, time, urllib.request
+          from pathlib import Path
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.hazmat.primitives.asymmetric import padding
+
+          REPO = "ronvotri/rag-svv"
+          SHA = "333e62084845ae04d95e20eb5dc4f981a36184c5"
+          RID = 480675447
+          TAG = "native-client-243017"
+          ARCH = "w49-private-evidence-243017-333e620"
+          STABLE = "native-client-243016"
+          RUN = 49145113689
+          PUBLIC = {
+              "VotriValley-PC.zip": (864896007, "809a0ecd1c447d4a9cdac8468303262a935788a05ac1aa9936092797c9665a78"),
+              "VotriValley-Android.apk": (826971224, "6426bd80cc066f763504a2e47d1c9d4e03d886d792356ec26cd7c89d80a6a8b7"),
+              "windows-game.zip": (1052106330, "9e95bdd704d76db7aceec981795ba29b45fb91c0b14108379f147df4dcb77aae"),
+              "updates-android.json": (1025, "59d5d8bf04cf748ebe937e2cdb43995fbc981a33c7788db4f7d4b4b36a98ed93"),
+              "updates-windows.json": (985, "7fe0139daee268bebc5aacefea25bbde0c7dbb270d4d8c5e16e87c8adb48449c"),
+              "delta-android.json": (352188, "b88090a8ea7d70b51a82c954372dd057297cdfd36fabc61904c99b8fda9940ad"),
+              "delta-windows.json": (400067, "1d35be3eb49aa9c2e41703d3a2ab892f0c90e38aaad743645a96ce36d3cbd278"),
+          }
+          PRIVATE = {
+              "ANDROID_UPDATE_IDENTITY.json": (432, "ee14d3b14035f9241d7d9f4425c99a03fefe131b099219526217f617477004d2"),
+              "NATIVE_BUILD.json": (935, "0471fd58e18f4d2d14252edcdf0fd283b64e0112b74bfbaa406b196e97f44bd5"),
+              "WINDOWS_NATIVE_BUILD.json": (940, "323d3d51b9b103872c3d0f0926ac7445db0ddbdb7ff661409d5c509168f998d4"),
+              "W49-Web-preview.zip": (982068813, "afa6baa7a7b4c7a20c1381bd75f63cfd8f2cdcfaa429d9e29f92c8e14440fdff"),
+              "W49_BROWSER_QA.json": (5550, "52eda9c0f0ced1078abecc7ef9f559df3d292e45ccf0b8a3f6371b0c83d20fbe"),
+              "W49_CLOUD_QA.json": (531, "f2a4639d80b084678b5f1d1448673485a93870b4b9c8bca2212575868b2f8139"),
+              "W49_CONTROLLER_QA.json": (13676, "5f9ce60a0b1aa141feee7eb5ad31e86068c2f8c39a8569d5ec84bfdffd7b99d7"),
+              "W49_FEED_QA.json": (568, "c8722774416719a43cd1d22ff9d4c2d3bcf215b5af305516a55b746c4867c812"),
+              "W49_MOBILE_QA.json": (3673, "c2bee957c25781c06356c0c9391cf4c3c027d469b6c0f86ecfbde599164fb583"),
+              "W49_WINDOWS_INSTALL_QA.json": (631, "424ede907e91d29ece479c9143cab6eeacdf17e310d291597773d521daa886da"),
+              "SHA256SUMS.txt": (1480, "4304f19a65d53920678aa57cac63a475b1dbe6e169d08d1c6bfa8c4de82f9caf"),
+          }
+          sums = "".join(PUBLIC[name][1] + "  " + name + "\n" for name in sorted(PUBLIC)).encode("ascii")
+          FINAL = {**PUBLIC, "SHA256SUMS.txt": (len(sums), hashlib.sha256(sums).hexdigest())}
+          def call(*args, **kw):
+              return subprocess.run(["gh", *map(str, args)], check=True, **kw)
+          def api(path, method="GET", data=None):
+              args = ["api", "--method", method, f"repos/{REPO}/{path}"]
+              if data is not None:
+                  args += ["--input", "-"]
+              return json.loads(call(*args, input=json.dumps(data) if data is not None else None, capture_output=True, text=True, encoding="utf-8").stdout)
+          def row(rid):
+              return api(f"releases/{rid}")
+          def assets(r):
+              a = {x["name"]: x for x in r["assets"]}
+              assert len(a) == len(r["assets"])
+              return a
+          def matches(a, spec):
+              return a["state"] == "uploaded" and a["size"] == spec[0] and a.get("digest") == "sha256:" + spec[1]
+          def verify_set(r, expected):
+              a = assets(r)
+              assert set(a) == set(expected), (r["id"], sorted(a), sorted(expected))
+              for n, s in expected.items():
+                  assert matches(a[n], s), n
+          def check_stable():
+              st = api("releases/latest")
+              assert st["tag_name"] == STABLE and not st["draft"] and not st["prerelease"]
+          def get_tag():
+              p = subprocess.run(["gh", "api", f"repos/{REPO}/git/ref/tags/{TAG}"], capture_output=True, text=True)
+              if p.returncode == 0:
+                  return json.loads(p.stdout)
+              if "(HTTP 404)" in p.stderr:
+                  return None
+              raise RuntimeError("Unexpected tag lookup failure")
+          def verify_tag():
+              tag = get_tag()
+              assert tag and tag["object"]["type"] == "commit" and tag["object"]["sha"] == SHA, tag
+          def assert_draft(r, tag):
+              assert r["tag_name"] == tag and r["target_commitish"] == SHA and r["draft"] is True and r["prerelease"] is True
+          def download(a, path, spec):
+              assert matches(a, spec), a["name"]
+              with path.open("wb") as f:
+                  call("api", "-H", "Accept: application/octet-stream", f"repos/{REPO}/releases/assets/{a['id']}", stdout=f)
+              with path.open("rb") as f:
+                  digest = hashlib.file_digest(f, "sha256").hexdigest()
+              assert path.stat().st_size == spec[0] and digest == spec[1], path.name
+          def wait_asset(rid, name, spec):
+              for i in range(12):
+                  a = assets(row(rid)).get(name)
+                  if a and matches(a, spec):
+                      return
+                  time.sleep(2)
+              raise RuntimeError("Uploaded asset not verified: " + name)
+          def remove_asset(a):
+              call("api", "--method", "DELETE", f"repos/{REPO}/releases/assets/{a['id']}", "--silent")
+          def archive_row():
+              pages = json.loads(call("api", "--paginate", "--slurp", f"repos/{REPO}/releases?per_page=100", capture_output=True, text=True).stdout)
+              found = [r for page in pages for r in page if r["tag_name"] == ARCH]
+              assert len(found) <= 1
+              return row(found[0]["id"]) if found else None
+
+          check_stable()
+          ci = api(f"actions/runs/{RUN}")
+          assert ci["head_sha"] == SHA and ci["status"] == "completed" and ci["conclusion"] == "success"
+          assert not json.loads(call("api", f"repos/{REPO}", capture_output=True, text=True).stdout)["private"]
+          r = row(RID)
+          assert r["tag_name"] == TAG and r["target_commitish"] == SHA
+          assert r["prerelease"] is True
+          a = assets(r)
+          for n, s in PUBLIC.items():
+              assert matches(a[n], s), n
+          assert set(a) <= set(PUBLIC) | set(PRIVATE)
+          with tempfile.TemporaryDirectory(prefix="w49-beta-") as td:
+              p = Path(td)
+              # Revalidate the retained signing trust and exact package URLs.
+              key = serialization.load_pem_public_key(Path("midgard-offline/config/client-update-public.pem").read_bytes())
+              for platform, package, entry in (("windows", "windows-game.zip", "Game.exe"), ("android", "VotriValley-Android.apk", "com.votrivalley.midgardsvvoffline")):
+                  n = "updates-" + platform + ".json"
+                  download(a[n], p/n, PUBLIC[n])
+                  envelope = json.loads((p/n).read_bytes())
+                  raw = base64.b64decode(envelope["payload"], validate=True)
+                  key.verify(base64.b64decode(envelope["signature"], validate=True), raw, padding.PKCS1v15(), hashes.SHA256())
+                  signed = json.loads(raw)
+                  assert signed == {"schema":1,"app":"votri.rag-svv","channel":"stable","sequence":243017,"version":"0.3.6.1-vv49.7","platform":platform,"url":f"https://github.com/{REPO}/releases/download/{TAG}/{package}","size":PUBLIC[package][0],"sha256":PUBLIC[package][1],"entry":entry}
+                  print("PASS exact signed candidate manifest", platform, flush=True)
+              if r["draft"]:
+                  assert_draft(r, TAG)
+                  assert get_tag() is None, "Never replace an existing source tag"
+                  archive = archive_row()
+                  if archive is None:
+                      for n, s in PRIVATE.items():
+                          assert matches(a[n], s), n
+                      archive = api("releases", "POST", {"tag_name":ARCH,"target_commitish":SHA,"name":"PRIVATE QA - W49 243017 evidence - DO NOT PUBLISH","body":"Original private Web preview and QA evidence retained byte-for-byte before the owner-approved PC/Android public beta. This draft is not for distribution.","draft":True,"prerelease":True,"make_latest":"false"})
+                  aid = archive["id"]
+                  assert aid != RID
+                  assert_draft(row(aid), ARCH)
+                  # Preserve every private byte before removing anything from the beta.
+                  for n, s in PRIVATE.items():
+                      current = assets(row(aid))
+                      assert set(current) <= set(PRIVATE)
+                      if n in current:
+                          assert matches(current[n], s), n
+                      else:
+                          download(a[n], p/n, s)
+                          call("release", "upload", ARCH, p/n, "--repo", REPO)
+                          wait_asset(aid, n, s)
+                          (p/n).unlink()
+                      print("PASS private archive", n, flush=True)
+                  assert_draft(row(aid), ARCH)
+                  verify_set(row(aid), PRIVATE)
+                  check_stable()
+                  assert_draft(row(RID), TAG)
+                  for n, original in PRIVATE.items():
+                      current = assets(row(RID)).get(n)
+                      if current:
+                          if n == "SHA256SUMS.txt" and matches(current, FINAL[n]):
+                              continue
+                          assert matches(current, original), n
+                          assert matches(assets(row(aid))[n], original)
+                          remove_asset(current)
+                  # Generate a public-only checksum list. The original remains archived.
+                  current = assets(row(RID))
+                  if "SHA256SUMS.txt" not in current:
+                      (p/"SHA256SUMS.txt").write_bytes(sums)
+                      call("release", "upload", TAG, p/"SHA256SUMS.txt", "--repo", REPO)
+                      wait_asset(RID, "SHA256SUMS.txt", FINAL["SHA256SUMS.txt"])
+                  verify_set(row(RID), FINAL)
+                  assert_draft(row(aid), ARCH)
+                  verify_set(row(aid), PRIVATE)
+                  check_stable()
+                  assert get_tag() is None
+                  notes = (
+                      "# Ragnarok: Quái Vật Trỗi Dậy — W49 Public Beta\n\n"
+                      "Phiên bản **0.3.6.1-vv49.7 · Build 243017**. Bản chơi thử công khai cho Windows và Android.\n\n"
+                      "- Sửa điều khiển cảm ứng trong thành, tương tác Lydia/NPC và nhiệm vụ bạn bè; cải thiện giao diện ngang và Tủ ngoại hình.\n"
+                      "- Giữ save cũ, Giftcode miễn phí, co-op Wi-Fi mã phòng 6 số và cơ chế cập nhật đã ký.\n"
+                      "- **Windows:** tải VotriValley-PC.zip, giải nén đầy đủ và chạy VotriValley.exe.\n"
+                      "- **Android:** tải VotriValley-Android.apk, sao lưu trước, cài đè; không gỡ bản cũ.\n"
+                      "- Các tệp windows-game.zip, updates-*.json, delta-*.json phục vụ updater; người chơi không cần tải riêng.\n\n"
+                      "**Lưu ý:** Cloud QA đã đạt; cài đè Android trên thiết bị thật, mở save thật và Wi-Fi giữa hai thiết bị thật chưa được nghiệm thu. Beta tải thủ công; stable Auto Update vẫn là 243016. Web đang public giữ nguyên.\n\n"
+                      f"Source: {SHA} | Cloud QA: https://github.com/{REPO}/actions/runs/{RUN}\n"
+                  )
+                  result = api(f"releases/{RID}", "PATCH", {"tag_name":TAG,"target_commitish":SHA,"name":"Ragnarok QVTD 0.3.6.1-vv49.7 - Public Beta (243017)","body":notes,"draft":False,"prerelease":True,"make_latest":"false"})
+                  assert not result["draft"] and result["prerelease"]
+                  print("BETA_PUBLISHED", result["html_url"], flush=True)
+              else:
+                  archive = archive_row()
+                  assert archive
+                  assert_draft(archive, ARCH)
+                  verify_set(archive, PRIVATE)
+              # Public, anonymous network checks; no credential forwarding.
+              def get(url, limit, ranged=False):
+                  headers = {"User-Agent":"Ragnarok-QVTD-beta-QA","Accept-Encoding":"identity"}
+                  if ranged:
+                      headers["Range"] = "bytes=0-1023"
+                  for i in range(8):
+                      try:
+                          with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=35) as res:
+                              assert res.geturl().startswith("https://")
+                              data = res.read(limit+1)
+                              assert len(data) <= limit
+                              return res.status, res.headers, data
+                      except (OSError, AssertionError) as exc:
+                          if i == 7:
+                              raise RuntimeError("Public download failed: " + url) from exc
+                          time.sleep(min(2 ** i, 12))
+              verify_tag()
+              published = row(RID)
+              assert not published["draft"] and published["prerelease"]
+              verify_set(published, FINAL)
+              check_stable()
+              root = f"https://github.com/{REPO}/releases/"
+              status, _, raw = get(f"https://api.github.com/repos/{REPO}/releases/tags/{TAG}", 2*1024*1024)
+              assert status == 200
+              public = json.loads(raw)
+              assert public["id"] == RID and not public["draft"] and public["prerelease"]
+              verify_set(public, FINAL)
+              status, _, raw = get(f"https://api.github.com/repos/{REPO}/releases/latest", 2*1024*1024)
+              assert status == 200 and json.loads(raw)["tag_name"] == STABLE
+              for n in ("VotriValley-PC.zip", "VotriValley-Android.apk", "windows-game.zip"):
+                  status, headers, raw = get(root + "download/" + TAG + "/" + n, 1024, ranged=True)
+                  assert status == 206 and len(raw) == 1024
+                  assert headers.get("Content-Range") == f"bytes 0-1023/{PUBLIC[n][0]}" and raw[:4] == b"PK\x03\x04"
+                  print("PASS anonymous beta download", n, flush=True)
+              for n in ("updates-android.json","updates-windows.json","delta-android.json","delta-windows.json","SHA256SUMS.txt"):
+                  status, _, raw = get(root + "download/" + TAG + "/" + n, 2*1024*1024)
+                  assert status == 200 and (len(raw), hashlib.sha256(raw).hexdigest()) == FINAL[n]
+                  print("PASS public beta SHA256", n, flush=True)
+              for platform in ("android","windows"):
+                  n = "updates-" + platform + ".json"
+                  status, _, raw = get(root + "latest/download/" + n, 65536)
+                  assert status == 200
+                  env = json.loads(raw)
+                  payload = base64.b64decode(env["payload"], validate=True)
+                  key.verify(base64.b64decode(env["signature"], validate=True),payload,padding.PKCS1v15(),hashes.SHA256())
+                  assert json.loads(payload)["sequence"] == 243016
+                  print("PASS stable feed unchanged", platform, flush=True)
+              print("PASS public beta 243017, stable 243016, private archive retained, no rebuild or Web deployment", flush=True)
+              with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as f:
+                  f.write(f"## Public beta verified\n\nhttps://github.com/{REPO}/releases/tag/{TAG}\n\nPC/APK anonymous range downloads verified; stable signed feed still 243016. Private QA archive retained. No rebuild or Web deployment. Physical Android install, real save and Wi-Fi acceptance remain pending.\n")
+          PY
