@@ -478,12 +478,16 @@ def web_fetch(args):
     """Get the exact Web package that passed QA; never rebuild it here."""
     config = source_config(args.source)
     archive_tag = f"private-evidence-{config['sequence']}-{args.sha[:12]}"
-    rows = releases()
     found = None
-    for row in (by_tag(archive_tag, rows), api(f"releases/{args.release}")):
-        for a in (row or {}).get("assets", []):
-            if a["name"] in ("Web-preview.zip", "W49-Web-preview.zip"):
-                found = found or a
+    # The release list can lag for a moment after publish moved the package.
+    for attempt in range(6):
+        for row in (by_tag(archive_tag), api(f"releases/{args.release}")):
+            for a in (row or {}).get("assets", []):
+                if a["name"] in ("Web-preview.zip", "W49-Web-preview.zip"):
+                    found = found or a
+        if found:
+            break
+        time.sleep(10)
     need(found, "không có gói Web đã QA")
     args.output.mkdir(parents=True, exist_ok=False)
     package = args.output / found["name"]
