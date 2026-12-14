@@ -2,25 +2,7 @@ name: Ragnarok SVV - publish original Web (Pages Free)
 on:
   # Keep the existing repository rights opt-in and production environment.
   # Only the release branch publishes. Development branches keep their own QA.
-  push:
-    branches: [release/ragnarok-web]
-    paths:
-      - '.github/workflows/original-web-publish.yml'
-      - 'midgard-offline/original-addons/**'
-      - 'midgard-offline/patches/**'
-      - 'midgard-offline/config/**'
-      - 'midgard-offline/tools/**'
-      - 'midgard-offline/review/**'
-      - 'midgard-offline/cloudflare/**'
-      # Native packaging-only changes do not alter the Web game.
-      - '!midgard-offline/config/android-signing-public.json'
-      - '!midgard-offline/tools/android_update_identity.py'
-      - '!midgard-offline/tools/export-original-android.py'
-      - '!midgard-offline/tools/create-original-android-preset.py'
-      - '!midgard-offline/tools/build-native-cloud.py'
-      - '!midgard-offline/tools/build-client-launcher.py'
-      - '!midgard-offline/tools/build-native-update-package.py'
-      - '!midgard-offline/tools/client-update-release.py'
+  # Tu dong chay khi push da tat: dung release.yml (.github/RELEASE.md).
   workflow_dispatch:
     inputs:
       redistribution_rights_confirmed:

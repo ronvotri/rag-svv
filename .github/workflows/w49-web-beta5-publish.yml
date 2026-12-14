@@ -1,10 +1,7 @@
 name: W49 243016 - Web production and public download check
 
 on:
-  push:
-    branches: [release/ragnarok-web]
-    paths:
-      - '.github/workflows/w49-web-beta5-publish.yml'
+  # Tu dong chay khi push da tat: dung release.yml (.github/RELEASE.md).
   workflow_dispatch:
 
 permissions:

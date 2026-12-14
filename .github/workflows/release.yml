@@ -1,0 +1,410 @@
+name: Ragnarok QVTD - Build all + public
+
+# Một quy trình cho mọi lần phát hành. Xem .github/RELEASE.md.
+on:
+  push:
+    branches: [release/ragnarok-web]
+    paths: ['.github/release-request.json']
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Commit SHA đầy đủ (40 ký tự) của bản cần phát hành
+        required: true
+        type: string
+      mode:
+        type: choice
+        options: [build-public, build-only, publish-draft]
+        default: build-public
+      channel:
+        type: choice
+        options: [beta, stable]
+        default: beta
+      stable_approval:
+        description: Chỉ điền khi phê duyệt stable - đúng số build
+        type: string
+        default: '0'
+      web:
+        type: boolean
+        default: true
+      draft_release_id:
+        description: Chỉ dùng cho publish-draft
+        type: string
+        default: '0'
+
+permissions:
+  contents: read
+concurrency:
+  group: qvtd-release
+  cancel-in-progress: false
+env:
+  PYTHONUTF8: '1'
+  TOOL: _release/.github/release-tool/release.py
+
+jobs:
+  plan:
+    if: github.repository == 'ronvotri/rag-svv' && github.ref_name == 'release/ragnarok-web'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      channel: ${{ steps.plan.outputs.channel }}
+      source: ${{ steps.plan.outputs.source }}
+      web: ${{ steps.plan.outputs.web }}
+      approval: ${{ steps.plan.outputs.approval }}
+      draft: ${{ steps.plan.outputs.draft }}
+      sequence: ${{ steps.stage.outputs.sequence }}
+      version: ${{ steps.stage.outputs.version }}
+      publisher: ${{ steps.stage.outputs.publisher }}
+      staging: ${{ steps.stage.outputs.staging }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: _release, persist-credentials: false}
+      - name: Read the release request
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_INPUTS: ${{ toJSON(inputs) }}
+        run: python "$TOOL" plan --request _release/.github/release-request.json
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.plan.outputs.source }}
+          path: _source
+          persist-credentials: false
+      - name: Check version, approval and create the private staging draft
+        id: stage
+        run: >-
+          python "$TOOL" stage --source _source --sha "${{ steps.plan.outputs.source }}"
+          --channel "${{ steps.plan.outputs.channel }}" --approval "${{ steps.plan.outputs.approval }}"
+          --mode "${{ steps.plan.outputs.mode }}" --draft "${{ steps.plan.outputs.draft }}"
+
+  web:
+    needs: plan
+    if: needs.plan.outputs.mode != 'publish-draft' && needs.plan.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: ${{ needs.plan.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ needs.plan.outputs.source }}', persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: _release, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Unit tests
+        working-directory: midgard-offline
+        run: |
+          python -m pip install cryptography Pillow==11.3.0 playwright==1.51.0
+          python -m py_compile tools/*.py review/*.py
+          python -m unittest discover -s tests -p 'test_*.py'
+          node --test tests/*.test.cjs
+      - name: Provision Chromium
+        run: |
+          python -m playwright install chromium
+          smoke() { python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(); b.new_page().goto("data:text/html,ok"); b.close(); p.stop()'; }
+          if ! smoke; then
+            for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+              if [ -f "$f" ] && grep -Fq 'https://packages.microsoft.com/ubuntu/24.04/prod' "$f"; then sudo mv "$f" "$f.disabled"; fi
+            done
+            python -m playwright install-deps chromium
+            smoke
+          fi
+      - name: Build Web and run browser QA
+        working-directory: midgard-offline
+        run: |
+          export GITHUB_SHA="$SOURCE"
+          python tools/prepare-w49-publisher.py --work "$RUNNER_TEMP/publisher"
+          export SVV_PINNED_PCK="$RUNNER_TEMP/publisher/MidgardSurvivors-${{ needs.plan.outputs.publisher }}-candidate.pck"
+          python review/build-local-mvp-web-preview.py --authorized-local-client --auto-tools \
+            --pck "$SVV_PINNED_PCK" --upstream-candidate --publisher-version "${{ needs.plan.outputs.publisher }}" \
+            --wave46-release --output "$RUNNER_TEMP/web"
+          python tools/prepare-original-web-deploy.py --source "$RUNNER_TEMP/web" --output "$RUNNER_TEMP/pages" --version "$SOURCE"
+          python review/run-live-web-qa.py --expected "$SOURCE" --browser \
+            --local-package "$RUNNER_TEMP/pages/public" --output "$RUNNER_TEMP/Web_BROWSER_QA.json"
+          (cd "$RUNNER_TEMP/pages" && zip -q -0 -r "$RUNNER_TEMP/Web-preview.zip" public manifest.json)
+          python "../$TOOL" upload --release "${{ needs.plan.outputs.staging }}" \
+            "$RUNNER_TEMP/Web-preview.zip" "$RUNNER_TEMP/Web_BROWSER_QA.json"
+
+  android:
+    needs: plan
+    if: needs.plan.outputs.mode != 'publish-draft'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: ${{ needs.plan.outputs.source }}
+      SEQUENCE: ${{ needs.plan.outputs.sequence }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ needs.plan.outputs.source }}', persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: _release, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - uses: android-actions/setup-android@v4
+      - name: Unit tests
+        working-directory: midgard-offline
+        run: |
+          python -m pip install cryptography Pillow==11.3.0
+          python -m py_compile tools/*.py review/*.py
+          python -m unittest discover -s tests -p 'test_*.py'
+      - name: Load the retained signing identity
+        env:
+          KEY_B64: ${{ secrets.SVV_ANDROID_KEYSTORE_B64 }}
+        run: |
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          python - <<'PY'
+          import base64, hashlib, json, os
+          from pathlib import Path
+          key = base64.b64decode(os.environ["KEY_B64"], validate=True)
+          pin = json.loads(Path("midgard-offline/config/android-signing-public.json").read_text())
+          assert hashlib.sha256(key).hexdigest() == pin["keystore_sha256"], "Android signing key mismatch"
+          path = Path(os.environ["RUNNER_TEMP"]) / "retained.keystore"
+          path.write_bytes(key)
+          path.chmod(0o600)
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write(f"SVV_ANDROID_KEYSTORE_PATH={path}\n")
+          PY
+      - name: Build, sign and upload the APK
+        working-directory: midgard-offline
+        env:
+          SIGN_PEM: ${{ secrets.SVV_UPDATE_SIGNING_KEY_PEM }}
+        run: |
+          export GITHUB_SHA="$SOURCE"
+          env -u SIGN_PEM python tools/build-native-cloud.py --target android --publisher-version "${{ needs.plan.outputs.publisher }}"
+          out=work/native-cloud/android/artifacts
+          key="$RUNNER_TEMP/release.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$SIGN_PEM" > "$key"
+          python tools/client-update-release.py sign --platform android --package "$out/VotriValley-Android.apk" \
+            --key "$key" --sequence "$SEQUENCE" --version "$VERSION" --output "$out/updates-android.json" \
+            --url "https://github.com/ronvotri/rag-svv/releases/download/native-client-$SEQUENCE/VotriValley-Android.apk"
+          python tools/delta_index.py build --platform android --sequence "$SEQUENCE" \
+            --package "$out/VotriValley-Android.apk" --output "$out/delta-android.json"
+          python "../$TOOL" upload --release "${{ needs.plan.outputs.staging }}" "$out/VotriValley-Android.apk" \
+            "$out/updates-android.json" "$out/delta-android.json" "$out/ANDROID_UPDATE_IDENTITY.json" "$out/NATIVE_BUILD.json"
+
+  windows-export:
+    needs: plan
+    if: needs.plan.outputs.mode != 'publish-draft'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: ${{ needs.plan.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ needs.plan.outputs.source }}', persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: _release, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Test, build and hand over the Windows export
+        working-directory: midgard-offline
+        run: |
+          export GITHUB_SHA="$SOURCE"
+          python -m pip install cryptography Pillow==11.3.0
+          python -m py_compile tools/*.py review/*.py
+          python -m unittest discover -s tests -p 'test_*.py'
+          python tools/build-native-cloud.py --target windows --publisher-version "${{ needs.plan.outputs.publisher }}"
+          out=work/native-cloud/windows/artifacts
+          cp "$out/NATIVE_BUILD.json" "$RUNNER_TEMP/WINDOWS_NATIVE_BUILD.json"
+          python "../$TOOL" upload --release "${{ needs.plan.outputs.staging }}" \
+            "$out/windows-game-export.zip" "$RUNNER_TEMP/WINDOWS_NATIVE_BUILD.json"
+
+  windows:
+    needs: [plan, windows-export]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ needs.plan.outputs.source }}', persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {path: _release, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install cryptography Pillow==11.3.0
+      - name: Wrap with the signed launcher
+        shell: pwsh
+        env:
+          SIGN_PEM: ${{ secrets.SVV_UPDATE_SIGNING_KEY_PEM }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python $env:TOOL fetch --release "${{ needs.plan.outputs.staging }}" --folder midgard-offline/work/in windows-game-export.zip
+          Expand-Archive midgard-offline/work/in/windows-game-export.zip midgard-offline/work/native-game
+          New-Item -ItemType Directory midgard-offline/work/native-signing, midgard-offline/work/out | Out-Null
+          try {
+            python -c "import os,pathlib; pathlib.Path('midgard-offline/work/native-signing/release.pem').write_text(os.environ['SIGN_PEM'])"
+            python midgard-offline/review/run-client-updater-qa.py
+            python midgard-offline/tools/build-native-update-package.py --game-dir midgard-offline/work/native-game --output midgard-offline/work/native-package/PC --key midgard-offline/work/native-signing/release.pem
+          } finally {
+            Remove-Item midgard-offline/work/native-signing/release.pem -Force -ErrorAction SilentlyContinue
+          }
+          Compress-Archive midgard-offline/work/native-package/PC/* midgard-offline/work/out/VotriValley-PC.zip -CompressionLevel Fastest
+          Copy-Item midgard-offline/work/native-package/PC-game.zip midgard-offline/work/out/windows-game.zip
+          Copy-Item midgard-offline/work/native-package/PC-updates-windows.json midgard-offline/work/out/updates-windows.json
+          Copy-Item midgard-offline/work/native-package/PC-delta-windows.json midgard-offline/work/out/delta-windows.json
+      - name: Upgrade from the previous stable build with the real launcher
+        run: python $env:TOOL upgrade-test --source . --new-dir midgard-offline/work/out
+        shell: pwsh
+      - name: Keep the wrapped packages in the private draft
+        shell: pwsh
+        run: |
+          $o = "midgard-offline/work/out"
+          python $env:TOOL upload --release "${{ needs.plan.outputs.staging }}" "$o/VotriValley-PC.zip" "$o/windows-game.zip" "$o/updates-windows.json" "$o/delta-windows.json"
+
+  publish:
+    needs: [plan, android, windows]
+    # Web is deliberately not listed: a Web failure never blocks the installers.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.mode != 'build-only' &&
+      (needs.plan.outputs.mode == 'publish-draft' ||
+       (needs.android.result == 'success' && needs.windows.result == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: _release, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: '${{ needs.plan.outputs.source }}', path: _source, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install cryptography
+      - name: Verify signatures, publish the exact files and update the feed
+        run: >-
+          python "$TOOL" publish --source _source --sha "${{ needs.plan.outputs.source }}"
+          --release "${{ needs.plan.outputs.staging }}" --channel "${{ needs.plan.outputs.channel }}"
+          --approval "${{ needs.plan.outputs.approval }}"
+          --notes "_release/.github/release-notes/${{ needs.plan.outputs.sequence }}.md"
+
+  verify:
+    needs: [plan, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: _release, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: '${{ needs.plan.outputs.source }}', path: _source, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m pip install cryptography
+      - name: Check public links and the served feeds anonymously
+        shell: pwsh
+        run: python $env:TOOL verify-live --source _source --channel "${{ needs.plan.outputs.channel }}"
+      - name: Upgrade an older install using only the public downloads
+        shell: pwsh
+        run: python $env:TOOL upgrade-test --source _source --channel "${{ needs.plan.outputs.channel }}"
+
+  deploy-web:
+    needs: [plan, web, publish]
+    # Needs a Web package that passed QA; never deploys if publishing failed.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.web == 'true' &&
+      needs.plan.outputs.mode != 'build-only' && needs.publish.result != 'failure' &&
+      (needs.plan.outputs.mode == 'publish-draft' || needs.web.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: web-production
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: ${{ needs.plan.outputs.source }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: _release, persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {ref: '${{ needs.plan.outputs.source }}', path: _source, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Fetch the Web package that passed QA
+        run: >-
+          python "$TOOL" web-fetch --source _source --sha "$SOURCE"
+          --release "${{ needs.plan.outputs.staging }}" --output "$RUNNER_TEMP/pages"
+      - name: Deploy to the existing Pages project
+        run: |
+          BRANCH="$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/rag-svv-web" \
+            | python -c 'import json,sys; print(json.load(sys.stdin)["result"]["production_branch"])')"
+          npx --yes wrangler@4 pages deploy "$RUNNER_TEMP/pages/public" --project-name rag-svv-web \
+            --branch "$BRANCH" --commit-hash "$SOURCE"
+      - name: Verify the live site serves this exact build
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            python _source/midgard-offline/review/run-live-web-qa.py --expected "$SOURCE" --output "$RUNNER_TEMP/live-http.json" && break
+            [ "$attempt" = 6 ] && exit 1
+            sleep 30
+          done
+          echo "::notice title=release::Web https://rag-svv-web.pages.dev/game.html đang phục vụ $SOURCE (kiểm tra byte: PASS)"
+      - name: Live browser boot check (reported, does not undo the deploy)
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          if python _source/midgard-offline/review/run-live-web-qa.py --expected "$SOURCE" --browser --output "$RUNNER_TEMP/live-browser.json"; then
+            echo "::notice title=release::Web live: khởi động và chơi lại offline trên Chromium: PASS"
+          else
+            why="$(python -c "import json;print(json.load(open('$RUNNER_TEMP/live-browser.json')).get('error','?'))")"
+            echo "::warning title=release::Web live đã deploy nhưng kiểm tra trình duyệt chưa đạt: $why"
+          fi
+
+  report:
+    needs: [plan, web, android, windows-export, windows, publish, verify, deploy-web]
+    if: ${{ always() && needs.plan.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Short report
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          needs = json.loads(os.environ["NEEDS"])
+          plan = needs["plan"].get("outputs", {})
+          seq = plan.get("sequence", "?")
+          lines = [f"## Ragnarok QVTD {plan.get('version','?')} ({seq}) - {plan.get('mode')} / {plan.get('channel')}", ""]
+          lines += [f"- {name}: {job['result']}" for name, job in needs.items()]
+          if needs["publish"]["result"] == "success":
+              base = f"https://github.com/ronvotri/rag-svv/releases/download/native-client-{seq}/"
+              lines += ["", f"- Android: {base}VotriValley-Android.apk", f"- PC: {base}VotriValley-PC.zip",
+                        "- Web: https://rag-svv-web.pages.dev/game.html (xem dòng deploy-web)",
+                        "- Android thật: CHƯA kiểm thử."]
+          open(os.environ["GITHUB_STEP_SUMMARY"], "a").write("\n".join(lines) + "\n")
+          PY
+      - name: Remove the dry-run draft
+        if: needs.plan.outputs.mode == 'build-only' && needs.windows.result == 'success' && needs.android.result == 'success'
+        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/${{ needs.plan.outputs.staging }}" --silent

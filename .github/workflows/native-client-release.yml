@@ -1,9 +1,6 @@
 name: Votri Valley - PC and Android packages
 on:
-  push:
-    branches: [release/ragnarok-web]
-    paths:
-      - 'midgard-offline/config/client-updates.json'
+  # Tu dong chay khi push da tat: dung release.yml (.github/RELEASE.md).
   workflow_dispatch:
     inputs:
       publish:
