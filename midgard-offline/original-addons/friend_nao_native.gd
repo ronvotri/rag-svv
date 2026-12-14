@@ -46,7 +46,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 func _scheduler_scope() -> bool:
@@ -78,6 +78,7 @@ func _fail(message: String) -> bool:
 		waypoint.queue_free()
 		waypoint = null
 	prompt.text = "Hộ tống tạm dừng. Tiến độ đã lưu; hãy gặp lại Nao chuyến sau."
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -272,13 +273,7 @@ func _show_next() -> bool:
 	mesh.material_override = material
 	mesh.position.y = 0.12
 	waypoint.add_child(mesh)
-	var label := Label3D.new()
-	label.text = "◆ Điểm tập kết %d/3" % (4 - Escort.remaining(state).size())
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 30
-	label.pixel_size = 0.006
-	label.position.y = 1.1
-	waypoint.add_child(label)
+	SVVUIAccess.mark_friend_objective(self,waypoint,"Điểm tập kết %d/3" % (4 - Escort.remaining(state).size()),1.7,false)
 	return true
 
 func restore_guest(w: World, snapshot: Dictionary) -> bool:
@@ -372,7 +367,7 @@ func _process(delta: float) -> void:
 			tracker.clear()
 			waypoint.queue_free()
 			waypoint = null
-			prompt.text = "Nao: Cảm ơn nhé! Lần sau chắc tôi không lạc nữa đâu! ♥ 2/10"
+			prompt.text = "Nao: Cảm ơn nhé! Lần sau chắc tôi không lạc nữa đâu! 2/10 tim"
 			completion_notice_left = COMPLETION_NOTICE_SECONDS
 		else:
 			_show_next()

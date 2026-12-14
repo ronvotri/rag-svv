@@ -6,6 +6,8 @@ var toolbar: GridContainer
 var discord_button: Button
 var gift_button: Button
 var _gift_texture: Texture2D
+var _friend_heart_full: Texture2D
+var _friend_heart_empty: Texture2D
 var _discord_source: Button
 var controller_menu: AcceptDialog
 var _controller_menu_active := false
@@ -15,6 +17,7 @@ var _elapsed := 0.0
 var _web_startup_reported := false
 var _reported_copy_elapsed := 0.0
 const FRIEND_INTERACTION_GROUP := "svv_friend_interaction"
+const FRIEND_OBJECTIVE_GROUP := "svv_friend_objective"
 var _friend_input_held: Dictionary = {}
 # Exact display phrases reported in the owner's Shop screenshot. Do not
 # rewrite item names, payment callbacks, BBCode tags, or the store service.
@@ -51,6 +54,7 @@ func _process(delta: float) -> void:
 		return
 	_elapsed = 0.0
 	var world: World = SVVAssistant._world()
+	_refresh_friend_objectives(world)
 	_layout_friend_interactions()
 	_reported_copy_elapsed += 0.1
 	if _reported_copy_elapsed >= 0.5:
@@ -671,11 +675,187 @@ func pad_targets(pad: Node) -> Array[Control]:
 
 # W47-06: one contextual adventure action for mouse, touch, keyboard and pad.
 # The adapter remains the only owner of quest eligibility and progression.
-func register_friend_interaction(panel: PanelContainer, button: Button) -> void:
+# W49-02: visible physical quest beacons and camera-relative guidance.
+# Attach to actual spawned quest objects, never ordinary loot or speculative
+# map coordinates. Collection/quest eligibility remains unchanged.
+func mark_friend_objective(adapter: Node, parent: Node3D, title: String, height: float = 1.5, ground_ring: bool = true) -> Node3D:
+	if not is_instance_valid(adapter) or not is_instance_valid(parent):
+		return null
+	var old := parent.get_node_or_null("SVVQuestBeacon") as Node3D
+	if is_instance_valid(old):
+		return old
+	var marker := Node3D.new()
+	marker.name = "SVVQuestBeacon"
+	marker.set_meta("svv_objective_owner",weakref(adapter))
+	marker.set_meta("svv_objective_title",title)
+	marker.set_meta("svv_objective_hint_enabled",true)
+	parent.add_child(marker)
+	marker.add_to_group(FRIEND_OBJECTIVE_GROUP)
+	if ground_ring:
+		var halo := MeshInstance3D.new()
+		halo.name = "QuestHalo"
+		var ring := TorusMesh.new()
+		ring.inner_radius = 0.63
+		ring.outer_radius = 0.85
+		ring.rings = 12
+		ring.ring_segments = 24
+		halo.mesh = ring
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.albedo_color = Color("#ffce52")
+		halo.material_override = material
+		halo.position.y = 0.12
+		marker.add_child(halo)
+	var sign := Label3D.new()
+	sign.name = "QuestSign"
+	sign.text = "! " + title
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign.font_size = 46
+	sign.outline_size = 14
+	sign.modulate = Color("#ffe391")
+	sign.outline_modulate = Color("#281b12")
+	sign.pixel_size = 0.010
+	sign.no_depth_test = true
+	sign.position.y = maxf(1.45,height)
+	marker.add_child(sign)
+	return marker
+
+func set_friend_objective_hint(parent: Node3D, enabled: bool) -> void:
+	if not is_instance_valid(parent):
+		return
+	var marker := parent.get_node_or_null("SVVQuestBeacon")
+	if is_instance_valid(marker):
+		marker.set_meta("svv_objective_hint_enabled",enabled)
+
+func _objective_active(marker: Node3D, world: World) -> bool:
+	if not is_instance_valid(world) or not world.running or not is_instance_valid(world.run_root) or not world.run_root.is_ancestor_of(marker):
+		return false
+	if marker.is_queued_for_deletion() or not is_instance_valid(marker.get_parent()) or marker.get_parent().is_queued_for_deletion():
+		return false
+	var ref: WeakRef = marker.get_meta("svv_objective_owner")
+	var adapter: Variant = ref.get_ref()
+	if not is_instance_valid(adapter) or adapter.is_queued_for_deletion() or adapter.get("world") != world or str(adapter.get("phase")) in ["idle","failed","ended","friend","chapter_done"]:
+		return false
+	var panel: Variant = adapter.get("panel")
+	return not (is_instance_valid(panel) and panel.has_meta("svv_failure_notice_phase"))
+
+func _refresh_friend_objectives(world: World) -> void:
+	for node in get_tree().get_nodes_in_group(FRIEND_OBJECTIVE_GROUP):
+		if is_instance_valid(node) and node is Node3D:
+			node.visible = _objective_active(node,world)
+
+func _objective_direction(world: World, marker: Node3D) -> String:
+	var camera := get_viewport().get_camera_3d()
+	if not is_instance_valid(camera) or not is_instance_valid(world.player):
+		return ""
+	if camera.is_position_behind(marker.global_position) or camera.is_position_behind(world.player.global_position):
+		return ""
+	var delta := camera.unproject_position(marker.global_position) - camera.unproject_position(world.player.global_position)
+	if not delta.is_finite() or delta.length_squared() < 64.0:
+		return ""
+	var horizontal := "phải" if delta.x > 0 else "trái"
+	var vertical := "dưới" if delta.y > 0 else "trên"
+	if absf(delta.x) > absf(delta.y)*2.0:
+		return horizontal
+	if absf(delta.y) > absf(delta.x)*2.0:
+		return vertical
+	return vertical + " " + horizontal
+
+func _update_objective_hint(adapter: Node, label: Label, world: World) -> void:
+	var nearest: Node3D
+	var distance: float = INF
+	if is_instance_valid(world) and is_instance_valid(world.player):
+		for node in get_tree().get_nodes_in_group(FRIEND_OBJECTIVE_GROUP):
+			if not is_instance_valid(node) or not node is Node3D or not node.visible or not node.get_meta("svv_objective_hint_enabled",false):
+				continue
+			var ref: WeakRef = node.get_meta("svv_objective_owner")
+			if ref.get_ref() != adapter:
+				continue
+			var d: float = world.player.global_position.distance_to(node.global_position)
+			if d < distance:
+				nearest = node
+				distance = d
+	label.visible = is_instance_valid(nearest)
+	if not label.visible:
+		return
+	var direction := _objective_direction(world,nearest)
+	label.text = "Mục tiêu: %s · %d m" % [str(nearest.get_meta("svv_objective_title")),ceili(distance)]
+	if not direction.is_empty():
+		label.text += " · " + direction
+
+# W49: actual generated textures, no font or BBCode image dependencies.
+func _make_friend_heart(filled: bool) -> Texture2D:
+	var pixels := ["............",".###....###.","#####..#####","############","############",".##########.",".##########.","..########..","...######...","....####....",".....##.....","............"]
+	var image := Image.create(24,24,false,Image.FORMAT_RGBA8)
+	image.fill(Color.TRANSPARENT)
+	for y in range(1,11):
+		for x in range(12):
+			if pixels[y][x] != "#":
+				continue
+			var edge: bool = x == 0 or x == 11 or pixels[y][x-1] != "#" or pixels[y][x+1] != "#" or pixels[y-1][x] != "#" or pixels[y+1][x] != "#"
+			var color: Color = Color("#ffd0dc") if edge else (Color("#f05a82") if filled else Color("#4a3548"))
+			image.fill_rect(Rect2i(x*2,y*2,2,2),color)
+	return ImageTexture.create_from_image(image)
+
+func friend_heart_texture(filled: bool) -> Texture2D:
+	if not is_instance_valid(_friend_heart_full):
+		_friend_heart_full = _make_friend_heart(true)
+	if not is_instance_valid(_friend_heart_empty):
+		_friend_heart_empty = _make_friend_heart(false)
+	return _friend_heart_full if filled else _friend_heart_empty
+
+func make_friend_heart_strip(value: int = 0) -> HBoxContainer:
+	var strip := HBoxContainer.new()
+	strip.name = "FriendHeartStrip"
+	strip.alignment = BoxContainer.ALIGNMENT_CENTER
+	strip.add_theme_constant_override("separation",1)
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for index in range(10):
+		var slot := TextureRect.new()
+		slot.name = "Heart"+str(index+1)
+		slot.custom_minimum_size = Vector2(12,12)
+		slot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		slot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		slot.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		strip.add_child(slot)
+	set_friend_hearts(strip,value)
+	return strip
+
+func set_friend_hearts(strip: HBoxContainer, value: int) -> void:
+	if not is_instance_valid(strip):
+		return
+	var count := clampi(value,0,10)
+	if strip.get_meta("svv_heart_count",-1) == count:
+		return
+	strip.set_meta("svv_heart_count",count)
+	for i in range(10):
+		var slot := strip.get_child(i) as TextureRect
+		slot.texture = friend_heart_texture(i < count)
+
+func register_friend_interaction(panel: PanelContainer, button: Button, job: String = "") -> void:
 	button.add_to_group(FRIEND_INTERACTION_GROUP)
 	button.set_meta("svv_friend_adapter", weakref(panel.get_parent()))
 	button.focus_mode = Control.FOCUS_NONE
 	button.custom_minimum_size.y = maxf(44.0, button.custom_minimum_size.y)
+	if not job.is_empty():
+		var strip := make_friend_heart_strip()
+		button.get_parent().add_child(strip)
+		button.get_parent().move_child(strip,button.get_index())
+		button.set_meta("svv_heart_strip",weakref(strip))
+		button.set_meta("svv_heart_job",job)
+		var objective_hint := Label.new()
+		objective_hint.name = "FriendObjectiveHint"
+		objective_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		objective_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		objective_hint.add_theme_color_override("font_color",Color("#ffe391"))
+		objective_hint.add_theme_color_override("font_outline_color",Color("#281b12"))
+		objective_hint.add_theme_constant_override("outline_size",3)
+		objective_hint.add_theme_font_size_override("font_size",15)
+		objective_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		button.get_parent().add_child(objective_hint)
+		button.get_parent().move_child(objective_hint,button.get_index())
+		objective_hint.hide()
 	var hint := Label.new()
 	hint.text = "E  /  A (nút dưới) · Tương tác"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -709,7 +889,37 @@ func _layout_friend_interactions() -> void:
 		if node is Button and is_instance_valid(node.get_parent()) and node.get_parent().get_parent() is PanelContainer:
 			var panel := node.get_parent().get_parent() as PanelContainer
 			if panel.is_visible_in_tree():
+				var ref: Variant = node.get_meta("svv_heart_strip") if node.has_meta("svv_heart_strip") else null
+				var adapter := panel.get_parent()
+				if ref is WeakRef and is_instance_valid(adapter):
+					var strip := ref.get_ref() as HBoxContainer
+					var state: Variant = adapter.get("state")
+					if is_instance_valid(strip) and state is Dictionary:
+						var friends: Variant = state.get("friends",{})
+						var row: Variant = friends.get(str(node.get_meta("svv_heart_job","")),{}) if friends is Dictionary else {}
+						set_friend_hearts(strip,clampi(floori(float(row.get("points",0))/10.0),0,10) if row is Dictionary else 0)
+				var objective_hint := panel.find_child("FriendObjectiveHint",true,false) as Label
+				if is_instance_valid(objective_hint) and is_instance_valid(adapter):
+					_update_objective_hint(adapter,objective_hint,SVVAssistant._world())
 				_layout_friend_panel(panel)
+
+# Expire the terminal failure notice in ten real seconds without touching
+# the checkpoint. Repeated callbacks never extend the timeout.
+func expire_friend_failure(panel: PanelContainer, failed_phase: String = "failed") -> void:
+	if not is_instance_valid(panel) or not panel.visible or panel.has_meta("svv_failure_notice_phase"):
+		return
+	panel.set_meta("svv_failure_notice_phase",failed_phase)
+	var ref := weakref(panel)
+	get_tree().create_timer(10.0,true,false,true).timeout.connect(func():
+		var notice := ref.get_ref() as PanelContainer
+		if not is_instance_valid(notice):
+			return
+		var adapter := notice.get_parent()
+		if is_instance_valid(adapter) and str(adapter.get("phase")) == failed_phase:
+			notice.hide()
+		else:
+			notice.remove_meta("svv_failure_notice_phase")
+	)
 
 # Only the UI expires; preserve the quest receipt, native guest and hearts.
 func expire_friend_completion(panel: PanelContainer) -> void:

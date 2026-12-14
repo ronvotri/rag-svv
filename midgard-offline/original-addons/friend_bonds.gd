@@ -151,10 +151,27 @@ static func begin_run(state: Dictionary, serial: int, stage: String, assignments
 	for rarity in RARITY_ORDER:
 		if not groups[rarity].is_empty():
 			rarities.append(rarity)
-	# Tutorial Mira is guaranteed on her verified map until first rescue.
-	if groups["Normal"].has("acolyte") and profile(state, "acolyte").get("status") == "unmet":
+	# Mira remains guaranteed until friendship on her eligible map.
+	if groups["Normal"].has("acolyte"):
 		chosen = "acolyte"
 	else:
+		# Give discovered unfinished quests priority, rotate the least recently
+		# offered first. The native/map/pet/party eligibility gates still apply.
+		var served_raw: Variant = state.get("retry_last_served_v1",{})
+		var served: Dictionary = served_raw.duplicate(true) if served_raw is Dictionary else {}
+		var oldest: int = 0
+		for job in JOB_RARITY:
+			if not groups[JOB_RARITY[job]].has(job) or profile(state,job).get("status") not in ["met","quest"]:
+				continue
+			var raw: Variant = served.get(job,0)
+			var previous: int = clampi(int(raw),0,serial) if (raw is int or raw is float) and is_finite(float(raw)) else 0
+			if chosen.is_empty() or previous < oldest:
+				chosen = job
+				oldest = previous
+		if not chosen.is_empty():
+			served[chosen] = serial
+			state["retry_last_served_v1"] = served
+	if chosen.is_empty():
 		var edge := 0
 		for rarity in rarities:
 			edge += chance(state, stage, rarity)

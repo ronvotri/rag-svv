@@ -46,7 +46,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 func _scheduler_scope() -> bool:
@@ -91,6 +91,7 @@ func _fail(message: String) -> bool:
 	_clear_objects()
 	action.hide()
 	prompt.text = "Mino: Chuyến hàng tạm dừng. Hàng đã giao vẫn còn nguyên."
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -256,7 +257,7 @@ func _create_wagon() -> bool:
 			wheel.rotation.x = PI/2
 			wheel.position = Vector3(x,0.35,z)
 			wagon.add_child(wheel)
-	_label(wagon,"◆ Xe hàng Mino",1.75)
+	SVVUIAccess.mark_friend_objective(self,wagon,"Xe hàng Mino",2.0)
 	return true
 
 func _create_crate(token: String) -> bool:
@@ -268,7 +269,7 @@ func _create_crate(token: String) -> bool:
 	node.global_position = sites[token]
 	_mark_site(node,"crate",token)
 	_crate_mesh(node)
-	_label(node,"◇ Kiện hàng thất lạc",1.3)
+	SVVUIAccess.mark_friend_objective(self,node,"Kiện hàng thất lạc",1.7)
 	crates[token] = node
 	return true
 
@@ -276,7 +277,11 @@ func _sync_carry() -> void:
 	if is_instance_valid(carry_visual):
 		carry_visual.queue_free()
 	carry_visual = null
-	if Cargo.carrying_token(state).is_empty():
+	var carrying: bool = not Cargo.carrying_token(state).is_empty()
+	SVVUIAccess.set_friend_objective_hint(wagon,carrying)
+	for token in crates:
+		SVVUIAccess.set_friend_objective_hint(crates[token],not carrying)
+	if not carrying:
 		return
 	carry_visual = Node3D.new()
 	carry_visual.name = "SVVMinoCarriedCargo"
@@ -372,7 +377,7 @@ func interact() -> void:
 					guest.set_meta("svv_w45_mino_phase",phase)
 					_clear_objects()
 					action.hide()
-					prompt.text = "Mino: Đủ hàng rồi! Lần tới tôi mời bạn một chuyến. ♥ 2/10"
+					prompt.text = "Mino: Đủ hàng rồi! Lần tới tôi mời bạn một chuyến. 2/10 tim"
 					SVVUIAccess.expire_friend_completion(panel)
 
 func _spawn_guest(hero_record: Dictionary) -> bool:

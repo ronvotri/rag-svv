@@ -187,6 +187,15 @@ func _run() -> void:
 	_check(not encounter._turn_in(), "kills_alone_cannot_recruit")
 	var first_token: String = Quest.TOKENS[0]
 	var first_bag: Node3D = encounter.supply_nodes[first_token]
+	await _wait(0.35)
+	var marked: bool = true
+	for token in encounter.supply_nodes:
+		var parcel: Node3D = encounter.supply_nodes[token]
+		var beacon := parcel.get_node_or_null("SVVQuestBeacon") as Node3D
+		var sign := beacon.get_node_or_null("QuestSign") as Label3D if is_instance_valid(beacon) else null
+		marked = marked and is_instance_valid(sign) and sign.font_size >= 44 and sign.no_depth_test and beacon.has_node("QuestHalo") and beacon.visible
+	var objective_hint := encounter.panel.find_child("FriendObjectiveHint",true,false) as Label
+	_check(marked and is_instance_valid(objective_hint) and objective_hint.is_visible_in_tree() and objective_hint.text.contains("Túi tiếp tế"),"w49_real_bags_beacon_and_hint")
 	# Test direct interaction range against the real parcel, then place the
 	# QA avatar at the parcel. Actual manual navigation is not claimed.
 	world.player.global_position = first_bag.global_position + Vector3(20.0, 0.0, 0.0)
@@ -201,6 +210,12 @@ func _run() -> void:
 		_finish()
 		return
 	_check(not encounter._collect_bag(first_token), "pickup_replay_rejected")
+	await _wait(0.3)
+	var remaining_beacons: int = 0
+	for marker in get_tree().get_nodes_in_group(SVVUIAccess.FRIEND_OBJECTIVE_GROUP):
+		if is_instance_valid(marker) and marker.get_meta("svv_objective_owner").get_ref() == encounter:
+			remaining_beacons += 1
+	_check(remaining_beacons == 2 and not encounter.supply_nodes.has(first_token),"w49_real_bag_pickup_removes_beacon")
 	Save.flush()
 	Save.load_profile()
 	restored = Bonds.migrate(Save.setting(Quest.KEY, {}), friends)

@@ -16,3 +16,5 @@
 - Những mục ngắn trong `translation-worklist-*.json` đa phần là tên item, boss, skill, trang bị, nhạc nền hoặc ký hiệu chỉ số cần giữ nguyên. Không dịch chỉ để tăng phần trăm.
 - Ngoài catalog phải kiểm tra chuỗi hiển thị bởi `original-addons/` và `cloudflare/`. Web/mobile cần QA ảnh thực tế để phát hiện chữ tràn khung.
 - Các chuỗi Việt hóa tiếp theo dùng đúng **khóa English** trong `locale/en.po`, không dùng khóa Tây Ban Nha khi đã có cột English.
+
+- W49: kiểm kê riêng các bảng SKILLS/PASSIVES/EVOL... và ngữ cảnh UI kỹ năng từ PCK 0.2.13 đã xác minh hash. Phân biệt thiếu bản dịch, khóa runtime cần rà và tên giữ tiếng Anh. Không đánh dấu đủ kỹ năng chỉ từ phần trăm catalog chung hoặc fixture. Dùng worklist nhỏ `w49-skill-localization-review.json`; không chép toàn bộ mã/tài nguyên game. Kiểm tra thực tế bảng chọn kỹ năng đầu và nâng cấp trước khi tuyên bố hoàn tất.

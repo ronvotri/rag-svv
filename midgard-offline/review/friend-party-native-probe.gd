@@ -8,6 +8,7 @@ const Support6 = preload("res://addons/svv_offline/friend_support6.gd")
 const Bonds = preload("res://addons/svv_offline/friend_bonds.gd")
 const Quest = preload("res://addons/svv_offline/friend_mira_quest.gd")
 const Journal = preload("res://addons/svv_offline/friend_journal.gd")
+const Scheduler = preload("res://addons/svv_offline/friend_encounter_scheduler.gd")
 var errors := 0
 
 func _ready() -> void:
@@ -978,23 +979,20 @@ func _candidate_run() -> void:
 	SVVAssistant._select_friend("acolyte")
 	await _wait(0.2)
 	_check(SVVAssistant.panel.visible and SVVAssistant.friend_details.text.contains("10 tim"),"w46_candidate_journal")
-	# Exercise the Web-specific markup in the actual native journal Control
-	# against the same imported SVG resources that the Web export packs.
+	# Real journal controls use the same textures as the in-run HUD.
 	var heart_row: Dictionary = SVVAssistant._journal_selected().duplicate(true)
-	var heart_label: RichTextLabel = SVVAssistant.friend_details
-	var previous_detail: String = heart_label.text
-	var filled_texture := load(Journal.HEART_ICON_FILLED) as Texture2D
-	var empty_texture := load(Journal.HEART_ICON_EMPTY) as Texture2D
-	var icons_ok: bool = filled_texture != null and empty_texture != null and heart_label.bbcode_enabled
+	var strip: HBoxContainer = SVVAssistant.friend_heart_strip
+	var icons_ok: bool = is_instance_valid(strip) and strip.is_visible_in_tree() and strip.get_child_count() == 10
 	if icons_ok:
-		icons_ok = filled_texture.get_size() == Vector2(24,24) and empty_texture.get_size() == Vector2(24,24)
-	for value in [0, 2, 5, 10]:
-		heart_row["hearts"] = value
-		heart_label.text = Journal.detail_text(heart_row, [heart_row], true)
-		await _wait(0.05)
-		icons_ok = icons_ok and heart_label.text.count(Journal.HEART_ICON_FILLED) == value and heart_label.text.count(Journal.HEART_ICON_EMPTY) == 10 - value and heart_label.get_parsed_text().contains("%d/10 tim" % value) and not heart_label.text.contains("♥") and not heart_label.text.contains("♡")
-	heart_label.text = previous_detail
-	_check(icons_ok, "w47_web_heart_icons")
+		for value in [0,1,2,5,10]:
+			SVVUIAccess.set_friend_hearts(strip,value)
+			await _wait(0.05)
+			for index in range(10):
+				var slot := strip.get_child(index) as TextureRect
+				icons_ok = icons_ok and is_instance_valid(slot.texture) and slot.texture == SVVUIAccess.friend_heart_texture(index < value) and slot.texture.get_size() == Vector2(24,24) and slot.is_visible_in_tree()
+			icons_ok = icons_ok and strip.get_meta("svv_heart_count",-1) == value
+	SVVUIAccess.set_friend_hearts(strip,int(heart_row["hearts"]))
+	_check(icons_ok and not SVVAssistant.friend_details.text.contains("♥") and not SVVAssistant.friend_details.text.contains("♡"),"w47_web_heart_icons")
 	var root_window: Window = get_tree().root
 	for resolution in [Vector2i(1280,720),Vector2i(844,390),Vector2i(390,844)]:
 		root_window.size = resolution
@@ -1051,6 +1049,7 @@ func _candidate_guest_run() -> void:
 		_finish()
 		return
 	var encounter: CanvasLayer = scheduler.get("adapter")
+	var retry_context: Dictionary = scheduler.call("_context",1)
 	var support: Node = rt.get("support6")
 	var story: CanvasLayer = rt.get("story_ui")
 	story.set_process(false)
@@ -1109,6 +1108,74 @@ func _candidate_guest_run() -> void:
 	Save.flush()
 	Save.load_profile()
 	_check(Bonds.hearts(_state(),"acolyte") == 1 and Party.ultimate10_record(_state(),1).get("job") == "swordsman","w46_guest_disk")
+	await _wait(0.25)
+	var live_strip: HBoxContainer = panel.find_child("FriendHeartStrip",true,false) as HBoxContainer
+	var live_ok: bool = is_instance_valid(live_strip) and live_strip.is_visible_in_tree() and live_strip.get_child_count() == 10 and live_strip.get_meta("svv_heart_count",-1) == 1
+	if live_ok:
+		for index in range(10):
+			var slot := live_strip.get_child(index) as TextureRect
+			live_ok = live_ok and slot.texture == SVVUIAccess.friend_heart_texture(index == 0)
+	_check(live_ok and not str(encounter.get("prompt").text).contains("♥"),"w49_live_heart_icons")
+	# A disposable physical objective fixture tests the shared visual path.
+	# Real dropped Mira bags are independently checked in the mira group.
+	var objective := Node3D.new()
+	w.run_root.add_child(objective)
+	objective.global_position = w.player.global_position + Vector3(8,0,0)
+	var beacon: Node3D = SVVUIAccess.mark_friend_objective(encounter,objective,"Túi tiếp tế",1.5)
+	var plain := Node3D.new()
+	w.run_root.add_child(plain)
+	await _wait(0.35)
+	var sign: Label3D = beacon.get_node_or_null("QuestSign") as Label3D
+	var hint: Label = panel.find_child("FriendObjectiveHint",true,false) as Label
+	_check(is_instance_valid(sign) and sign.font_size >= 44 and sign.outline_size >= 10 and sign.no_depth_test and beacon.has_node("QuestHalo") and beacon.visible and not plain.is_in_group(SVVUIAccess.FRIEND_OBJECTIVE_GROUP),"w49_objective_beacon_visible")
+	_check(is_instance_valid(hint) and hint.is_visible_in_tree() and hint.text.contains("Túi tiếp tế") and hint.text.contains(" m"),"w49_objective_distance_hint")
+	objective.queue_free()
+	plain.queue_free()
+	await _wait(0.35)
+	_check(not is_instance_valid(beacon) and not hint.visible,"w49_objective_removed_no_stale_hint")
+	var failed_object := Node3D.new()
+	w.run_root.add_child(failed_object)
+	failed_object.global_position = w.player.global_position + Vector3(8,0,0)
+	var failed_beacon: Node3D = SVVUIAccess.mark_friend_objective(encounter,failed_object,"Túi tiếp tế")
+	# Controlled failure through the real adapter, not natural combat defeat.
+	get_tree().paused = true
+	var persisted := _state()
+	encounter.call("_fail","qa_controlled_failure")
+	_check(panel.visible and not button.visible and encounter.get("phase") == "failed","w49_failure_notice_visible")
+	await _wait(0.4)
+	_check(not failed_beacon.visible and not hint.visible,"w49_objective_hidden_on_failure")
+	failed_object.queue_free()
+	await _wait(9.0)
+	_check(panel.visible,"w49_failure_notice_before_10s")
+	await _wait(1.0)
+	_check(not panel.visible and encounter.get("phase") == "failed" and Quest.same(persisted,_state()),"w49_failure_notice_hidden_no_save_change")
+	get_tree().paused = false
+	var closed := Scheduler.plan_finish(Save.data,persisted,1,"prontera",false)
+	if _check(closed.get("ok",false),"w49_mira_failed_run_closed"):
+		var next := Scheduler.plan_start(closed.profile,closed.state,2,retry_context,99,0)
+		_check(next.get("ok",false) and next.get("decision",{}).get("job") == "acolyte" and Quest.same(Quest.record(persisted),Quest.record(next.state)) and Bonds.hearts(next.state,"acolyte") == 1,"w49_mira_retry_worst_roll_preserves_progress")
+	# Use the normal end-run hook and actual new map lifecycle.
+	var old_adapter_id: int = encounter.get_instance_id()
+	w.call("_end_run",false)
+	await _wait(0.5)
+	w.enter_town("mage")
+	await _wait(0.5)
+	w.menus.auto_pick = true
+	w.coop_classes.assign(["swordsman","super_novice"])
+	w.training = false
+	w.festival_mode = false
+	w.set_stage("prontera")
+	get_tree().paused = false
+	w.start_run("mage")
+	var retry_deadline := Time.get_ticks_msec()+20000
+	var retry_scheduler: Node
+	while Time.get_ticks_msec()<retry_deadline:
+		retry_scheduler = w.get_node_or_null("SVVW45Runtime")
+		if is_instance_valid(retry_scheduler) and retry_scheduler.get("status") == "new":
+			break
+		await get_tree().process_frame
+	var retry_adapter: Variant = retry_scheduler.get("adapter") if is_instance_valid(retry_scheduler) else null
+	_check(is_instance_valid(retry_adapter) and retry_adapter.get_instance_id() != old_adapter_id and retry_scheduler.get("decision").get("job") == "acolyte" and retry_adapter.get("phase") == "waiting" and Bonds.hearts(_state(),"acolyte") == 1,"w49_mira_retry_real_map")
 	_finish()
 
 func _w47_press_interaction(pad: bool) -> void:

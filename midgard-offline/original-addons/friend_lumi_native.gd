@@ -43,7 +43,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 func _scheduler_scope() -> bool:
@@ -67,6 +67,7 @@ func _fail(message: String) -> bool:
 	phase = "failed"
 	action.hide()
 	prompt.text = "Giải cứu tạm dừng. Hãy thử lại ở chuyến sau."
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func _near(center: Vector3) -> bool:
@@ -169,7 +170,7 @@ func interact() -> void:
 				phase = "friend"
 				guest.set_meta("svv_w45_lumi_phase", phase)
 				action.hide()
-				prompt.text = "Lumi: Cục Bông khỏe rồi! Từ giờ chúng ta là bạn! ♥ 2/10"
+				prompt.text = "Lumi: Cục Bông khỏe rồi! Từ giờ chúng ta là bạn! 2/10 tim"
 				SVVUIAccess.expire_friend_completion(panel)
 				injured.queue_free()
 				injured = null
@@ -329,6 +330,7 @@ func _process(_delta: float) -> void:
 		if uncredited_death:
 			action.hide()
 			prompt.text = "Mục tiêu bị hạ khi chưa đủ điều kiện. Tiến độ đã lưu; hãy gặp lại Lumi chuyến sau."
+			SVVUIAccess.expire_friend_failure(panel,"rescue")
 			return
 		if not Rescue.pet_ready(Pet.evidence(world, serial), serial, stage):
 			action.hide()
@@ -382,13 +384,7 @@ func _spawn_herbs() -> bool:
 		mesh.material_override = material
 		mesh.position.y = 0.3
 		herb.add_child(mesh)
-		var label := Label3D.new()
-		label.text = "◆ Thảo dược chữa thương"
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.font_size = 28
-		label.pixel_size = 0.005
-		label.position.y = 0.8
-		herb.add_child(label)
+		SVVUIAccess.mark_friend_objective(self,herb,"Thảo dược chữa thương",1.5)
 		herbs[token] = herb
 	return true
 
@@ -436,11 +432,5 @@ func _spawn_injured() -> bool:
 	if not injured.sprite is Sprite3D or injured.sprite.texture == null:
 		return _fail("injured_sprite_incomplete")
 	injured.global_position = at
-	var label := Label3D.new()
-	label.text = "! Cục Bông bị thương"
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 28
-	label.pixel_size = 0.005
-	label.position = Vector3(0, 1.2, 0)
-	injured.add_child(label)
+	SVVUIAccess.mark_friend_objective(self,injured,"Cục Bông bị thương",1.7,false)
 	return true

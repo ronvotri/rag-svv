@@ -62,7 +62,7 @@ func _ready() -> void:
 	action.pressed.connect(interact)
 	body.add_child(action)
 	add_child(panel)
-	SVVUIAccess.register_friend_interaction(panel, action)
+	SVVUIAccess.register_friend_interaction(panel, action, JOB)
 	panel.hide()
 
 # Do not guess a publisher method signature or spawn into an invalid tile.
@@ -103,6 +103,7 @@ func _fail(reason: String) -> bool:
 	if is_instance_valid(npc):
 		npc.queue_free()
 		npc = null
+	SVVUIAccess.expire_friend_failure(panel)
 	return false
 
 func begin(w: World, bonds: Dictionary, serial: int, scheduled: bool = false) -> bool:
@@ -495,21 +496,17 @@ func _place_bag(token: String, point: Vector3) -> bool:
 	bag.global_position = point
 	var mesh := MeshInstance3D.new()
 	var shape := SphereMesh.new()
-	shape.radius = 0.21
-	shape.height = 0.32
+	shape.radius = 0.30
+	shape.height = 0.48
 	mesh.mesh = shape
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("d6a35d")
+	material.albedo_color = Color("f4c66a")
+	material.emission_enabled = true
+	material.emission = Color("b98a38")
 	mesh.material_override = material
 	mesh.position.y = 0.22
 	bag.add_child(mesh)
-	var label := Label3D.new()
-	label.text = "◆ Túi tiếp tế"
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.font_size = 28
-	label.pixel_size = 0.005
-	label.position.y = 0.75
-	bag.add_child(label)
+	SVVUIAccess.mark_friend_objective(self,bag,"Túi tiếp tế",1.5)
 	supply_nodes[token] = bag
 	return true
 
@@ -534,7 +531,7 @@ func _turn_in() -> bool:
 		return false
 	phase = "friend"
 	action.hide()
-	prompt.text = "Mira: Cảm ơn bạn! Từ nay chúng ta là bạn nhé. ♥ 2/10"
+	prompt.text = "Mira: Cảm ơn bạn! Từ nay chúng ta là bạn nhé. 2/10 tim"
 	SVVUIAccess.expire_friend_completion(panel)
 	return true
 
@@ -587,7 +584,7 @@ func _quest_tick(delta: float) -> void:
 		prompt.text = "Mira bị hạ gục. Hãy bảo vệ đồng đội!"
 		action.hide()
 		return
-	prompt.text = "Tiếp tế cho Mira — Hạ quái %d/3 · Túi %d/3 · ♥ 1/10" % [Quest.kills(state), Quest.bags(state)]
+	prompt.text = "Tiếp tế cho Mira — Hạ quái %d/3 · Túi %d/3 · 1/10 tim" % [Quest.kills(state), Quest.bags(state)]
 	var nearby := _nearest_bag()
 	if not nearby.is_empty():
 		action.text = "Nhặt túi tiếp tế"

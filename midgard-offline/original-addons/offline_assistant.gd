@@ -8,6 +8,7 @@ var entry: LineEdit
 var friend_list: VBoxContainer
 var detail_card: PanelContainer
 var friend_details: RichTextLabel
+var friend_heart_strip: HBoxContainer
 var friend_portrait: TextureRect
 var portrait_atlas: Texture2D
 var friend_action: Button
