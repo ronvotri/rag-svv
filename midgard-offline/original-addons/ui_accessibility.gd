@@ -5,6 +5,8 @@ var toolbar_layer: CanvasLayer
 var toolbar: GridContainer
 var discord_button: Button
 var gift_button: Button
+var update_button: Button
+var _update_texture: Texture2D
 var _gift_texture: Texture2D
 var _friend_heart_full: Texture2D
 var _friend_heart_empty: Texture2D
@@ -114,6 +116,9 @@ func _process(delta: float) -> void:
 			var options: Variant = world.menus.get("_options")
 			if is_instance_valid(options) and options is Control and options.is_visible_in_tree():
 				clean_cloud_options(options)
+				var updater := get_node_or_null("/root/SVVClientUpdates")
+				if is_instance_valid(updater):
+					updater.call("clean_legacy_options", options)
 			_retire_online_shop(world)
 			_hide_artist_store(world.menus)
 	_sync_fullscreen_control(world)
@@ -131,6 +136,8 @@ func _process(delta: float) -> void:
 		toolbar.hide()
 	if is_instance_valid(gift_button):
 		gift_button.visible = world != null and not world.running and world.menus != null and str(world.menus.mode()) == "class_select"
+	if is_instance_valid(update_button):
+		update_button.visible = native_updater_available() and world != null and not world.running and world.menus != null and str(world.menus.mode()) == "class_select"
 	_layout()
 	# _layout checks the real native controls, not just the class window.
 
@@ -218,6 +225,18 @@ func _install_toolbar() -> void:
 	gift_button.add_theme_font_size_override("font_size", 12)
 	toolbar.add_child(gift_button)
 	gift_button.hide()
+	update_button = Button.new()
+	update_button.name = "SVVClassUpdate"
+	update_button.text = "Cập nhật"
+	update_button.tooltip_text = "Kiểm tra và tải bản game mới"
+	update_button.icon = update_icon()
+	update_button.add_theme_constant_override("icon_max_width", 18)
+	update_button.focus_mode = Control.FOCUS_ALL
+	update_button.pressed.connect(_open_update)
+	SVVAssistant._style_toolbar_button(update_button)
+	update_button.add_theme_font_size_override("font_size", 12)
+	toolbar.add_child(update_button)
+	update_button.hide()
 	toolbar.add_child(discord_button)
 	# The native menu now owns Discord, using the owner's invite link.
 	discord_button.hide()
@@ -446,6 +465,27 @@ func gift_icon() -> Texture2D:
 	img.fill_rect(Rect2i(14,7,4,3),Color("#e46d7a"))
 	_gift_texture = ImageTexture.create_from_image(img)
 	return _gift_texture
+
+func native_updater_available() -> bool:
+	var updater := get_node_or_null("/root/SVVClientUpdates")
+	return is_instance_valid(updater) and bool(updater.call("native_ui_supported"))
+
+func update_icon() -> Texture2D:
+	if is_instance_valid(_update_texture):
+		return _update_texture
+	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	var ink := Color("#4a7669")
+	img.fill_rect(Rect2i(13, 4, 6, 14), ink)
+	for y in range(7):
+		img.fill_rect(Rect2i(7 + y, 16 + y, 18 - 2 * y, 1), ink)
+	img.fill_rect(Rect2i(5, 24, 22, 4), ink)
+	_update_texture = ImageTexture.create_from_image(img)
+	return _update_texture
+
+func _open_update() -> void:
+	if native_updater_available():
+		get_node("/root/SVVClientUpdates").open_menu()
 
 func _open_giftcode() -> void:
 	var gift := get_node_or_null("/root/SVVGiftcode")
@@ -710,11 +750,14 @@ func open_controller_menu() -> bool:
 	controller_menu.confirmed.connect(_close_controller_menu)
 	var holder := VBoxContainer.new()
 	controller_menu.add_child(holder)
-	for action in ["friends", "coop", "save", "events", "giftcode", "options"]:
+	var actions := ["friends", "coop", "save", "events", "giftcode", "options"]
+	if native_updater_available():
+		actions.insert(actions.size() - 1, "update")
+	for action in actions:
 		var button := Button.new()
-		button.text = {"friends": "Bạn bè", "coop": "Co-op cùng Wi-Fi", "save": "Sao lưu / Nạp save", "events": "Điểm đến", "giftcode": "Giftcode · Nhận quà", "options": "Tùy chọn"}[action]
+		button.text = {"friends": "Bạn bè", "coop": "Co-op cùng Wi-Fi", "save": "Sao lưu / Nạp save", "events": "Điểm đến", "giftcode": "Giftcode · Nhận quà", "update": "Cập nhật game", "options": "Tùy chọn"}[action]
 		button.set_meta("svv_controller_action", action)
-		button.custom_minimum_size = Vector2(220, 38)
+		button.custom_minimum_size = Vector2(220, 34 if native_updater_available() else 38)
 		button.disabled = action == "events" and not SVVOfflineEvents._in_town()
 		button.pressed.connect(_controller_action.bind(action))
 		holder.add_child(button)
@@ -723,7 +766,7 @@ func open_controller_menu() -> bool:
 	_controller_menu_active = true
 	get_tree().paused = true
 	var size: Vector2 = get_viewport().get_visible_rect().size
-	controller_menu.popup_centered(Vector2i(mini(340, int(size.x - 20)), mini(310, int(size.y - 48))))
+	controller_menu.popup_centered(Vector2i(mini(340, int(size.x - 20)), mini(340 if native_updater_available() else 310, int(size.y - 48))))
 	return true
 
 func _close_controller_menu() -> void:
@@ -742,6 +785,7 @@ func _controller_action(action: String) -> void:
 		"save": SVVSaveManager.open_button.pressed.emit()
 		"events": SVVOfflineEvents.open_button.pressed.emit()
 		"giftcode": get_node("/root/SVVGiftcode").open_menu()
+		"update": _open_update()
 		"options":
 			var world: World = SVVAssistant._world()
 			if world != null:

@@ -1,4 +1,4 @@
-"""Use exact signed 243016 and Cloud 243017 packages in a disposable Windows install.
+"""Use exact signed 243016 and Cloud 243018 packages in a disposable Windows install.
 
 No physical device or real encrypted save opening is asserted. The existing
 Codex install-over and native migration evidence are recorded separately.
@@ -60,11 +60,11 @@ def main():
             run("--validate",source/"updates-windows.json",source/"windows-game.zip")
             run("--install",source/"updates-windows.json",source/"windows-game.zip")
             pointer=json.loads((installed/"current.json").read_text())
-            assert pointer["id"].startswith(("243016-" if source==old else "243017-"))
+            assert pointer["id"].startswith(("243016-" if source==old else "243018-"))
             assert sha(canary)==before
         previous=json.loads((installed/"previous.json").read_text())
         current=json.loads((installed/"current.json").read_text())
-        assert previous["id"].startswith("243016-") and current["id"].startswith("243017-")
+        assert previous["id"].startswith("243016-") and current["id"].startswith("243018-")
         report={"signed_old_https_downloaded":True,"native_export_downloaded_from_private_draft":True,"candidate_wrapper_built_on_this_runner":True,
                 "signed_install_over_passed":True,"previous_retained":True,"canary_unchanged":True,
                 "old_package_sha256":sha(old/"windows-game.zip"),"new_package_sha256":sha(candidate/"windows-game.zip"),

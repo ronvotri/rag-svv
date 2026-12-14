@@ -97,13 +97,67 @@ func _root() -> String:
 func _directory() -> String:
 	return Android.directory() if platform == "android" else ProjectSettings.globalize_path("user://client-updates")
 
+func native_ui_supported() -> bool:
+	return not OS.has_feature("web") and platform in ["android", "windows"]
+
+# Retire only the publisher updater row inside native Options. Keep unrelated controls.
+func _legacy_caption(raw: String, names: Array) -> bool:
+	return raw.strip_edges() in names or tr(raw).strip_edges() in names
+
+func _legacy_text(node: Node) -> String:
+	if node is RichTextLabel:
+		return node.get_parsed_text()
+	if node is Label or node is Button:
+		return str(node.get("text"))
+	return ""
+
+func clean_legacy_options(scope: Node) -> bool:
+	if not native_ui_supported() or not is_instance_valid(scope):
+		return false
+	var headings := ["Updates", "Actualizaciones", "Cập nhật"]
+	var labels := ["Check for updates", "Check for Updates", "Buscar actualizaciones", "Comprobar actualizaciones", "Kiểm tra cập nhật", "Kiểm tra bản cập nhật"]
+	var messages := ["Bản game này không hỗ trợ cập nhật tự động.", "This game does not support automatic updates.", "This version does not support automatic updates.", "Esta versión no admite actualizaciones automáticas."]
+	var retired := false
+	for node in scope.find_children("*", "Button", true, false):
+		var button := node as Button
+		if button.name == "SVVOptionsUpdate" or not button.is_visible_in_tree() or not _legacy_caption(button.text, labels):
+			continue
+		var card: Control = null
+		var ancestor: Node = button.get_parent()
+		while ancestor != null and ancestor != scope:
+			if ancestor is Control:
+				if ancestor.find_children("*", "BaseButton", true, false).size() != 1 or not ancestor.find_children("*", "Slider", true, false).is_empty():
+					break
+				for child in ancestor.find_children("*", "Control", true, false):
+					var raw := _legacy_text(child).strip_edges()
+					if _legacy_caption(raw, messages) or raw.begins_with("Version ") or raw.begins_with("Phiên bản ") or raw.begins_with("Versión ") or raw.begins_with("Version:"):
+						card = ancestor as Control
+			ancestor = ancestor.get_parent()
+		for connection in button.pressed.get_connections():
+			var callback: Callable = connection["callable"]
+			if button.pressed.is_connected(callback):
+				button.pressed.disconnect(callback)
+		button.disabled = true
+		button.focus_mode = Control.FOCUS_NONE
+		button.hide()
+		if is_instance_valid(card):
+			card.hide()
+		retired = true
+	if retired:
+		for node in scope.find_children("*", "Control", true, false):
+			if node is Label or node is RichTextLabel:
+				var raw := _legacy_text(node)
+				if _legacy_caption(raw, headings) or _legacy_caption(raw, messages):
+					node.hide()
+	return retired
+
 func open_menu() -> void:
-	if platform.is_empty():
+	if not native_ui_supported():
 		return
 	notice_pending = false
 	if not is_instance_valid(dialog):
 		dialog = AcceptDialog.new()
-		dialog.title = "Cập nhật Votri Valley"
+		dialog.title = "Cập nhật Ragnarok QVTD"
 		dialog.get_ok_button().text = "Đóng"
 		add_child(dialog)
 		var col := VBoxContainer.new()
@@ -122,25 +176,32 @@ func open_menu() -> void:
 		action.pressed.connect(_action)
 		col.add_child(action)
 		channel_button = CheckButton.new()
-		channel_button.text = "Nhận bản thử (chưa nghiệm thu)"
+		channel_button.text = "Nhận bản beta (tự nguyện)"
 		channel_button.custom_minimum_size.y = 44
 		channel_button.button_pressed = FileAccess.file_exists(TEST_FLAG)
 		channel_button.toggled.connect(_set_test_channel)
 		col.add_child(channel_button)
+		var downloads := LinkButton.new()
+		downloads.text = "Trang tải bản mới (GitHub)"
+		downloads.custom_minimum_size.y = 30
+		downloads.pressed.connect(func(): OS.shell_open("https://github.com/ronvotri/rag-svv/releases"))
+		col.add_child(downloads)
 		rollback_button = Button.new()
 		rollback_button.text = "Quay về bản PC trước"
 		rollback_button.custom_minimum_size.y = 44
 		rollback_button.pressed.connect(_rollback)
 		col.add_child(rollback_button)
-	_refresh()
 	var screen := get_viewport().get_visible_rect().size
-	dialog.popup_centered(Vector2i(mini(460, int(screen.x - 24)), mini(320, int(screen.y - 24))))
+	dialog.popup_centered(Vector2i(mini(480, int(screen.x - 24)), mini(350, int(screen.y - 24))))
+	_refresh()
+	if state == "idle":
+		check(true)
 	check_button.grab_focus.call_deferred()
 
 func _refresh() -> void:
 	if not is_instance_valid(dialog) or not dialog.visible:
 		return
-	status.text = "Đang dùng: %s\n%s" % [str(config.get("version", "bản cục bộ")), note]
+	status.text = "Đang dùng: %s\nKênh: %s\n%s" % [str(config.get("version", "bản cục bộ")), "Beta" if FileAccess.file_exists(TEST_FLAG) else "Ổn định", note]
 	if state == "downloading":
 		status.text += "\nĐã tải: %d / %d MB" % [request.get_downloaded_bytes() / 1048576, int(release.get("size", 0)) / 1048576]
 	elif state == "patching":
@@ -154,19 +215,27 @@ func _refresh() -> void:
 	rollback_button.disabled = not _safe() or state in ["checking", "downloading", "patching"]
 
 func check(manual: bool = true) -> void:
-	if state in ["checking", "downloading", "patching"] or request == null:
+	if state in ["checking", "downloading", "patching"]:
+		return
+	if request == null:
+		note = "Không thể khởi tạo trình cập nhật. Có thể tải bản mới từ GitHub."
+		_refresh()
 		return
 	var feeds := "test_manifests" if FileAccess.file_exists(TEST_FLAG) else "manifests"
 	var url: Variant = config.get(feeds, {}).get(platform)
 	if not Manifest.https(url):
 		note = "Chưa có địa chỉ phát hành đã duyệt."
+		_refresh()
 		return
 	state = "checking"
 	note = "Đang kiểm tra bản mới…"
 	request.download_file = ""
 	request.body_size_limit = Manifest.MAX_ENVELOPE
 	request.timeout = 30.0
-	if request.request(url) != OK:
+	var fresh_url := str(url)
+	if fresh_url.begins_with("https://github.com/ronvotri/rag-svv/releases/"):
+		fresh_url += ("&" if "?" in fresh_url else "?") + "svv_check=" + str(Time.get_ticks_msec())
+	if request.request(fresh_url, ["Cache-Control: no-cache"]) != OK:
 		state = "idle"
 		note = "Chưa kết nối được. Bạn vẫn chơi bản hiện tại bình thường."
 	if manual:
@@ -176,14 +245,14 @@ func _response(result: int, code: int, _headers: PackedStringArray, bytes: Packe
 	if state == "checking":
 		state = "idle"
 		if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-			note = "Chưa có gói mới hoặc không có mạng. Bản hiện tại vẫn chơi được."
+			note = "Không kết nối được kênh cập nhật (HTTP %s). Thử lại khi có mạng." % str(code)
 			return
 		var found := Manifest.verify(bytes, platform, PUBLIC)
 		if found.is_empty():
 			note = "Không xác minh được bản cập nhật. Giữ nguyên bản đang dùng."
 			return
 		if int(found.sequence) <= int(config.get("sequence", 0)):
-			note = "Bạn đang dùng bản mới nhất đã phát hành."
+			note = "Bạn đang dùng bản mới nhất của kênh %s." % ("beta" if FileAccess.file_exists(TEST_FLAG) else "ổn định")
 			return
 		release = found
 		envelope = bytes

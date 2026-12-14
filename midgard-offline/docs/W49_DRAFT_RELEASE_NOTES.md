@@ -1,6 +1,6 @@
 # Ragnarok: Quái Vật Trỗi Dậy — W49 (bản thử riêng)
 
-0.3.6.1-vv49.7 · 243017
+0.3.6.1-vv49.8 · 243018
 
 - Hotfix: điều khiển cảm ứng không bị ẩn chỉ vì có tay cầm idle; thao tác chạm phục hồi điều khiển, phóng lớn khung xem trước và mở rộng vùng danh sách Tủ ngoại hình. Native boot dùng ảnh chờ Votri Valley đã có trong repo. Các sửa đổi cần qua QA runtime và thiết bị thật.
 
@@ -18,3 +18,6 @@ Beta5: bổ sung Việt hóa Đền Aruna, bàn thờ và nearQ theo ảnh; bỏ
 
 
 243017 private candidate: retain town touch/Lydia/NPC friendship interaction fixes from 082f8ed; verify signed native update over exact 243016 baseline, Web loopback cache and existing runtime gates. No publish-test job, no stable feed change, no public Web deployment. Physical Android, Wi-Fi, and live save acceptance remain pending.
+
+
+243018 private candidate: canonical update dialog at character selection, town menu and controller menu; retire obsolete publisher update row and explicitly display stable/beta channel. Refresh mutable GitHub feed redirects on manual check. No stable/public Web change. Require runtime and device acceptance.

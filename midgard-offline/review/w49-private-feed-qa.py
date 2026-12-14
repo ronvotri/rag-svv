@@ -86,7 +86,7 @@ def main():
                 (serve/asset).symlink_to(folder/asset)
                 manifest=serve/f"updates-{platform}.json"
                 release.sign(argparse.Namespace(key=signer,package=folder/asset,output=manifest,platform=platform,
-                    sequence=243017,version="0.3.6.1-vv49.7",url=url+"/"+asset))
+                    sequence=243018,version="0.3.6.1-vv49.8",url=url+"/"+asset))
                 config[platform]=url+"/"+manifest.name
             signer.unlink()
             (project/"qa-feed.json").write_text(json.dumps(config),encoding="utf-8")

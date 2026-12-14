@@ -123,6 +123,65 @@ func _check_gift_button_visible(button: Button) -> bool:
 	_check(ready, "class_giftcode_visible")
 	return ready
 
+func _check_native_updater_access() -> void:
+	# Linux QA simulates only the native UI platform; no install or public request.
+	var updater = get_node("/root/SVVClientUpdates")
+	var previous_platform: String = updater.platform
+	var previous_request: HTTPRequest = updater.request
+	var previous_config: Dictionary = updater.config
+	var previous_note: String = updater.note
+	updater.platform = "android"
+	updater.request = null
+	updater.config = {"version": "qa", "sequence": 243017}
+	var page := VBoxContainer.new()
+	add_child(page)
+	var heading := Label.new()
+	heading.text = "Updates"
+	page.add_child(heading)
+	var card := VBoxContainer.new()
+	page.add_child(card)
+	var old_note := Label.new()
+	old_note.text = "Bản game này không hỗ trợ cập nhật tự động."
+	card.add_child(old_note)
+	var old_button := Button.new()
+	old_button.text = "Check for updates"
+	card.add_child(old_button)
+	var invoked := [false]
+	old_button.pressed.connect(func(): invoked[0] = true)
+	var slider := HSlider.new()
+	page.add_child(slider)
+	_check(updater.clean_legacy_options(page), "legacy_update_row_recognized")
+	old_button.pressed.emit()
+	_check(not heading.visible and not card.visible and old_button.disabled and not invoked[0] and slider.visible, "legacy_updater_retired_without_hiding_slider")
+	page.queue_free()
+	await _wait(0.4)
+	var entry: Button = SVVUIAccess.update_button
+	_check(is_instance_valid(entry) and entry.is_visible_in_tree(), "native_class_update_button_visible")
+	if is_instance_valid(entry) and entry.is_visible_in_tree():
+		pad.call("_go_to", entry)
+		await _press(JOY_BUTTON_A)
+		_check(is_instance_valid(updater.dialog) and updater.dialog.visible and updater.status.text.contains("Kênh:"), "native_class_update_opens_canonical_dialog")
+		if is_instance_valid(updater.dialog):
+			updater.dialog.hide()
+	await _wait()
+	world.menus.show_options("game")
+	await _wait(0.4)
+	var options: Control = world.menus.get("_options")
+	var option_entry: Button = options.find_child("SVVOptionsUpdate", true, false) as Button if is_instance_valid(options) else null
+	_check(is_instance_valid(option_entry) and option_entry.is_visible_in_tree(), "native_game_options_update_visible")
+	if is_instance_valid(option_entry) and option_entry.is_visible_in_tree():
+		option_entry.pressed.emit()
+		await _wait()
+		_check(is_instance_valid(updater.dialog) and updater.dialog.visible, "native_options_update_opens_canonical_dialog")
+		if is_instance_valid(updater.dialog):
+			updater.dialog.hide()
+	await _press(JOY_BUTTON_B)
+	updater.platform = previous_platform
+	updater.request = previous_request
+	updater.config = previous_config
+	updater.note = previous_note
+	await _wait()
+
 func _ready() -> void:
 	_run.call_deferred()
 
@@ -185,6 +244,7 @@ func _run() -> void:
 		_check(is_instance_valid(gift.dialog) and gift.dialog.visible,"controller_A_opens_giftcode_at_class_select")
 		await _press(JOY_BUTTON_B)
 		_check(not gift.dialog.visible,"controller_B_closes_giftcode")
+	await _check_native_updater_access()
 	# Native resize rebuilds this widget; compare modal behavior against the
 	# current instance after viewport tests, rather than the pre-resize widget.
 	chooser = world.menus._class_win
@@ -266,6 +326,9 @@ func _run() -> void:
 	_check_no_town_friends("town_initial")
 	_check(not world.town._hud_chan.is_visible_in_tree(), "offline_town_channel_hud_removed")
 	_check(SVVAssistant.open_button.is_visible_in_tree() and not SVVUIAccess.discord_button.is_visible_in_tree(), "town_top_row_friends_and_no_duplicate_discord")
+	var town_updater = get_node("/root/SVVClientUpdates")
+	var town_platform: String = town_updater.platform
+	town_updater.platform = "android"
 	world.menus.show_town_menu()
 	await _wait()
 	var menu_copy: String = ""
@@ -274,6 +337,8 @@ func _run() -> void:
 			menu_copy += tr(str(node.text)) + "\n"
 	_check(not menu_copy.contains("Các kênh") and not menu_copy.contains("Báo lỗi") and not menu_copy.contains("Canales") and not menu_copy.contains("Reportar un problema"), "removed_town_menu_rows_absent")
 	_check(menu_copy.contains("Discord") and menu_copy.contains("Cộng đồng Votri Valley"), "native_menu_retains_owner_discord")
+	_check(menu_copy.contains("Cập nhật game"), "native_town_menu_update_visible")
+	town_updater.platform = town_platform
 	_check(not SVVSocialCleanup.is_donation_text(menu_copy), "town_menu_no_monetary_support")
 	var fixture := Button.new()
 	fixture.text = "Ủng hộ qua Ko-fi"

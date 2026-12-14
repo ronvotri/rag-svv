@@ -19,7 +19,14 @@ def apply(project: Path):
     source = menus.read_text(encoding="utf-8")
     old_hook = '\tif not OS.has_feature("web"):\n\t\tpage.add_child(_ro_button("Cập nhật game", SVVClientUpdates.open_menu))\n'
     source = source.replace(old_hook, "")
-    hook = '\tif not OS.has_feature("web"):\n\t\tpage.add_child(_ro_button("Cập nhật game", func(): get_node("/root/SVVClientUpdates").open_menu()))\n'
+    previous_hook = '\tif not OS.has_feature("web"):\n\t\tpage.add_child(_ro_button("Cập nhật game", func(): get_node("/root/SVVClientUpdates").open_menu()))\n'
+    source = source.replace(previous_hook, "")
+    hook = ('\tvar svv_updates = get_node("/root/SVVClientUpdates")\n'
+            '\tif svv_updates.native_ui_supported():\n'
+            '\t\tvar svv_update_entry = _ro_button("Cập nhật game", func(): svv_updates.open_menu())\n'
+            '\t\tsvv_update_entry.name = "SVVOptionsUpdate"\n'
+            '\t\tpage.add_child(svv_update_entry)\n'
+            '\t\tsvv_updates.clean_legacy_options.call_deferred(page)\n')
     if hook not in source:
         header = re.search(r'(?m)^func _options_game\(page: VBoxContainer\)[^\n]*\n', source)
         if header is None:

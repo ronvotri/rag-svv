@@ -17,7 +17,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "ronvotri/rag-svv"
-BRANCH = "candidate/w49-243017-private"
+BRANCH = "candidate/w49-243018-updater-ui"
 FINAL_ASSETS = (
     "VotriValley-PC.zip", "windows-game.zip", "updates-windows.json", "WINDOWS_NATIVE_BUILD.json",
     "VotriValley-Android.apk", "updates-android.json", "ANDROID_UPDATE_IDENTITY.json", "NATIVE_BUILD.json",
@@ -40,9 +40,9 @@ def context():
     if os.environ.get("GITHUB_REPOSITORY") != REPO or os.environ.get("GITHUB_REF_NAME") != BRANCH or not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("W49 candidate must run on the explicit private candidate branch")
     cfg = json.loads((ROOT / "config/client-updates.json").read_text())
-    if cfg["sequence"] != 243017 or cfg["version"] != "0.3.6.1-vv49.7":
+    if cfg["sequence"] != 243018 or cfg["version"] != "0.3.6.1-vv49.8":
         raise ValueError("Recheck W49 candidate version before using this draft workflow")
-    return sha, "w49-private-243017-" + sha[:12], "native-client-243017"
+    return sha, "w49-private-243018-" + sha[:12], "native-client-243018"
 
 
 def releases():
@@ -89,7 +89,7 @@ def ensure():
         # The CLI's immediate release-list lookup can be briefly stale after
         # creation. Use the authoritative create response and exact release ID.
         payload = {"tag_name":stage,"target_commitish":sha,"draft":True,"prerelease":True,
-                   "make_latest":"false","name":"PRIVATE QA - W49 243017 - DO NOT PUBLISH "+sha[:12],
+                   "make_latest":"false","name":"PRIVATE QA - W49 243018 - DO NOT PUBLISH "+sha[:12],
                    "body":"Unverified staging draft for authenticated build transfer. Do not publish. No stable feed or public Web deployment."}
         created = subprocess.run(["gh","api","--method","POST",f"repos/{REPO}/releases","--input","-"],
             input=json.dumps(payload),text=True, encoding="utf-8",capture_output=True,check=True)
@@ -207,7 +207,7 @@ def finalize(folder):
         raise ValueError("Unexpected final draft assets")
     body = (ROOT / "docs/W49_DRAFT_RELEASE_NOTES.md").read_text(encoding="utf-8")
     body += "\n\nExact source: " + sha + "\nActions run: " + os.environ.get("GITHUB_RUN_ID","") + "\nDo not publish until owner acceptance. Existing stable feed remains unchanged."
-    data = json.dumps({"tag_name":final,"target_commitish":sha,"name":"Ragnarok QVTD 0.3.6.1-vv49.7 - PRIVATE REVIEW","body":body,"draft":True,"prerelease":True,"make_latest":"false"})
+    data = json.dumps({"tag_name":final,"target_commitish":sha,"name":"Ragnarok QVTD 0.3.6.1-vv49.8 - PRIVATE REVIEW","body":body,"draft":True,"prerelease":True,"make_latest":"false"})
     result = subprocess.run(["gh","api","--method","PATCH",f"repos/{REPO}/releases/{row['id']}","--input","-"],input=data,text=True, encoding="utf-8",capture_output=True,check=True)
     updated = json.loads(result.stdout)
     assert_draft(updated,sha)

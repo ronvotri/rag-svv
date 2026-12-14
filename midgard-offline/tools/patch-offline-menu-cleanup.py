@@ -121,6 +121,16 @@ def apply(project: Path):
                 '\topts.append([get_node("/root/SVVUIAccess").gift_icon(), "Giftcode", "Nhập mã quà tặng cộng đồng miễn phí", func():\n'
                 '\t\tget_node("/root/SVVGiftcode").open_menu()])\n')
         source = source.replace(anchor, gift + anchor, 1)
+    update_marker = '# SVV native update entry'
+    if update_marker not in source:
+        anchor = '\topts.append([_discord_icon(), tr("Discord"), '
+        if source.count(anchor) != 1:
+            raise ValueError("Native update menu anchor changed")
+        update = ('\t' + update_marker + '\n'
+                  '\tif get_node("/root/SVVUIAccess").native_updater_available():\n'
+                  '\t\topts.append([get_node("/root/SVVUIAccess").update_icon(), "Cập nhật game", "Kiểm tra và tải bản mới", func():\n'
+                  '\t\t\tget_node("/root/SVVClientUpdates").open_menu()])\n')
+        source = source.replace(anchor, update + anchor, 1)
     cloud_hook = '\tget_node("/root/SVVUIAccess").clean_cloud_options.call_deferred(page) # SVV offline cloud UI\n'
     if cloud_hook not in source:
         header = re.search(r'(?m)^func _options_game\(page: VBoxContainer\)[^\n]*\n', source)
