@@ -512,6 +512,34 @@ def web_fetch(args):
     pages.verify_public_manifest(args.output / "public", manifest)
 
 
+def web_live(args):
+    """Boot the public site in Chromium, then restart it with the network off."""
+    import importlib.util
+    from playwright.sync_api import sync_playwright
+    spec = importlib.util.spec_from_file_location(
+        "liveqa", args.source / "midgard-offline/review/run-live-web-qa.py")
+    qa = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(qa)
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        context = browser.new_context(viewport={"width": 1280, "height": 720}, service_workers="allow")
+        # A headless temporary profile gets less storage than the game needs
+        # (about 1 GB). Give this test origin 2 GB, like the pre-deploy QA.
+        anchor = context.new_page()
+        session = context.new_cdp_session(anchor)
+        default = session.send("Storage.getUsageAndQuota", {"origin": qa.ORIGIN})["quota"]
+        session.send("Storage.overrideQuotaForOrigin", {"origin": qa.ORIGIN, "quotaSize": qa.CANDIDATE_QA_QUOTA})
+        page = qa.browser_boot(context, "/", args.sha, {})
+        qa.wait_offline_marker(page, args.sha, timeout=180)
+        page.close()
+        context.set_offline(True)
+        qa.browser_boot(context, "/", args.sha, {}).close()
+        context.close()
+        browser.close()
+    note(f"Web thật khởi động và mở lại khi ngắt mạng trên Chromium: PASS ({args.sha[:12]}; "
+         f"hạn mức lưu trữ test 2 GB, mặc định của máy CI {default // 1048576} MB)")
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     sub = cli.add_subparsers(dest="command", required=True)
@@ -538,6 +566,7 @@ def main():
     command("upgrade-test", upgrade_test, source, ("--new-dir", {"type": Path}),
             ("--channel", {"choices": ["beta", "stable"], "default": "beta"}))
     command("web-fetch", web_fetch, source, commit, release, ("--output", {"type": Path, "required": True}))
+    command("web-live", web_live, source, commit)
     args = cli.parse_args()
     try:
         args.function(args)

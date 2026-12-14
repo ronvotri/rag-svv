@@ -1,0 +1,31 @@
+name: Ragnarok QVTD - check the live Web
+# Chỉ đọc: không build, không deploy.
+on:
+  push:
+    branches: [release/ragnarok-web]
+    paths: ['.github/workflows/web-live-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: _release, persist-credentials: false}
+      - name: Read the live version
+        id: live
+        run: |
+          echo "sha=$(curl -fsS https://rag-svv-web.pages.dev/asset-map.json | python3 -c 'import json,sys;print(json.load(sys.stdin)["version"])')" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with: {ref: '${{ steps.live.outputs.sha }}', path: _source, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Boot online and offline in Chromium
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          python _release/.github/release-tool/release.py web-live --source _source --sha "${{ steps.live.outputs.sha }}"
