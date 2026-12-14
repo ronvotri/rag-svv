@@ -4,6 +4,10 @@ Repo có ba hướng riêng biệt: Switch (Unity mod tooling), web research, v�
 
 ## Midgard offline
 
+### Phát hành ("Build all + public") — từ 2026-12-14
+
+- Đọc `.github/RELEASE.md` trên `release/ragnarok-web` và làm theo; không dùng workflow phát hành cũ. Stable đang là 243018 (nguồn 7aad827, nhánh `candidate/w49-243018-updater-ui`), bản sau phải tăng sequence. Stable chỉ khi chủ dự án nói rõ.
+
 ### Bàn giao Codex — ưu tiên hiện hành từ 2026-12-01
 
 - W48-05: QA #6 PASS trên 9af0ed0 (nút shop native thật ẩn và không hiện lại); chuẩn bị phát hành 243010 / 0.2.13-vv48.2. Kiểm tra deploy và signed packages trước khi báo hoàn tất.
