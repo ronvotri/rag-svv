@@ -12,7 +12,7 @@ import delta_index
 
 REPO = "ronvotri/rag-svv"
 OLD = 243016
-NEW = 243017
+NEW = 243018
 OLD_COMMIT = "040c2ba0c411571d14de5186035a365b150b8c7c"
 
 
