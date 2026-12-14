@@ -84,15 +84,17 @@ jobs:
                   (folder/name).write_bytes(new)
               for platform, (_, _, new_hash, _) in expected.items():
                   name = "updates-" + platform + ".json"
-                  if digest(get(root+"download/test-channel/"+name)) != new_hash:
+                  current_asset = next(a for a in api("releases/tags/test-channel")["assets"] if a["name"] == name)
+                  assert current_asset["digest"] in {"sha256:"+expected[platform][3], "sha256:"+new_hash}
+                  if current_asset["digest"] != "sha256:"+new_hash:
                       subprocess.run(["gh","release","upload","test-channel",str(folder/name),"--repo",repo,"--clobber"],check=True)
               for platform, (_, _, new_hash, old_hash) in expected.items():
                   name = "updates-" + platform + ".json"
-                  for attempt in range(10):
+                  for attempt in range(40):
                       raw = get(root+"download/test-channel/"+name)
                       if digest(raw) == new_hash: break
                       time.sleep(3)
-                  assert digest(raw) == new_hash
+                  assert digest(raw) == new_hash, (platform, "canonical feed returned", digest(raw))
                   verify(raw,platform,243017,beta)
                   raw = get(root+"latest/download/"+name)
                   assert digest(raw) == old_hash
