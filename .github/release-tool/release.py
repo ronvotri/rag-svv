@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -534,7 +535,14 @@ def main():
             ("--channel", {"choices": ["beta", "stable"], "default": "beta"}))
     command("web-fetch", web_fetch, source, commit, release, ("--output", {"type": Path, "required": True}))
     args = cli.parse_args()
-    args.function(args)
+    try:
+        args.function(args)
+    except BaseException as error:
+        # Job logs need a login; annotations do not. Never include secrets here.
+        where = traceback.extract_tb(error.__traceback__)[-1]
+        text = f"{args.command}: {type(error).__name__}: {str(error)[:600]} (dòng {where.lineno})"
+        print("::error title=release::" + text.replace("%", "%25").replace("\n", "%0A"), flush=True)
+        raise
 
 
 if __name__ == "__main__":

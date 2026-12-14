@@ -3,5 +3,6 @@
   "source": "7aad827e7adb5b57ceb73608d6ee88e9d3dcf266",
   "draft_release_id": 481128365,
   "channel": "beta",
-  "web": true
+  "web": true,
+  "attempt": 2
 }
