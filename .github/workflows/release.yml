@@ -33,9 +33,7 @@ on:
 
 permissions:
   contents: read
-concurrency:
-  group: qvtd-release
-  cancel-in-progress: false
+# Chỉ bước public/deploy xếp hàng: build đang chạy không chặn việc quảng bá stable.
 env:
   PYTHONUTF8: '1'
   TOOL: _release/.github/release-tool/release.py
@@ -274,6 +272,7 @@ jobs:
 
   publish:
     needs: [plan, android, windows]
+    concurrency: {group: qvtd-publish, cancel-in-progress: false}
     # Web is deliberately not listed: a Web failure never blocks the installers.
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.mode != 'build-only' &&
@@ -324,6 +323,7 @@ jobs:
 
   deploy-web:
     needs: [plan, web, publish]
+    concurrency: {group: qvtd-web-production, cancel-in-progress: false}
     # Needs a Web package that passed QA; never deploys if publishing failed.
     if: >-
       !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.web == 'true' &&
