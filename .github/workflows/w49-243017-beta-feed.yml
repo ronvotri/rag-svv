@@ -1,0 +1,103 @@
+name: W49 enable signed 243017 opt-in beta feed
+on:
+  push:
+    branches: [release-prep/w49-243017-beta-feed]
+    paths: ['.github/workflows/w49-243017-beta-feed.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: w49-opt-in-beta-feed
+  cancel-in-progress: false
+jobs:
+  feed:
+    if: github.repository == 'ronvotri/rag-svv' && github.ref_name == 'release-prep/w49-243017-beta-feed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 333e62084845ae04d95e20eb5dc4f981a36184c5
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install cryptography
+      - name: Advance only the opt-in test-channel to the published signed beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import base64, hashlib, json, os, subprocess, tempfile, time, urllib.request
+          from pathlib import Path
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.hazmat.primitives.asymmetric import padding
+          repo = "ronvotri/rag-svv"
+          root = "https://github.com/" + repo + "/releases/"
+          key = serialization.load_pem_public_key(Path("midgard-offline/config/client-update-public.pem").read_bytes())
+          expected = {
+              "android": ("VotriValley-Android.apk", "com.votrivalley.midgardsvvoffline", "59d5d8bf04cf748ebe937e2cdb43995fbc981a33c7788db4f7d4b4b36a98ed93", "32974008bf125b0bec769ede9dd25ee333faf34a569580c7fa3ad16e96bb76e1"),
+              "windows": ("windows-game.zip", "Game.exe", "7fe0139daee268bebc5aacefea25bbde0c7dbb270d4d8c5e16e87c8adb48449c", "648ca821a4d34f16bb522eec03ea66b39affb52609b02b74597b6aca4809be72"),
+          }
+          def api(path):
+              return json.loads(subprocess.check_output(["gh","api",f"repos/{repo}/{path}"],text=True))
+          def get(url):
+              for i in range(5):
+                  try:
+                      with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":"Ragnarok-QVTD-beta-feed-QA","Cache-Control":"no-cache"}),timeout=25) as r:
+                          assert r.status == 200 and r.geturl().startswith("https://")
+                          raw = r.read(65537)
+                          assert len(raw) <= 65536
+                          return raw
+                  except (OSError, AssertionError):
+                      if i == 4: raise
+                      time.sleep(2**i)
+          def digest(raw): return hashlib.sha256(raw).hexdigest()
+          def verify(raw, platform, sequence, release):
+              env = json.loads(raw)
+              payload = base64.b64decode(env["payload"], validate=True)
+              key.verify(base64.b64decode(env["signature"], validate=True), payload, padding.PKCS1v15(), hashes.SHA256())
+              data = json.loads(payload)
+              package, entry, _, _ = expected[platform]
+              asset = next(a for a in release["assets"] if a["name"] == package)
+              assert data["schema"] == 1 and data["app"] == "votri.rag-svv" and data["channel"] == "stable"
+              assert data["sequence"] == sequence and data["platform"] == platform and data["entry"] == entry
+              assert data["url"] == root + f"download/native-client-{sequence}/" + package
+              assert data["size"] == asset["size"] and "sha256:" + data["sha256"] == asset["digest"]
+          beta = api("releases/tags/native-client-243017")
+          stable = api("releases/latest")
+          feed = api("releases/tags/test-channel")
+          assert beta["id"] == 480675447 and beta["target_commitish"] == "333e62084845ae04d95e20eb5dc4f981a36184c5" and not beta["draft"] and beta["prerelease"]
+          assert stable["tag_name"] == "native-client-243016" and not stable["draft"] and not stable["prerelease"]
+          assert feed["tag_name"] == "test-channel" and not feed["draft"] and feed["prerelease"]
+          assert {a["name"] for a in feed["assets"]} == {"updates-android.json","updates-windows.json"}
+          with tempfile.TemporaryDirectory() as td:
+              folder = Path(td)
+              for platform, (_, _, new_hash, old_hash) in expected.items():
+                  name = "updates-" + platform + ".json"
+                  new = get(root + "download/native-client-243017/" + name)
+                  old = get(root + "latest/download/" + name)
+                  current = get(root + "download/test-channel/" + name)
+                  assert digest(new) == new_hash and digest(old) == old_hash and digest(current) in {old_hash,new_hash}
+                  verify(new,platform,243017,beta)
+                  verify(old,platform,243016,stable)
+                  (folder/name).write_bytes(new)
+              for platform, (_, _, new_hash, _) in expected.items():
+                  name = "updates-" + platform + ".json"
+                  if digest(get(root+"download/test-channel/"+name)) != new_hash:
+                      subprocess.run(["gh","release","upload","test-channel",str(folder/name),"--repo",repo,"--clobber"],check=True)
+              for platform, (_, _, new_hash, old_hash) in expected.items():
+                  name = "updates-" + platform + ".json"
+                  for attempt in range(10):
+                      raw = get(root+"download/test-channel/"+name)
+                      if digest(raw) == new_hash: break
+                      time.sleep(3)
+                  assert digest(raw) == new_hash
+                  verify(raw,platform,243017,beta)
+                  raw = get(root+"latest/download/"+name)
+                  assert digest(raw) == old_hash
+                  verify(raw,platform,243016,stable)
+                  print("PASS",platform,"opt-in beta 243017; stable 243016 unchanged",flush=True)
+              assert api("releases/latest")["tag_name"] == "native-client-243016"
+              assert api("releases/tags/test-channel")["prerelease"]
+          PY
