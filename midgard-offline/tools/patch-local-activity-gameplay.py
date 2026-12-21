@@ -59,6 +59,9 @@ def apply(project: Path):
     source = raid.read_text(encoding="utf-8")
     marker = ' and not SVVCoopActivities.is_current("world_boss")'
     anchor = '\tgentle = world.gentle_map() and not world.endless and world.tower == null'
+    if source.count(anchor + '\n') == 2:
+        for method in ("_spawn_boss", "net_promote"):
+            source = function(source, method, lambda body: exact(body, anchor + '\n', anchor + marker + '\n'))
     if anchor + marker not in source:
         source = exact(source, anchor + '\n', anchor + marker + '\n')
     raid.write_text(source, encoding="utf-8", newline="\n")

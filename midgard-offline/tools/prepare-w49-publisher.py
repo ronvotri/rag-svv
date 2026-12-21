@@ -1,4 +1,4 @@
-"""Reconstruct the reviewed 0.3.6.1 PCK from pinned publisher inputs."""
+"""Reconstruct the reviewed 0.3.7.6 PCK from pinned publisher inputs."""
 import argparse
 import importlib.util
 import json
@@ -8,9 +8,9 @@ import sys
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.3.6.1"
+VERSION = "0.3.7.6"
 # The publisher removes superseded patches from main.
-SOURCE = "https://raw.githubusercontent.com/Gon-Analista/midgard-survivors-updates/e88f1357f5c68a328fb347ab31f59744d8e763ee/"
+SOURCE = "https://raw.githubusercontent.com/Gon-Analista/midgard-survivors-updates/b845ff3674c4eac522311648ac54be375d18d124/"
 PUBLIC_BASE = {
     "project_base_version": "0.3.2",
     "archive_size": 805123954,
@@ -19,14 +19,14 @@ PUBLIC_BASE = {
     "pck_sha256": "25dc2642014385eb06d114097b6a2af74a9bd7d73e976de5572cd07c9b05fa8c",
 }
 PIN = {
-    "size": 937061257,
-    "sha256": "4739b72f66eb2e2cd995281711e8c9fa14759b7c8f0a61016c160e9de69a9870",
+    "size": 1053320505,
+    "sha256": "52c296ee10b2861f0ef92f060b048926d8c5d3a93df03e52fe97c34780e829db",
 }
 PATCHES = (
     ("0.3.1", 197161468, "3e019e24e0e6f36874873914621f07038b03675dbcd991a5a16ccfb7eecd844b",
      "88888b8fb515bd0557726645534957d607ea3d0a0a1f058796293c50b91f1105"),
-    (VERSION, 22953580, "700a447f9ee97bbe764d649dab28bdba76e844256c9483b2f18de30f337694e1",
-     "2600ca3fe56e69cc278c537f25e0d24b8cfc49cd4a575304ca687925cfad4066"),
+    (VERSION, 148894716, "78ea96cacb9bbc265ba9dc6981c4805dd7f4bada8fe83760884f424c241197fa",
+     "2e67d709f8a40bd46a9c57321a53ecaf43f06af608e8166a561e598b5c15e1cd"),
 )
 
 
@@ -43,7 +43,7 @@ def download_bridge(spec, output, pack):
         try:
             total = 0
             with partial.open("wb") as dest:
-                for number in range(3):
+                for number in range(spec["parts"]):
                     request = urllib.request.Request(f"{spec['url']}.{number:03d}", headers={"User-Agent": "MidgardSVV-build"})
                     with urllib.request.urlopen(request, timeout=120) as source:
                         while data := source.read(1024 * 1024):
@@ -98,10 +98,10 @@ def reconstruct(godot, gdre, work, base=None, encrypted_dir=None, *, public_base
     inputs = [base]
     for version, size, digest, decoded_digest in PATCHES:
         name = f"patch_{version}.bin"
-        spec = {"size": size, "sha256": digest, "url": SOURCE + "patches/" + name}
+        spec = {"parts": 3 if version == "0.3.1" else 2, "size": size, "sha256": digest, "url": SOURCE + "patches/" + name}
         if encrypted_dir:
             encrypted = Path(encrypted_dir) / name
-        elif version == "0.3.1":
+        elif spec["parts"] > 1:
             encrypted = download_bridge(spec, work / name, pack)
         else:
             encrypted = pack.download_patch(spec, work / name)
@@ -112,7 +112,7 @@ def reconstruct(godot, gdre, work, base=None, encrypted_dir=None, *, public_base
         if info["sha256"] != decoded_digest or info["godot_version"] != base_pin["godot_version"]:
             raise ValueError(f"Decoded publisher patch {version} differs from reviewed bytes")
         inputs.append(decoded)
-    output = pack.merge_packs(inputs, work / "MidgardSurvivors-0.3.6.1-candidate.pck",
+    output = pack.merge_packs(inputs, work / "MidgardSurvivors-0.3.7.6-candidate.pck",
                               project_settings=project_settings)
     pack.verify_patch(output, PIN)
     return output

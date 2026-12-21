@@ -89,7 +89,7 @@ def run(args, timeout=900):
 
 
 def candidate_pin(version):
-    reviewed = (load("prepare-w49-publisher").PIN if version == "0.3.6.1" else
+    reviewed = (load("prepare-w49-publisher").PIN if version == "0.3.7.6" else
                 json.loads((ROOT / "review/upstream-0.2.13-update.json").read_text(encoding="utf-8"))["observed_merged_pck"])
     return {"pck_size": reviewed["size"], "pck_sha256": reviewed["sha256"]}
 
@@ -139,7 +139,7 @@ def build(args):
             print("LOCAL_MVP_PREPARE_STEP native_activities", flush=True)
             load("patch-offline-native-activities").apply(project)
             patcher = load("patch-native-destination-review")
-            if publisher_version == "0.3.6.1":
+            if publisher_version == "0.3.7.6":
                 contract = patcher.verify_modern(project)
             else:
                 patch_file(project / "scripts/ui/menus.gd", patcher.inject)
@@ -168,7 +168,7 @@ def build(args):
             enemy_script.write_text(load("patch-offline-native-activities").instrument_training_damage_review(
                 enemy_script.read_text(encoding="utf-8")), encoding="utf-8")
             review_names = ("native-destinations-qa", "native-activity-gameplay-qa", "class-navigation-qa", "controller-ui-qa")
-            if publisher_version == "0.3.6.1":
+            if publisher_version == "0.3.7.6":
                 review_names += ("w49-mobile-layout-qa",)
             for name in review_names:
                 scene_name = name.replace("-", "_")
@@ -309,7 +309,7 @@ def build(args):
             (ROOT / "work/controller-ui-report.json").write_text(json.dumps({"passed": passed, "returncode": result.returncode, "markers": markers}, indent=2), encoding="utf-8")
             if not passed:
                 raise ValueError("Candidate controller/modal/toolbar acceptance failed; refusing export")
-            if publisher_version == "0.3.6.1":
+            if publisher_version == "0.3.7.6":
                 mobile_env = dict(os.environ)
                 for variable in ("APPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
                     directory = work / "w49-mobile-profile" / variable.lower()
@@ -509,7 +509,7 @@ def main():
     parser.add_argument("--town-visual-output", type=lambda p: Path(p).expanduser().resolve(), help="Optional isolated renderer screenshot review (Linux/Xvfb)")
     parser.add_argument("--auto-tools", action="store_true", help="Download verified build tools/fonts only on Linux/WSL")
     parser.add_argument("--upstream-candidate", action="store_true", help="Use the independently verified merged 0.2.13 PCK and native destinations; never apply a second patch")
-    parser.add_argument("--publisher-version", choices=["0.2.13", "0.3.6.1"], default="0.2.13")
+    parser.add_argument("--publisher-version", choices=["0.2.13", "0.3.7.6"], default="0.2.13")
     scope=parser.add_mutually_exclusive_group()
     scope.add_argument("--wave46-playtest", action="store_true", help="Isolated friendship candidate")
     scope.add_argument("--wave46-release", action="store_true", help="Same-namespace Web release; requires real legacy save acceptance")

@@ -45,7 +45,7 @@ def build(target, publisher_version):
     work.mkdir(parents=True, exist_ok=False)
     tools = json.loads((ROOT / 'config/cloud-tools.json').read_text())
     cached = os.environ.get('SVV_PINNED_PCK')
-    if publisher_version == '0.3.6.1':
+    if publisher_version == '0.3.7.6':
         publisher = load('prepare-w49-publisher')
         pck = Path(cached).resolve(strict=True) if cached else publisher.reconstruct(args.godot, args.gdre, work / 'publisher')
         metadata = {'version':publisher.VERSION, 'source':'official hash-pinned W49 input'}
@@ -118,6 +118,6 @@ def build(target, publisher_version):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--target', choices=['windows', 'android'], required=True)
-    parser.add_argument("--publisher-version", choices=["0.2.13", "0.3.6.1"], default="0.2.13")
+    parser.add_argument("--publisher-version", choices=["0.2.13", "0.3.7.6"], default="0.2.13")
     args = parser.parse_args()
     build(args.target, args.publisher_version)

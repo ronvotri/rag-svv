@@ -45,7 +45,10 @@ func _ready() -> void:
 	delta = Delta.new()
 	add_child(delta)
 	# No repeated polling or error popup when offline/no approved release exists.
-	get_tree().create_timer(12.0, true).timeout.connect(func(): check(false))
+	get_tree().create_timer(12.0, true).timeout.connect(func():
+		if state == "idle":
+			check(false)
+	)
 
 func _safe() -> bool:
 	var w := _world()
@@ -300,14 +303,18 @@ func _action() -> void:
 		if folder.is_empty() or DirAccess.make_dir_recursive_absolute(folder) != OK:
 			note = "Chưa tạo được thư mục tải cập nhật."
 			return
-		var directory := DirAccess.open(folder)
-		if directory == null or directory.get_space_left() < int(release.size) + 67108864:
-			note = "Chưa đủ dung lượng để tải bản cập nhật. Bản cũ được giữ nguyên."
-			return
 		downloaded = folder.path_join(str(release.sha256) + (".apk" if platform == "android" else ".zip"))
 		if _valid_download():
 			state = "downloaded"
 			_refresh()
+			return
+		var directory := DirAccess.open(folder)
+		var part := FileAccess.open(downloaded + ".part", FileAccess.READ) if FileAccess.file_exists(downloaded + ".part") else null
+		var saved := mini(part.get_length(), int(release.size)) if part != null else 0
+		if part != null:
+			part.close()
+		if directory == null or directory.get_space_left() < int(release.size) - saved + 67108864:
+			note = "Chưa đủ dung lượng để tải bản cập nhật. Bản cũ được giữ nguyên."
 			return
 		_patch_then_download()
 	elif state == "downloaded" and _valid_download():
@@ -340,6 +347,9 @@ func _patch_then_download() -> void:
 		note = "Đã tải và xác minh. Về thị trấn, rời phòng co-op trước khi cài."
 		_refresh()
 		return
+	if state == "available":
+		_refresh()
+		return
 	request.download_file = downloaded
 	request.body_size_limit = int(release.size)
 	request.timeout = 1800.0
@@ -359,10 +369,17 @@ func _patch() -> bool:
 		return false
 	var old: Variant = await _index(old_url)
 	var new: Variant = await _index(Delta.index_url(url, platform, int(release.sequence)))
-	if not Delta.valid_index(old, platform, current) or not Delta.valid_index(new, platform, int(release.sequence)):
-		return false
 	var part := downloaded + ".part"
+	if not Delta.valid_index(old, platform, current) or not Delta.valid_index(new, platform, int(release.sequence)):
+		if FileAccess.file_exists(part):
+			state = "available"
+			note = "Chưa đọc được danh sách cập nhật. Bấm Tải để tiếp tục khi có mạng."
+		return false
 	var reason: String = await delta.rebuild(url, Delta.plan(old, new, sources), part)
+	if reason == "offline":
+		state = "available"
+		note = "Kết nối gián đoạn. Bấm Tải để tiếp tục từ phần đã xác minh."
+		return false
 	if not reason.is_empty():
 		print("SVV_DELTA_FALLBACK ", reason)
 		return false

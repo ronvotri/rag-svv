@@ -20,6 +20,10 @@ def wardrobe(source):
         return source
     tabs = ("effects", "outfits", "auras", "name", "ropa", "titles")
     functions = ("_show_title_effects", "_show_outfits", "_show_auras", "_show_name_look", "show_wardrobe", "show_titles")
+    modern = 'func _show_entrances(' in source
+    if modern:
+        tabs += ("entries",)
+        functions += ("_show_entrances",)
     for tab, function in zip(tabs, functions):
         close = "_float_show(w, null if touch" + ("" if tab in ("ropa", "titles") else "_ui()") + " else close_b)"
         footer = {"effects": "row2", "titles": "row"}.get(tab, "bottom")
@@ -114,10 +118,10 @@ def wardrobe(source):
         source = edit(source, function, rules)
     source = edit(source, "_closet_tabs", [
         ('w: Dictionary) -> void', 'w: Dictionary) -> VBoxContainer'),
-        ('var view: = get_viewport().get_visible_rect().size\n\tbody.custom_minimum_size = Vector2(maxf(240.0, view.x - 28.0), 0.0) if touch_ui() else CLOSET_SIZE',
+        ('body.custom_minimum_size = Vector2(maxf(240.0, view.x - 28.0 - rail_room), 0.0) if touch_ui() else CLOSET_SIZE' if modern else 'var view: = get_viewport().get_visible_rect().size\n\tbody.custom_minimum_size = Vector2(maxf(240.0, view.x - 28.0), 0.0) if touch_ui() else CLOSET_SIZE',
          'var mobile := touch_ui()\n\tbody.custom_minimum_size = Vector2.ZERO if mobile else CLOSET_SIZE'),
-        ('var b: = _ro_button(tr(str(t[1])),', 'var label := tr(str(t[1]))\n\t\tif mobile and TranslationServer.get_locale().begins_with("vi"):\n\t\t\tlabel = {"ropa":"Phụ kiện", "outfits":"Bộ đồ"}.get(id, label)\n\t\tvar b: = _ro_button(label,'),
-        ('b.custom_minimum_size = Vector2(maxf(54.0, (view.x - 52.0) / float(CLOSET_TABS.size())), 40 if touch_ui() else 30) if touch_ui() else Vector2(110, 30)',
+        ('var b: = _ro_button(tr(str(t[1])),', 'var label := tr(str(t[1]))\n\t\tif mobile and TranslationServer.get_locale().begins_with("vi"):\n\t\t\tlabel = {"ropa":"Phụ kiện", "outfits":"Bộ đồ", "entries":"Ra mắt"}.get(id, label)\n\t\tvar b: = _ro_button(label,'),
+        ('b.custom_minimum_size = Vector2(maxf(54.0, (view.x - 52.0 - rail_room) / float(CLOSET_TABS.size())), 40 if touch_ui() else 30) if touch_ui() else Vector2(minf(110.0, (CLOSET_SIZE.x - 4.0 * (CLOSET_TABS.size() - 1)) / float(CLOSET_TABS.size())), 30)' if modern else 'b.custom_minimum_size = Vector2(maxf(54.0, (view.x - 52.0) / float(CLOSET_TABS.size())), 40 if touch_ui() else 30) if touch_ui() else Vector2(110, 30)',
          'b.custom_minimum_size = Vector2(0, 30) if mobile else Vector2(110, 30)\n\t\tif mobile:\n\t\t\tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL\n\t\t\tb.add_theme_font_size_override("font_size", 14)\n\t\t\tb.set_meta("svv_mobile_text_scaled", true)'),
         ('c.remove_meta("overlay")', '''c.remove_meta("overlay")
 	if not mobile:

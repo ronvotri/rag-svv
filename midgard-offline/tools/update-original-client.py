@@ -43,6 +43,9 @@ def merge_packs(packs, output, *, project_settings=None):
             if name in seen:
                 raise ValueError("Duplicate pack path")
             seen.add(name)
+            if entry["flags"] == 2:  # Godot PACK_FILE_REMOVAL tombstone
+                entries.pop(name, None)
+                continue
             entries[name] = (pack, entry)
     if project_settings is not None:
         entries["project.binary"] = (None, {

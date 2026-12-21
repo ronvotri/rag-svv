@@ -40,6 +40,8 @@ def placeholders(text):
         # legitimate game format arguments followed by unit letters.
         if match.group() == "% i" and prepared[match.start():].startswith("% is"):
             continue
+        if match.group() == "% o" and prepared[match.start():].startswith("% of "):
+            continue
         # Literal percentages such as "100% damage" *and* "+X% damage"
         # are prose, not printf's rarely used space-flag "% d".
         if match.group().startswith("% ") and match.start() and prepared[match.start()-1].isalnum():

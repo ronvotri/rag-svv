@@ -53,7 +53,7 @@ def prepare(args):
     if not output.is_relative_to(work) or output.exists():
         raise ValueError("Choose a NEW project directory under ignored work/")
     upstream = getattr(args, "publisher_version", "0.2.13")
-    pin = (load("prepare-w49-publisher").PIN if upstream == "0.3.6.1" else
+    pin = (load("prepare-w49-publisher").PIN if upstream == "0.3.7.6" else
            json.loads((ROOT / "review/upstream-0.2.13-update.json").read_text())["observed_merged_pck"])
     with args.pck.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -89,7 +89,7 @@ def prepare(args):
     patcher = load("patch-native-destination-review")
     preview = load("build-local-mvp-web-preview", "review")
     addon = output / "addons/svv_offline"
-    if upstream == "0.3.6.1":
+    if upstream == "0.3.7.6":
         contract = patcher.verify_modern(output)
     else:
         preview.patch_file(output / "scripts/ui/menus.gd", patcher.inject)
@@ -127,4 +127,5 @@ if __name__ == "__main__":
     for name in ("pck", "recovered", "output", "godot", "gdre", "fonts"):
         parser.add_argument("--" + name, type=lambda p: Path(p).resolve(), required=True)
     parser.add_argument("--cache-project", type=Path, help="Imported local project with identical native import identities")
+    parser.add_argument("--publisher-version",choices=["0.2.13","0.3.7.6"],default="0.2.13")
     prepare(parser.parse_args())

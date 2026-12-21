@@ -73,7 +73,7 @@ def inspect(path: Path) -> dict:
             size = u64(stream)
             digest = read_exact(stream, 16).hex()
             entry_flags = u32(stream)
-            if entry_flags:
+            if entry_flags and not (version >= 3 and entry_flags == 2 and size == 0):
                 raise ValueError("Tài nguyên có cờ mã hóa/đặc biệt chưa hỗ trợ.")
             if offset > file_size or size > file_size - offset:
                 raise ValueError("Tài nguyên nằm ngoài tệp PCK.")

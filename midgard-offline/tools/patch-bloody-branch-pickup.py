@@ -38,7 +38,8 @@ def transform(source: str):
         raise ValueError("Partial branch collection hook")
     collect, end = method(source, "_collect")
     use, use_end = method(source, "use_branch")
-    if not re.fullmatch(r"\s*kind\s*:\s*String\s*,\s*by\s*:\s*Player\s*=\s*null\s*", use.group(1)):
+    horde = use.group(1).strip() == "kind: String, by: Player = null, count: = 1"
+    if not horde and not re.fullmatch(r"\s*kind\s*:\s*String\s*,\s*by\s*:\s*Player\s*=\s*null\s*", use.group(1)):
         raise ValueError("Native use_branch arguments changed")
     if "->" in use.group(0) and "void" not in use.group(0):
         raise ValueError("Unexpected use_branch return contract")
@@ -76,10 +77,12 @@ def transform(source: str):
         queue_matches = list(re.finditer(queue_pattern, collect_body))
         tick, tick_end = method(source, "_branch_tick")
         tick_body = source[tick.end():tick_end]
+        if horde and ('while b[0] == "dead"' not in tick_body or 'is_instance_valid(hb) else null, count)' not in tick_body):
+            raise ValueError("Horde branch queue contract changed")
         if (len(queue_matches) != 1 or collect_body.count("_branch_queue.append") != 1
                 or "_branch_queue.pop_front()" not in tick_body
-                or len(re.findall(r"\buse_branch\s*\(", tick_body)) != 1
-                or len(re.findall(r"\buse_branch\s*\(", source)) != 2):
+                or len(re.findall(r"\buse_branch\s*\(", tick_body)) != (2 if horde else 1)
+                or len(re.findall(r"\buse_branch\s*\(", source)) != (3 if horde else 2)):
             raise ValueError("Queued branch collection/consumer contract changed")
         queue = queue_matches[0]
         hook = ('\n' + queue.group('indent') + QUEUED_MARKER + '\n'
