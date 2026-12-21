@@ -44,11 +44,19 @@ func _ready() -> void:
 	add_child(request)
 	delta = Delta.new()
 	add_child(delta)
-	# No repeated polling or error popup when offline/no approved release exists.
+	# Only transport failures get two delayed retries per session.
 	get_tree().create_timer(12.0, true).timeout.connect(func():
 		if state == "idle":
 			check(false)
 	)
+
+var retry_at_ms := 0
+var retries_left := 2
+
+func _retry_feed() -> void:
+	if retries_left > 0:
+		retry_at_ms = Time.get_ticks_msec() + (45000 if retries_left == 2 else 180000)
+		retries_left -= 1
 
 func _safe() -> bool:
 	var w := _world()
@@ -73,6 +81,8 @@ func _process(delta: float) -> void:
 	tick += delta
 	if tick >= 0.5:
 		tick = 0.0
+		if retry_at_ms > 0 and Time.get_ticks_msec() >= retry_at_ms and state == "idle":
+			check(false)
 		if notice_pending and state == "available" and _safe():
 			notice_pending = false
 			open_menu()
@@ -230,6 +240,7 @@ func check(manual: bool = true) -> void:
 		note = "Chưa có địa chỉ phát hành đã duyệt."
 		_refresh()
 		return
+	retry_at_ms = 0
 	state = "checking"
 	note = "Đang kiểm tra bản mới…"
 	request.download_file = ""
@@ -240,6 +251,7 @@ func check(manual: bool = true) -> void:
 		fresh_url += ("&" if "?" in fresh_url else "?") + "svv_check=" + str(Time.get_ticks_msec())
 	if request.request(fresh_url, ["Cache-Control: no-cache"]) != OK:
 		state = "idle"
+		_retry_feed()
 		note = "Chưa kết nối được. Bạn vẫn chơi bản hiện tại bình thường."
 	if manual:
 		_refresh()
@@ -248,6 +260,8 @@ func _response(result: int, code: int, _headers: PackedStringArray, bytes: Packe
 	if state == "checking":
 		state = "idle"
 		if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+			if result != HTTPRequest.RESULT_SUCCESS or code in [408, 429] or code >= 500:
+				_retry_feed()
 			note = "Không kết nối được kênh cập nhật (HTTP %s). Thử lại khi có mạng." % str(code)
 			return
 		var found := Manifest.verify(bytes, platform, PUBLIC)
