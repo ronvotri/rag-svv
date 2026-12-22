@@ -1,6 +1,7 @@
 {
-  "mode": "build-only",
+  "mode": "build-public",
   "source": "f5f7d1b1ad0c796bb638964ec423f3586982461f",
-  "channel": "beta",
+  "channel": "stable",
+  "stable_approval": 243019,
   "web": true
 }
