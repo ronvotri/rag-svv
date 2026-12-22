@@ -114,7 +114,7 @@ def normalize(request):
     need(channel in ("beta", "stable"), "channel phải là beta hoặc stable")
     need(re.fullmatch(r"[0-9a-f]{40}", source), "source phải là commit SHA đủ 40 ký tự")
     draft = int(request.get("draft_release_id") or 0)
-    need(mode != "publish-draft" or draft > 0, "publish-draft cần draft_release_id")
+    need(mode != "publish-draft" or draft > 0 or (draft == 0 and request.get("reuse_staging") is True), "publish-draft cần draft_release_id")
     web = request.get("web", True)
     web = web if isinstance(web, bool) else str(web).lower() == "true"
     return {"mode": mode, "channel": channel, "source": source, "draft": draft,
@@ -142,7 +142,11 @@ def stage(args):
     sequence, version = config["sequence"], config["version"]
     check_channel(args.channel, args.approval, sequence)
     if args.mode == "publish-draft":
-        row = api(f"releases/{args.draft}")
+        if args.draft:
+            row = api(f"releases/{args.draft}")
+        else:
+            row = by_tag(f"private-build-{sequence}-{args.sha[:12]}")
+            need(row and row["draft"], "missing matching private build")
         need(row["target_commitish"] == args.sha, "draft không thuộc commit được yêu cầu")
         staging = row["id"]
     else:
@@ -302,12 +306,13 @@ def publish(args):
     if archive:
         for a in archive["assets"]:
             kept.setdefault(a["name"], a)
-    need(set(PUBLIC) <= set(have), "release thiếu: " + ", ".join(sorted(set(PUBLIC) - set(have))))
+    required = set(PUBLIC) - {"SHA256SUMS.txt"}
+    need(required <= set(have), "release thiếu: " + ", ".join(sorted(required - set(have))))
     need(all(n in kept for n in PROOFS), "thiếu báo cáo build native")
 
     with tempfile.TemporaryDirectory(prefix="qvtd-publish-") as temp:
         folder = Path(temp)
-        for name in (*PUBLIC, *PROOFS):
+        for name in (*sorted(required), *PROOFS):
             fetch_asset(have.get(name) or kept[name], folder / name)
         # Signatures, sizes, hashes, package ids, certificate, save namespace.
         env = dict(os.environ)
@@ -324,7 +329,7 @@ def publish(args):
 
         # Preview builds and QA evidence stay private, byte for byte.
         private = [a for n, a in have.items() if n not in PUBLIC]
-        stale_sums = have["SHA256SUMS.txt"].get("digest") != "sha256:" + hashlib.sha256(sums).hexdigest()
+        stale_sums = have.get("SHA256SUMS.txt", {}).get("digest") != "sha256:" + hashlib.sha256(sums).hexdigest()
         if private or stale_sums:
             if archive is None:
                 archive = api("releases", "POST", {
@@ -334,7 +339,7 @@ def publish(args):
             need(archive["draft"], "kho bằng chứng phải là draft")
             saved = {a["name"] for a in archive["assets"]}
             # The original checksum list still covers private files: keep it too.
-            for a in private + ([have["SHA256SUMS.txt"]] if stale_sums else []):
+            for a in private + ([have["SHA256SUMS.txt"]] if stale_sums and "SHA256SUMS.txt" in have else []):
                 if a["name"] not in saved:
                     path = folder / a["name"]
                     if not path.exists():
