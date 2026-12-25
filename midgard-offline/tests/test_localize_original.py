@@ -127,7 +127,7 @@ class OriginalLocalization(unittest.TestCase):
         self.assertIn("trúng thêm một quái", batch["Passive: more basic attack damage, and your melee blows sweep farther, catch one more monster and hit harder."])
         self.assertIn("C / V", batch["Three kunai in a row at one enemy, of your equipped kunai's element. Swap it with C / V."])
 
-    def test_w49_reported_provoke_description_keeps_mechanics_and_english_names(self):
+    def test_w49_reported_provoke_description_keeps_mechanics_and_translates_label(self):
         dictionary = MODULE_PATH.parents[1] / "patches/vi-ui.json"
         translations = locale.load_translations(dictionary)
         source = "You provoke every monster around, MVPs and Satan Morroc included: they chase you, aim their mechanics at you and take more damage from everyone (it grows like your buffs); you gain a little defense meanwhile. It deals no damage: the pacts don't count it as an attack skill."
@@ -151,7 +151,7 @@ class OriginalLocalization(unittest.TestCase):
             localized = {row["id"]: row["en"] for row in locale.read_po(root / "locale/vi.po")}
             self.assertEqual(localized["provoke_source_id"], value)
             self.assertEqual(localized[source], value)
-            self.assertEqual(localized["Provoke"], "Provoke")
+            self.assertEqual(localized["Provoke"], "Khiêu Khích")
 
     def test_reported_town_dialogue_and_character_labels_are_translated(self):
         root = MODULE_PATH.parents[1]
@@ -288,11 +288,12 @@ class OriginalLocalization(unittest.TestCase):
                                      locale.placeholders(vietnamese))
                     self.assertEqual(translations[english], vietnamese)
         self.assertEqual(total, 495)
-        protected = {
-            "Cold Bolt", "Energy Coat", "Prontera", "Kafra",
-            "Hollgrehenn", "Lucile", "Valkyrie", "Star Crumb",
-            "Double Casting", "Ymir",
-        }
+        protected = {"Prontera", "Kafra", "Hollgrehenn", "Lucile", "Valkyrie", "Ymir"}
+        for label, vi in {"Cold Bolt":"Băng Tiễn", "Energy Coat":"Giáp Năng Lượng",
+                          "Star Crumb":"Mảnh Sao", "Double Casting":"Thi Phép Đôi",
+                          "Upgrade x%d":"Nâng cấp x%d", "Spell Breaker":"Phá Phép",
+                          "Baphomet Jr. Card":"Thẻ Baphomet Jr.", "Fire Wall":"Tường Lửa"}.items():
+            self.assertEqual(translations[label], vi)
         for original_name in protected:
             self.assertNotIn(original_name, translations,
                              "Do not translate source proper name: " + original_name)
@@ -323,8 +324,10 @@ class OriginalLocalization(unittest.TestCase):
                                      locale.placeholders(translated))
                     self.assertEqual(merged[source], translated)
         self.assertEqual(total, 177)
-        for name in ("Bash", "Flying Side Kick", "Peco Peco", "Niflheim",
-                     "Star Crumb", "Raging Thrust", "Huuma", "Gatling Fever"):
+        for label, vi in {"Bash":"Trọng Kích", "Flying Side Kick":"Phi Cước",
+                          "Raging Thrust":"Mãnh Long Quyền", "Gatling Fever":"Cuồng Súng Máy"}.items():
+            self.assertEqual(merged[label], vi)
+        for name in ("Peco Peco", "Niflheim", "Huuma"):
             self.assertNotIn(name, merged,
                              "Important named game terms must not be localized")
         for source in (

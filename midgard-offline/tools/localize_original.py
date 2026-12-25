@@ -235,6 +235,10 @@ def localize(project, dictionary, regular_font=None, bold_font=None, extra_dicti
     # Keep internal skill IDs and every other protected proper name unchanged.
     if dictionary.resolve() == (Path(__file__).resolve().parents[1] / "patches/vi-ui.json").resolve():
         preserve.difference_update({"Recognized Spell", "Mystical Amplification", "Valkyrie's Feather"})
+        # Allow reviewed display labels only. Internal IDs and artwork stay intact.
+        labels = json.loads(dictionary.with_name("vi-ui-batch-084.json").read_text(encoding="utf-8"))
+        preserve.difference_update(labels)
+        preserve.difference_update(k for k in translations if k.endswith(" Card") and translations[k].startswith("Thẻ "))
     preserved = 0
     entries = read_po(project / "locale/en.po")
     output = ['msgid ""', 'msgstr ""', '"Content-Type: text/plain; charset=UTF-8\\n"', '"Language: vi\\n"', '"Plural-Forms: nplurals=1; plural=0;\\n"', ""]
