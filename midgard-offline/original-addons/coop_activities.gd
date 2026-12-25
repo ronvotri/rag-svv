@@ -367,7 +367,7 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 	# saved build. Instant matchmaking is for the entirely local route.
 	var temporary: bool = offline and (build_index == -1 or builds.is_empty())
 	if not temporary and (build_index < 0 or build_index >= builds.size() or not builds[build_index] is Dictionary or not GameData.CLASSES.has(str(builds[build_index].get("class", "")))):
-		_say("Co-op Wi-Fi cần build đã lưu của chính bạn từ một lượt phiêu lưu.")
+		_say("Co-op Wi-Fi cần bộ trang bị đã lưu của chính bạn từ một lượt phiêu lưu.")
 		return false
 	var roster: Dictionary = {}
 	if activity == "world_boss":
@@ -390,7 +390,7 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 	if temporary:
 		template = _entry_template(launch_class)
 		if template.is_empty():
-			_say("Chưa có build mẫu cho nghề này. Hãy hoàn thành một lượt Phiêu lưu để lưu build rồi thử lại.")
+			_say("Nghề này chưa có bộ trang bị mẫu. Hãy hoàn thành một lượt Phiêu lưu để lưu bộ trang bị rồi thử lại.")
 			return false
 	_clear_raid_phases()
 	_raid_roster = roster
@@ -429,7 +429,7 @@ func start_activity(activity: String, chosen_boss := "baphomet", build_index := 
 		_wait_left = 120.0
 		w.net.ask_festival()
 		_show_waiting()
-		_say("Mỗi người chọn build của mình. Chủ phòng bắt đầu sau khi tất cả sẵn sàng.")
+		_say("Mỗi người chọn bộ trang bị của mình. Chủ phòng bắt đầu sau khi tất cả sẵn sàng.")
 	else:
 		_launch()
 	return true
@@ -438,7 +438,7 @@ func _show_waiting() -> void:
 	if is_instance_valid(_waiting_dialog):
 		_waiting_dialog.queue_free()
 	_waiting_dialog = AcceptDialog.new()
-	_waiting_dialog.title = "Co-op · Chờ chọn build"
+	_waiting_dialog.title = "Co-op · Chờ chọn bộ trang bị"
 	_waiting_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
 	_waiting_dialog.get_ok_button().text = "Hủy"
 	_waiting_dialog.confirmed.connect(cancel_pending)
@@ -465,7 +465,7 @@ func cancel_pending() -> void:
 	pending = false
 	if is_instance_valid(_waiting_dialog):
 		_waiting_dialog.hide()
-	_say("Đã hủy chọn build; tiến trình được giữ nguyên.")
+	_say("Đã hủy chọn bộ trang bị; tiến trình được giữ nguyên.")
 
 func reject_invitation() -> bool:
 	return RunSave.exists() or active
@@ -499,13 +499,13 @@ func _process(delta: float) -> void:
 		current.sort()
 		if current != _expected_peers:
 			cancel_pending()
-			_say("Đội hình đã thay đổi. Hãy mời chọn build lại.")
+			_say("Đội hình đã thay đổi. Hãy mời cả đội chọn lại bộ trang bị.")
 			return
 		var lines: Array[String] = []
 		for id in _expected_peers:
 			var row: Dictionary = w.net.tower_party.get(id, {})
 			var state: String = str(row.get("state", "asking"))
-			lines.append("%s · %s" % [str(w.net.peers.get(id, {}).get("name", "Bạn chơi")), "Sẵn sàng" if state == "ready" else "Chưa chọn build"])
+			lines.append("%s · %s" % [str(w.net.peers.get(id, {}).get("name", "Bạn chơi")), "Sẵn sàng" if state == "ready" else "Chưa chọn bộ trang bị"])
 		if is_instance_valid(_wait_label):
 			_wait_label.text = "\n".join(lines) + "\nCòn %d giây" % ceili(_wait_left)
 		if is_instance_valid(_go_button):
@@ -564,7 +564,7 @@ func _launch() -> void:
 	peers_now.sort()
 	if peers_now != _expected_peers or not _same_build():
 		cancel_pending()
-		_say("Đội hình hoặc build đã thay đổi. Hãy chọn lại hoạt động.")
+		_say("Đội hình hoặc bộ trang bị đã thay đổi. Hãy chọn lại hoạt động.")
 		return
 	if is_instance_valid(_waiting_dialog):
 		_waiting_dialog.hide()
@@ -1044,8 +1044,8 @@ func _show_receipt() -> void:
 			"daily_cap": "Đã nhận đủ 5 lượt thưởng của hoạt động này hôm nay (UTC). Lượt mới của chủ phòng sẽ bị chặn.",
 			"already_settled": "Thưởng trận này đã được ghi trước đó; không nhận thêm lần nữa.",
 			"incomplete_native_result": "Chưa đạt điều kiện nhận thưởng: Emp cần hết 60 giây và phá ít nhất 1 mục tiêu; săn boss cần thắng và nhân vật còn sống.",
-			"defeat_or_timeout": "Chưa thắng trận hoặc đã hết giờ. Không nhận thưởng chiến thắng; build được giữ nguyên.",
-			"host_result_unconfirmed": "Chưa nhận được kết quả hợp lệ từ chủ phòng. Không cấp thưởng khi chưa xác minh chiến thắng; build được giữ nguyên.",
+			"defeat_or_timeout": "Chưa thắng trận hoặc đã hết giờ. Không nhận thưởng chiến thắng; bộ trang bị được giữ nguyên.",
+			"host_result_unconfirmed": "Chưa nhận được kết quả hợp lệ từ chủ phòng. Không cấp thưởng khi chưa xác minh chiến thắng; bộ trang bị được giữ nguyên.",
 			"host_disconnected": "Chủ phòng đã ngắt kết nối. Hoạt động kết thúc, không cấp thưởng khi chưa xác nhận kết quả. Build của bạn được giữ nguyên.",
 			"save_failed": "Chưa lưu được thưởng. Đang thử ghi lại; hãy giữ game mở.",
 			"save_not_ready": "Save chưa sẵn sàng. Đang thử ghi thưởng lại; hãy giữ game mở.",
