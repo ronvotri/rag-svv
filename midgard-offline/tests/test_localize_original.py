@@ -12,6 +12,16 @@ spec.loader.exec_module(locale)
 
 
 class OriginalLocalization(unittest.TestCase):
+    def test_w50_display_terms_and_equipment(self):
+        terms = locale.load_translations(MODULE_PATH.parents[1] / "patches/vi-ui.json")
+        terms["example"] = "Dùng Bowling Bash, Bash và %d Card."
+        terms["markup"] = "[url=Card]thẻ[/url]"
+        locale.normalize_vi_terms(terms)
+        self.assertEqual(terms["example"], "Dùng Húc liên hoàn, Trọng Kích và %d thẻ.")
+        self.assertEqual(terms["markup"], "[url=Card]thẻ[/url]")
+        self.assertEqual(terms["Soul of Helm of the Aegis"], "Linh hồn " + terms["Helm of the Aegis"])
+        self.assertEqual(terms["Bestiary"], "Sổ quái vật")
+
     def test_skill_and_item_names_stay_english_but_jobs_are_translated(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "work" / "project"

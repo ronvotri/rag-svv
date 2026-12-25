@@ -204,6 +204,24 @@ def protected_names(project, keep_file=None):
     return protected
 
 
+def normalize_vi_terms(translations):
+    # Older prose embeds skill names literally. Match longer names first
+    # (Bowling Bash before Bash), without touching markup or lookup keys.
+    names = ("Kafra Corporation", "Increase AGI", "Bowling Bash", "Bash",
+             "Sword Mastery", "Magnum Break", "Magnus Exorcismus", "Storm Gust",
+             "Increase SP Recovery", "Sonic Blow", "Cart Termination", "Eternal Card")
+    terms = {name: translations[name] for name in names if name in translations}
+    terms.update({"Ultra Crit": "Siêu chí mạng", "Elite": "tinh anh", "Card": "thẻ"})
+    pattern = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, terms)) + r")(?!\w)")
+    for key, value in translations.items():
+        if "[" in value or "<" in value or not re.search(r"[À-ỹ]", value):
+            continue
+        def replace(match):
+            term = terms[match[0]]
+            return term if match.start() else term[0].upper() + term[1:]
+        translations[key] = pattern.sub(replace, value)
+
+
 def load_translations(dictionary, extra_dictionary=None):
     translations = json.loads(dictionary.read_text(encoding="utf-8"))
     files = []
@@ -234,10 +252,12 @@ def localize(project, dictionary, regular_font=None, bold_font=None, extra_dicti
     # Owner explicitly requested these displayed titles in the reported screens.
     # Keep internal skill IDs and every other protected proper name unchanged.
     if dictionary.resolve() == (Path(__file__).resolve().parents[1] / "patches/vi-ui.json").resolve():
+        normalize_vi_terms(translations)
         preserve.difference_update({"Recognized Spell", "Mystical Amplification", "Valkyrie's Feather"})
         # Allow reviewed display labels only. Internal IDs and artwork stay intact.
-        labels = json.loads(dictionary.with_name("vi-ui-batch-084.json").read_text(encoding="utf-8"))
-        preserve.difference_update(labels)
+        for batch in ("084", "086"):
+            labels = json.loads(dictionary.with_name(f"vi-ui-batch-{batch}.json").read_text(encoding="utf-8"))
+            preserve.difference_update(labels)
         preserve.difference_update(k for k in translations if k.endswith(" Card") and translations[k].startswith("Thẻ "))
     preserved = 0
     entries = read_po(project / "locale/en.po")
