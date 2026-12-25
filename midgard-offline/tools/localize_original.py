@@ -35,6 +35,10 @@ def placeholders(text):
     prepared = text.replace("%%", "  ")
     tokens = []
     for match in re.finditer(r"%(?:\d+\$)?[-+0 #]*\d*(?:\.\d+)?[sdfioxXc]", prepared):
+        # Literal UI headings, including "% from items", are not space-flag tokens.
+        if (prepared == "% from items" or
+                prepared[match.start():].startswith("% damage»") and prepared[:match.start()].endswith("«+")):
+            continue
         # This exact phrase is literal prose, not printf's rare "% i" flag.
         # Do not discard arbitrary letter suffixes: %ds, %dth and %sM are
         # legitimate game format arguments followed by unit letters.

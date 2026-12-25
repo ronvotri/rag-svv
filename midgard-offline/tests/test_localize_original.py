@@ -12,6 +12,29 @@ spec.loader.exec_module(locale)
 
 
 class OriginalLocalization(unittest.TestCase):
+    def test_w50_catalog_batch_and_retained_labels(self):
+        import re
+        patches = MODULE_PATH.parents[1] / "patches"
+        batch = json.loads((patches / "vi-ui-batch-088.json").read_text("utf8"))
+        groups = json.loads((patches / "vi-w50-retained.json").read_text("utf8"))
+        retained = [key for keys in groups.values() for key in keys]
+        self.assertEqual(len(set(retained)), len(retained))
+        self.assertFalse(set(batch).intersection(retained))
+        self.assertEqual(len(batch), 2124)
+        tokens = re.compile(r"%%|%[+-]?\d*(?:\.\d+)?[sdifx]|\{[^}]*\}|\[[^\]]+\]")
+        for source, vi in batch.items():
+            with self.subTest(source=source):
+                self.assertTrue(vi.strip())
+                self.assertNotEqual(source, vi)
+                self.assertEqual(locale.placeholders(source), locale.placeholders(vi))
+                self.assertEqual(tokens.findall(source), tokens.findall(vi))
+                self.assertEqual(source.count("%"), vi.count("%"))
+                self.assertEqual(source.count("\n"), vi.count("\n"))
+                self.assertNotRegex(vi, r"[\u0400-\u04ff\u4e00-\u9fff\ufffd]")
+        self.assertEqual(locale.placeholders("«+% damage» %d %s"), ["%d", "%s"])
+        self.assertEqual(locale.placeholders("% from items"), [])
+        self.assertEqual(locale.placeholders("% d % f"), ["% d", "% f"])
+
     def test_w50_display_terms_and_equipment(self):
         terms = locale.load_translations(MODULE_PATH.parents[1] / "patches/vi-ui.json")
         terms["example"] = "Dùng Bowling Bash, Bash và %d Card."
