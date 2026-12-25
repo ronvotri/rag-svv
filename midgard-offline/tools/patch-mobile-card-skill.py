@@ -25,7 +25,7 @@ def transform(text):
 	var viewport := get_viewport()
 	var fit := func():
 		var area := viewport.get_visible_rect().size
-		scroll.custom_minimum_size = Vector2(clampf(area.x - 58.0, 252.0, 680.0), maxf(80.0, area.y - reserve))
+		scroll.custom_minimum_size = Vector2(clampf(area.x - 58.0, 252.0, 680.0 if control_name == "CardDetailsScroll" else 1050.0), maxf(80.0, area.y - reserve))
 	fit.call()
 	viewport.size_changed.connect(fit)
 	scroll.tree_exiting.connect(func(): viewport.size_changed.disconnect(fit))
@@ -64,7 +64,7 @@ func _svv_keep_pick_visible(card: Control, scroll: ScrollContainer) -> void:
 		row = strip
 	holder.add_child(row)'''),
         ('_cards.clear()\n', '''if mobile:
-		card_w = floorf((minf(680.0, _view_width() - 58.0) - 38.0) / float((row as GridContainer).columns))
+		card_w = floorf((minf(1050.0, _view_width() - 58.0) - 38.0) / float((row as GridContainer).columns))
 	_cards.clear()
 '''),
         ('var tallest: = 300.0', 'var tallest: = 0.0 if mobile else 300.0'),
@@ -105,7 +105,7 @@ func _svv_keep_pick_visible(card: Control, scroll: ScrollContainer) -> void:
 		subtitle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var room: = _view_width() - 120.0'''),
         ('if crowded:\n', '''if mobile:
-		card_w = floorf((minf(680.0, _view_width() - 58.0) - 44.0) / 3.0)
+		card_w = floorf((minf(1050.0, _view_width() - 58.0) - 44.0) / 3.0)
 		scroll = _svv_mobile_picker_scroll(col, "StartingSkillScroll", 152.0 if cancel.is_valid() else 106.0)
 		holder = VBoxContainer.new()
 		holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
