@@ -57,6 +57,13 @@ def menus(text):
 	else:
 		footer.add_child(close_b)'''))
     text = edit(text, "_build_rail",
+        ('b.set_meta("label", l)', '''if touch_ui() and not top:
+			# Keep the narrow vertical rail inside its own touch targets.
+			var short_labels := {"Bộ trang bị": "Bộ đồ", "Bộ sưu tập": "Sưu tập", "Tủ ngoại hình": "Làm đẹp"}
+			l.text = str(short_labels.get(l.text, l.text))
+			l.clip_text = true
+			l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		b.set_meta("label", l)'''),
         ('Vector2(maxf(64.0, (view.x - 20.0) / 6.0), 50.0)', 'Vector2(108, 50)'),
         ('items_box.add_child(b)\n\t\tif str(it[0])', '''items_box.add_child(b)
 		if top and here:
