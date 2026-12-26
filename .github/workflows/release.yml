@@ -49,6 +49,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
+      keep_draft: ${{ steps.plan.outputs.keep_draft }}
       channel: ${{ steps.plan.outputs.channel }}
       source: ${{ steps.plan.outputs.source }}
       web: ${{ steps.plan.outputs.web }}
@@ -402,5 +403,5 @@ jobs:
           open(os.environ["GITHUB_STEP_SUMMARY"], "a").write("\n".join(lines) + "\n")
           PY
       - name: Remove the dry-run draft
-        if: needs.plan.outputs.mode == 'build-only' && needs.windows.result == 'success' && needs.android.result == 'success'
+        if: needs.plan.outputs.mode == 'build-only' && needs.plan.outputs.keep_draft != 'true' && needs.windows.result == 'success' && needs.android.result == 'success'
         run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/${{ needs.plan.outputs.staging }}" --silent

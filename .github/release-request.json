@@ -1,8 +1,7 @@
 {
-  "mode": "publish-draft",
-  "source": "f5f7d1b1ad0c796bb638964ec423f3586982461f",
-  "channel": "stable",
-  "stable_approval": 243019,
+  "mode": "build-only",
+  "source": "56b703851fc13b182c1b1d4cdb327fe543dc87a0",
+  "channel": "beta",
   "web": true,
-  "reuse_staging": true
+  "keep_draft": true
 }

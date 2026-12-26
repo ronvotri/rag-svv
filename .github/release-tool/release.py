@@ -133,6 +133,7 @@ def plan(args):
         request = json.loads(Path(args.request).read_text(encoding="utf-8"))
     value = normalize(request)
     outputs(mode=value["mode"], channel=value["channel"], source=value["source"],
+            keep_draft=str(request.get("keep_draft") is True).lower(),
             draft=value["draft"], web=str(value["web"]).lower(), approval=value["approval"])
 
 
