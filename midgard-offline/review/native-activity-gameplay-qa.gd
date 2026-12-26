@@ -311,7 +311,9 @@ func _festival(world: World, cid: String, fixture: Dictionary) -> void:
 	result_label.queue_free()
 	_check(Save.setting("svv_native_festival_records", {}) == stored_before, "festival_result_cannot_settle_twice")
 	_check(JSON.parse_string(JSON.stringify(Save.tower_builds())) == builds_before, "festival_saved_build_not_consumed_or_changed")
-	var home: Button = _button(world.menus, ["back to prontera", "return to prontera", "quay về prontera", "volver a prontera"])
+	# Use the active translation, including the selected town, as the menu does.
+	var home_caption := (tr("Volver a %s") % Town.here_name()).strip_edges().to_lower()
+	var home: Button = _button(world.menus, [home_caption])
 	_check(is_instance_valid(home), "festival_native_home_button")
 	if is_instance_valid(home):
 		home.pressed.emit()
