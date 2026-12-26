@@ -336,7 +336,7 @@ func _action() -> void:
 			note = "Save chưa ghi xong. Hãy thử lại sau."
 			return
 		if platform == "android":
-			note = Android.install(downloaded)
+			note = Android.install(downloaded, str(release.entry), int(release.sequence))
 		else:
 			var file := FileAccess.open(_directory().path_join("release.json"), FileAccess.WRITE)
 			if file == null or _root().is_empty():
