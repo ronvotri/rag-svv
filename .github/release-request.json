@@ -1,7 +1,8 @@
 {
-  "mode": "build-only",
+  "mode": "publish-draft",
   "source": "4b3a38cd0aa09fa28c47817f5f7cc64cdf9acbcd",
-  "channel": "beta",
+  "channel": "stable",
+  "stable_approval": 243021,
   "web": true,
-  "keep_draft": true
+  "draft_release_id": 498024733
 }
