@@ -115,12 +115,17 @@ jobs:
             python -m playwright install-deps chromium
             smoke
           fi
+      - name: Verify private W50 source
+        if: needs.plan.outputs.publisher == '0.3.7.6'
+        run: python _release/.github/release-tool/source0376.py
       - name: Build Web and run browser QA
         working-directory: midgard-offline
         run: |
           export GITHUB_SHA="$SOURCE"
-          python tools/prepare-w49-publisher.py --work "$RUNNER_TEMP/publisher"
-          export SVV_PINNED_PCK="$RUNNER_TEMP/publisher/MidgardSurvivors-${{ needs.plan.outputs.publisher }}-candidate.pck"
+          if [ -z "${SVV_PINNED_PCK:-}" ]; then
+            python tools/prepare-w49-publisher.py --work "$RUNNER_TEMP/publisher"
+            export SVV_PINNED_PCK="$RUNNER_TEMP/publisher/MidgardSurvivors-${{ needs.plan.outputs.publisher }}-candidate.pck"
+          fi
           python review/build-local-mvp-web-preview.py --authorized-local-client --auto-tools \
             --pck "$SVV_PINNED_PCK" --upstream-candidate --publisher-version "${{ needs.plan.outputs.publisher }}" \
             --wave46-release --output "$RUNNER_TEMP/web"
@@ -176,6 +181,9 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a") as env:
               env.write(f"SVV_ANDROID_KEYSTORE_PATH={path}\n")
           PY
+      - name: Verify private W50 source
+        if: needs.plan.outputs.publisher == '0.3.7.6'
+        run: python _release/.github/release-tool/source0376.py
       - name: Build, sign and upload the APK
         working-directory: midgard-offline
         env:
@@ -212,6 +220,9 @@ jobs:
         with: {path: _release, persist-credentials: false}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
+      - name: Verify private W50 source
+        if: needs.plan.outputs.publisher == '0.3.7.6'
+        run: python _release/.github/release-tool/source0376.py
       - name: Test, build and hand over the Windows export
         working-directory: midgard-offline
         run: |

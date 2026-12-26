@@ -148,6 +148,7 @@ def stage(args):
         else:
             row = by_tag(f"private-build-{sequence}-{args.sha[:12]}")
             need(row and row["draft"], "missing matching private build")
+        need(row["draft"] and row["tag_name"] in {f"private-build-{sequence}-{args.sha[:12]}", f"private-build-{sequence}-{args.sha[:12]}-dry"}, "Wrong staging tag")
         need(row["target_commitish"] == args.sha, "draft không thuộc commit được yêu cầu")
         staging = row["id"]
     else:

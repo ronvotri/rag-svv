@@ -3,5 +3,6 @@
   "source": "56b703851fc13b182c1b1d4cdb327fe543dc87a0",
   "channel": "beta",
   "web": true,
+  "input_revision": "0376-52c296ee",
   "keep_draft": true
 }
